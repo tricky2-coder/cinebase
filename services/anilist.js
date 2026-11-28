@@ -10,20 +10,41 @@ const SORTS = { popular: 'POPULARITY_DESC', trending: 'TRENDING_DESC', rating: '
 const FORMATS = { TV: 'TV', TV_SHORT: 'TV Short', MOVIE: 'Movie', SPECIAL: 'Special', OVA: 'OVA', ONA: 'ONA', MUSIC: 'Music' };
 
 const cache = new Map();
-const CACHE_MAX = 300;
+const staleCache = new Map();
+const inflight = new Map();
+const CACHE_MAX = 350;
 async function cached(key, ttlMs, fn) {
   const hit = cache.get(key);
   if (hit && hit.exp > Date.now()) return hit.value;
-  const value = await fn();
-  cache.delete(key);
-  cache.set(key, { exp: Date.now() + ttlMs, value });
-  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
-  return value;
+  if (inflight.has(key)) return inflight.get(key);
+  const p = (async () => {
+    try {
+      const value = await fn();
+      cache.delete(key);
+      cache.set(key, { exp: Date.now() + ttlMs, value });
+      staleCache.delete(key);
+      staleCache.set(key, value);
+      if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+      if (staleCache.size > CACHE_MAX) staleCache.delete(staleCache.keys().next().value);
+      return value;
+    } catch (err) {
+      // Serve slightly stale data instead of failing user navigation on transient 429 / 5xx bursts
+      if ((err?.status === 429 || (err?.status >= 500 && err?.status < 600)) && staleCache.has(key)) {
+        return staleCache.get(key);
+      }
+      throw err;
+    } finally {
+      inflight.delete(key);
+    }
+  })();
+  inflight.set(key, p);
+  return p;
 }
 
 async function gql(query, variables) {
   let res;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let json = {};
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       res = await fetch(API, {
         method: 'POST',
@@ -31,13 +52,19 @@ async function gql(query, variables) {
         body: JSON.stringify({ query, variables }),
         signal: AbortSignal.timeout(12000)
       });
+      json = await res.json().catch(() => ({}));
+      if (res.status === 429 && attempt < 2) {
+        const retryHdr = Number(res.headers.get('retry-after')) || 0;
+        const waitMs = Math.min(2000, Math.max(400, retryHdr ? retryHdr * 1000 : 650 * (attempt + 1)));
+        await new Promise(r => setTimeout(r, waitMs));
+        continue;
+      }
       break;
     } catch (e) {
-      if (attempt === 1) throw e;
-      await new Promise(r => setTimeout(r, 150));
+      if (attempt === 2) throw e;
+      await new Promise(r => setTimeout(r, 250 * (attempt + 1)));
     }
   }
-  const json = await res.json().catch(() => ({}));
   if (!res.ok || json.errors) {
     const status = res.status === 200 ? (json.errors?.[0]?.status || 500) : res.status;
     throw Object.assign(new Error(`AniList ${status}: ${json.errors?.[0]?.message || res.statusText}`), { status });
@@ -307,22 +334,43 @@ async function staffPage(id) {
   const allCombined = [...new Map([...actingList, ...staffList].map(x => [x.id, x])).values()];
   const knownFor = [...allCombined].sort((a, b) => b.popularity - a.popularity).slice(0, 12);
 
-  // Frequent Collaborators across top 6 anime (co-actors & staff)
-  const collabMediaResults = await Promise.allSettled(
-    knownFor.slice(0, 6).map(m => cached(`anime_collab:${m.id}`, 6 * HOUR, async () => (await gql(`query ($id: Int) {
-      Media(id: $id) {
+  // Frequent Collaborators across top 6 anime (1 batched aliased GraphQL query instead of 6 separate requests)
+  const collabTargets = knownFor.slice(0, 6);
+  const collabMediaMap = new Map();
+  const uncachedCollab = [];
+  for (const m of collabTargets) {
+    const hit = cache.get(`anime_collab:${m.id}`);
+    if (hit && hit.exp > Date.now()) collabMediaMap.set(m.id, hit.value);
+    else uncachedCollab.push(m);
+  }
+  if (uncachedCollab.length) {
+    const decl = uncachedCollab.map((_, i) => `$id${i}: Int`).join(', ');
+    const vars = Object.fromEntries(uncachedCollab.map((m, i) => [`id${i}`, Number(m.id)]));
+    const body = uncachedCollab.map((_, i) => `
+      m${i}: Media(id: $id${i}) {
         characters(sort: [ROLE, RELEVANCE], perPage: 10) {
           edges { voiceActors(language: JAPANESE) { id name { full } image { large } } }
         }
         staff(perPage: 8) {
           edges { role node { id name { full } image { large } } }
         }
-      }
-    }`, { id: Number(m.id) })).Media))
-  );
+      }`).join('\n');
+    try {
+      const batchData = await gql(`query (${decl}) { ${body} }`, vars);
+      uncachedCollab.forEach((m, i) => {
+        const val = batchData?.[`m${i}`];
+        if (val) {
+          cache.delete(`anime_collab:${m.id}`);
+          cache.set(`anime_collab:${m.id}`, { exp: Date.now() + 6 * HOUR, value: val });
+          collabMediaMap.set(m.id, val);
+        }
+      });
+    } catch {}
+  }
   const collabMap = new Map();
-  collabMediaResults.forEach(r => {
-    if (r.status !== 'fulfilled' || !r.value) return;
+  for (const m of collabTargets) {
+    const mediaNode = collabMediaMap.get(m.id);
+    if (!mediaNode) continue;
     const seenInShow = new Set();
     const pushPerson = (person, roleLabel) => {
       if (!person || Number(person.id) === Number(s.id) || seenInShow.has(person.id)) return;
@@ -339,15 +387,15 @@ async function staffPage(id) {
       if (!cur.role && roleLabel) cur.role = roleLabel;
       collabMap.set(person.id, cur);
     };
-    (r.value.staff?.edges || []).forEach(e => {
+    (mediaNode.staff?.edges || []).forEach(e => {
       if (/director|music|writer|composition|character design/i.test(e.role || '')) {
         pushPerson(e.node, e.role.split('(')[0].trim());
       }
     });
-    (r.value.characters?.edges || []).forEach(e => {
+    (mediaNode.characters?.edges || []).forEach(e => {
       (e.voiceActors || []).slice(0, 1).forEach(va => pushPerson(va, ''));
     });
-  });
+  }
   const collaborators = [...collabMap.values()]
     .filter(c => c.count >= 2)
     .sort((a, b) => b.count - a.count || (b.photo ? 1 : 0) - (a.photo ? 1 : 0))

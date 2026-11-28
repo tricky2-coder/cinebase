@@ -3002,9 +3002,43 @@
     load();
   }
 
-  // Cast / Person detail page interactions (Bio read more + Filmography tabs, sorting, expand)
+  // Cast / Person detail page interactions (Follow + Bio read more + Filmography tabs, sorting, expand)
   const personPageEl = document.getElementById('person-page');
   if (personPageEl) {
+    const followBtn = document.getElementById('person-follow-btn');
+    if (followBtn) {
+      followBtn.addEventListener('click', async () => {
+        if (followBtn.disabled) return;
+        followBtn.disabled = true;
+        const label = followBtn.querySelector('.person-follow-label');
+        try {
+          const res = await fetch('/api/people/follow', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              source: followBtn.dataset.source,
+              person_id: followBtn.dataset.personId,
+              name: followBtn.dataset.name,
+              photo: followBtn.dataset.photo || null,
+              href: followBtn.dataset.href
+            })
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const isNow = Boolean(data.followed);
+            followBtn.classList.toggle('following', isNow);
+            followBtn.setAttribute('aria-pressed', String(isNow));
+            if (label) label.textContent = isNow ? 'Following' : 'Follow';
+            followBtn.title = isNow ? 'Following — click to unfollow' : 'Follow to stay updated';
+          }
+        } catch (err) {
+          console.error('Failed to toggle follow:', err);
+        } finally {
+          followBtn.disabled = false;
+        }
+      });
+    }
+
     const bioEl = document.getElementById('person-bio');
     const readMoreBtn = document.getElementById('person-readmore');
     if (bioEl && readMoreBtn) {
@@ -3034,12 +3068,34 @@
       let activeSort = 'newest';
       let expanded = false;
       const LIMIT = 12;
+      let prevTabLeft = tabs[0]?.offsetLeft || 0;
 
-      function moveTabIndicator(targetTab) {
+      function moveTabIndicator(targetTab, animate = true) {
         if (!tabIndicator || !targetTab) return;
+        const targetLeft = targetTab.offsetLeft;
+        const targetTop = targetTab.offsetTop;
+        if (!animate) {
+          tabIndicator.style.transition = 'none';
+        } else {
+          const dx = Math.abs(targetLeft - prevTabLeft);
+          let dur = 380;
+          let ease = 'cubic-bezier(0.34, 1.24, 0.64, 1)';
+          if (dx >= 290) {
+            dur = 470;
+            ease = 'cubic-bezier(0.34, 1.50, 0.64, 1)';
+          } else if (dx >= 140) {
+            dur = 420;
+            ease = 'cubic-bezier(0.34, 1.38, 0.64, 1)';
+          }
+          tabIndicator.style.transition = `transform ${dur}ms ${ease}, width ${Math.round(dur * 0.78)}ms cubic-bezier(0.22, 1, 0.36, 1), height ${Math.round(dur * 0.7)}ms ease`;
+        }
         tabIndicator.style.width = `${targetTab.offsetWidth}px`;
         tabIndicator.style.height = `${targetTab.offsetHeight}px`;
-        tabIndicator.style.transform = `translate3d(${targetTab.offsetLeft}px, ${targetTab.offsetTop}px, 0)`;
+        tabIndicator.style.transform = `translate3d(${targetLeft}px, ${targetTop}px, 0)`;
+        prevTabLeft = targetLeft;
+        if (!animate) {
+          requestAnimationFrame(() => { tabIndicator.style.transition = ''; });
+        }
       }
 
       function sortItems(items) {
@@ -3197,10 +3253,10 @@
 
       renderFilmo('instant');
       if (tabsWrap && tabs[0]) {
-        requestAnimationFrame(() => moveTabIndicator(tabs[0]));
+        requestAnimationFrame(() => moveTabIndicator(tabs[0], false));
         window.addEventListener('resize', () => {
           const onTab = tabs.find(t => t.classList.contains('on'));
-          if (onTab) moveTabIndicator(onTab);
+          if (onTab) moveTabIndicator(onTab, false);
         });
       }
     }

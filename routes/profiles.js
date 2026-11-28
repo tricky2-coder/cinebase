@@ -358,6 +358,38 @@ router.delete('/api/watchlist/:mediaType/:mediaId', async (req, res) => {
   }
 });
 
+// FOLLOWED PEOPLE API
+router.post('/api/people/follow', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    if (!profileId || !req.session.user) return res.status(401).json({ error: 'Not authenticated' });
+    const source = req.body.source === 'anime' ? 'anime' : req.body.source === 'tmdb' ? 'tmdb' : null;
+    const personId = String(req.body.person_id || '').trim();
+    const name = String(req.body.name || '').trim();
+    const photo = req.body.photo ? String(req.body.photo).trim() : null;
+    const href = String(req.body.href || '').trim();
+    if (!source || !/^\d+$/.test(personId) || !name || !href) {
+      return res.status(400).json({ error: 'Invalid person payload' });
+    }
+    const exists = await db.get(
+      'SELECT id FROM followed_people WHERE profile_id = ? AND source = ? AND person_id = ?',
+      profileId, source, personId
+    );
+    if (exists) {
+      await db.run('DELETE FROM followed_people WHERE id = ?', exists.id);
+      return res.json({ followed: false });
+    }
+    await db.run(
+      `INSERT INTO followed_people (profile_id, user_id, source, person_id, name, photo, href)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      profileId, req.session.user.id, source, personId, name, photo, href
+    );
+    res.json({ followed: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // WATCH HISTORY API
 router.get('/api/history', async (req, res) => {
   try {

@@ -185,6 +185,19 @@ async function init() {
       updated_at       TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(profile_id, media_type, media_id)
     );
+
+    CREATE TABLE IF NOT EXISTS followed_people (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      profile_id  INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      source      TEXT NOT NULL CHECK (source IN ('tmdb','anime')),
+      person_id   TEXT NOT NULL,
+      name        TEXT NOT NULL,
+      photo       TEXT,
+      href        TEXT NOT NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(profile_id, source, person_id)
+    );
   `);
 
   // Media / integration columns — added via migration so existing databases upgrade in place
@@ -215,6 +228,7 @@ async function init() {
     CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires);
     CREATE INDEX IF NOT EXISTS idx_watch_history_profile_updated ON watch_history(profile_id, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_watchlists_profile_id ON watchlists(profile_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_followed_people_profile ON followed_people(profile_id, id DESC);
   `);
 
   // One record per IMDb ID. Existing duplicates must be merged by hand before the index can be created.

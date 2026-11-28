@@ -773,6 +773,7 @@ body.ww-active .ww-overlay {
 }
 .ww-profile-item {
   background: transparent; border: 0; padding: 0; cursor: pointer;
+  font: inherit; appearance: none; -webkit-appearance: none; -webkit-tap-highlight-color: transparent;
   display: flex; flex-direction: column; align-items: center;
   width: clamp(110px, 15vw, 140px); color: var(--dim, #808080);
   transition: color .2s ease, opacity .25s ease, transform .25s cubic-bezier(0.16, 1, 0.3, 1);
@@ -1399,7 +1400,22 @@ body.ww-active .ww-overlay {
   font-size: .74rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
   color: var(--gold); margin-bottom: .35rem;
 }
-.person-name { font-size: clamp(1.8rem, 4vw, 2.7rem); font-weight: 700; margin: 0 0 .85rem; line-height: 1.1; }
+.person-name-row { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem .95rem; margin: 0 0 .85rem; }
+.person-name { font-size: clamp(1.8rem, 4vw, 2.7rem); font-weight: 700; margin: 0; line-height: 1.1; }
+.person-follow-btn {
+  display: inline-flex; align-items: center; gap: .42rem;
+  padding: .42rem .92rem; border-radius: 999px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line);
+  color: var(--ink); font: inherit; font-size: .84rem; font-weight: 600;
+  transition: background .18s ease, border-color .18s ease, color .18s ease, transform .18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow .18s ease;
+}
+.person-follow-btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255,255,255,0.3); transform: translateY(-1px); }
+.person-follow-btn.following {
+  background: rgba(245, 179, 1, 0.16); border-color: var(--gold); color: var(--gold);
+  box-shadow: 0 4px 16px rgba(245, 179, 1, 0.22);
+}
+.person-follow-btn.following .person-bell { fill: var(--gold); }
+.person-follow-btn:active { transform: scale(0.95); }
 .person-pills, .person-links { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
 .person-pill {
   padding: .32rem .75rem; border-radius: 999px; font-size: .8rem; font-weight: 500;
@@ -1430,10 +1446,10 @@ body.ww-active .ww-overlay {
 .person-sect { margin-top: 2.2rem; }
 .person-sect-head h2, .person-filmo-head h2 { margin: 0 0 .9rem; font-size: 1.25rem; font-weight: 700; }
 
-/* Known For landscape row (pop-out hover cleanly without top clipping) */
-.person-known-track { grid-auto-columns: clamp(210px, 22vw, 270px); gap: 16px; padding: 16px 12px 18px; margin: -6px -4px 0; }
+/* Known For landscape row (pop-out hover cleanly without clipping) */
+.person-known-track { grid-auto-columns: clamp(210px, 22vw, 270px); gap: 16px; padding: 14px 10px 16px; }
 .known-card {
-  display: flex; flex-direction: column; gap: .45rem;
+  position: relative; display: flex; flex-direction: column; gap: .45rem;
   transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: center center;
 }
@@ -1443,7 +1459,7 @@ body.ww-active .ww-overlay {
   transition: border-color .22s ease, box-shadow .22s ease;
 }
 .known-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.known-card:hover { transform: scale(1.07); }
+.known-card:hover { z-index: 2; transform: scale(1.065); }
 .known-card:hover .known-thumb { border-color: var(--gold); box-shadow: 0 14px 32px rgba(0,0,0,.65); }
 .known-meta b { display: block; font-size: .9rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .18s ease, transform .2s ease; transform-origin: left center; }
 .known-card:hover .known-meta b { color: var(--gold); }
@@ -1452,11 +1468,12 @@ body.ww-active .ww-overlay {
 .p-star { color: var(--gold); }
 
 /* Frequent Collaborators */
-.person-collab-track { grid-auto-columns: 112px; gap: 18px; padding: 16px 12px 18px; margin: -6px -4px 0; }
+.person-collab-track { grid-auto-columns: 112px; gap: 18px; padding: 14px 10px 16px; }
 .collab-card {
-  display: flex; flex-direction: column; align-items: center; text-align: center;
+  position: relative; display: flex; flex-direction: column; align-items: center; text-align: center;
   transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1);
 }
+.collab-card:hover { z-index: 2; }
 .collab-photo {
   width: 82px; height: 82px; border-radius: 50%; overflow: hidden; margin-bottom: .5rem;
   background: #1a1a23; border: 1.5px solid var(--line); display: grid; place-items: center;
@@ -1471,8 +1488,14 @@ body.ww-active .ww-overlay {
 .collab-card:hover small { color: #d6d6e3; transform: scale(1.05); }
 
 /* Center row arrows cleanly over thumbnails in Known For & Collaborators */
-.person-row-known .arrow { bottom: 44px; font-size: 2rem; display: flex; align-items: center; justify-content: center; }
-.person-row-collab .arrow { bottom: 38px; font-size: 2rem; display: flex; align-items: center; justify-content: center; }
+.person-row-known .arrow {
+  top: 14px; bottom: 58px; width: 42px; min-width: 42px; z-index: 4;
+  font-size: 2rem; display: flex; align-items: center; justify-content: center;
+}
+.person-row-collab .arrow {
+  top: 14px; bottom: 56px; width: 42px; min-width: 42px; z-index: 4;
+  font-size: 2rem; display: flex; align-items: center; justify-content: center;
+}
 
 /* Filmography section */
 .person-filmo-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
@@ -1522,17 +1545,14 @@ body.ww-active .ww-overlay {
 .filmo-sort-opt:hover { background: rgba(255,255,255,0.07); }
 
 .filmo-tabs {
-  position: relative; display: inline-flex; flex-wrap: nowrap; gap: .45rem;
-  margin: .2rem 0 1.25rem; padding: 5px 10px;
-  max-width: 100%; overflow-x: auto; scrollbar-width: none;
-  border-radius: 999px; background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  position: relative; display: inline-flex; flex-wrap: wrap; gap: .45rem;
+  margin: .15rem 0 1.2rem; padding: 2px 0;
+  overflow: visible; max-width: 100%;
 }
-.filmo-tabs::-webkit-scrollbar { display: none; }
 .filmo-tab-indicator {
   position: absolute; top: 0; left: 0; border-radius: 999px;
   background: var(--gold); box-shadow: 0 4px 14px rgba(245, 179, 1, 0.3);
-  transition: transform .3s cubic-bezier(0.34, 1.56, 0.64, 1), width .24s cubic-bezier(0.22, 1, 0.36, 1), height .24s ease;
+  transition: transform .42s cubic-bezier(0.34, 1.38, 0.64, 1), width .32s cubic-bezier(0.22, 1, 0.36, 1), height .28s ease;
   z-index: 0; pointer-events: none;
 }
 .filmo-tab {
@@ -1601,10 +1621,8 @@ body.ww-active .ww-overlay {
   .person-page { padding-top: 72px; }
   .person-hero { grid-template-columns: 1fr; gap: 1.25rem; padding: 18px; text-align: center; }
   .person-portrait { width: 150px; margin: 0 auto; }
+  .person-name-row { justify-content: center; }
   .person-pills, .person-links { justify-content: center; }
-  .filmo-tabs { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
-  .filmo-tabs::-webkit-scrollbar { display: none; }
-  .filmo-tab { flex: none; }
   .filmo-grid { grid-template-columns: 1fr; }
   .person-known-track { grid-auto-columns: clamp(180px, 64vw, 240px); }
   .person-poster-grid, .person-col-grid { grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); }

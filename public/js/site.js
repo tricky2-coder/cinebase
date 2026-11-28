@@ -1710,6 +1710,8 @@
     function parseQualityHeight(label) {
       const str = String(label || '').toLowerCase();
       if (str.includes('4k') || str.includes('2160')) return 2160;
+      if (/\bfhd\b/.test(str)) return 1080;
+      if (/\bhd\b/.test(str)) return 720;
       const m = str.match(/(\d{3,4})\s*p?\b/);
       return m ? Number(m[1]) : 0;
     }
@@ -1741,32 +1743,42 @@
           const hls = new window.Hls({
             enableWorker: true,
             lowLatencyMode: false,
-            abrEwmaDefaultEstimate: 5000000, // Start HD instead of low-bitrate 360p estimate
+            autoStartLoad: false,
+            abrEwmaDefaultEstimate: 10000000, // Start HD (10 Mbps estimate) instead of low-bitrate 360p
+            abrMaxWithRealBitrate: true,
             startLevel: -1
           });
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
 
           hls.on(window.Hls.Events.MANIFEST_PARSED, (_, parsed) => {
             const levels = Array.isArray(parsed?.levels) ? parsed.levels : hls.levels || [];
-            if (!levels.length) return;
+            if (!levels.length) {
+              hls.startLoad();
+              return;
+            }
             let saved = '';
             try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
+            const isAutoPref = saved.trim().toLowerCase() === 'auto';
             const targetH = parseQualityHeight(saved) || 1080;
 
             let bestIdx = -1;
-            if (saved === 'auto') {
-              bestIdx = -1;
-            } else {
-              // Exact saved height -> closest >= 720 (preferring 1080 then 720) -> highest available
-              const indexed = levels.map((lvl, idx) => ({ idx, h: Number(lvl.height) || parseQualityHeight(lvl.name) || 0 }));
+            if (!isAutoPref) {
+              // Exact saved height -> closest >= 720 (preferring 1080 then 720) -> highest height/bitrate (never default to 360p)
+              const indexed = levels.map((lvl, idx) => ({
+                idx,
+                h: Number(lvl.height) || parseQualityHeight(lvl.name) || 0,
+                bw: Number(lvl.bitrate) || 0
+              }));
               const exact = indexed.find(x => x.h === targetH);
               if (exact) {
                 bestIdx = exact.idx;
               } else {
-                const hd = indexed.filter(x => x.h >= 720).sort((a, b) => (a.h === 1080 ? -1 : b.h === 1080 ? 1 : b.h - a.h));
+                const hd = indexed
+                  .filter(x => x.h >= 720)
+                  .sort((a, b) => (a.h === 1080 ? -1 : b.h === 1080 ? 1 : (b.h - a.h) || (b.bw - a.bw)));
                 if (hd.length) bestIdx = hd[0].idx;
                 else {
-                  indexed.sort((a, b) => b.h - a.h);
+                  indexed.sort((a, b) => (b.h - a.h) || (b.bw - a.bw));
                   bestIdx = indexed[0].idx;
                 }
               }
@@ -1775,17 +1787,21 @@
             if (bestIdx >= 0) {
               hls.startLevel = bestIdx;
               hls.currentLevel = bestIdx;
+              hls.nextLevel = bestIdx;
+              hls.loadLevel = bestIdx;
             }
+            hls.startLoad();
 
             if (levels.length > 1 && art.setting && typeof art.setting.update === 'function') {
               const items = levels
                 .map((lvl, idx) => {
                   const h = Number(lvl.height) || 0;
-                  const label = h ? `${h}p` : `Level ${idx + 1}`;
-                  return { idx, h, html: label, default: bestIdx === idx };
+                  const bw = Number(lvl.bitrate) || 0;
+                  const label = h ? `${h}p` : (bw ? `${Math.round(bw / 1000)}k` : `Level ${idx + 1}`);
+                  return { idx, h, bw, html: label, default: bestIdx === idx };
                 })
-                .sort((a, b) => b.h - a.h);
-              items.push({ idx: -1, h: 0, html: 'Auto', default: bestIdx === -1 });
+                .sort((a, b) => (b.h - a.h) || (b.bw - a.bw));
+              items.push({ idx: -1, h: 0, bw: 0, html: 'Auto', default: bestIdx === -1 });
 
               const currentLabel = bestIdx >= 0 ? (items.find(x => x.idx === bestIdx)?.html || 'HD') : 'Auto';
               try {
@@ -1796,6 +1812,7 @@
                   selector: items,
                   onSelect(item) {
                     hls.currentLevel = item.idx;
+                    hls.nextLevel = item.idx;
                     try {
                       localStorage.setItem(QUALITY_KEY, item.idx === -1 ? 'auto' : item.html);
                     } catch {}

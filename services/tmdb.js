@@ -287,9 +287,13 @@ async function personPage(id) {
   };
 
   const isAppearanceCredit = c => /\b(self|himself|herself|themselves|guest|host)\b/i.test(c.role || '') ||
-    (Array.isArray(c.genre_ids) && (c.genre_ids.includes(10767) || c.genre_ids.includes(10763)));
+    (Array.isArray(c.genre_ids) && (c.genre_ids.includes(10767) || c.genre_ids.includes(10763) || c.genre_ids.includes(10764)));
+  const isDocOrTalk = c => isAppearanceCredit(c) || (Array.isArray(c.genre_ids) && c.genre_ids.includes(99));
 
-  const allCast = dedupeBest(rawCast.filter(c => c.media_type === 'movie' || c.media_type === 'tv').map(c => normCredit(c, false)));
+  const allCast = dedupeBest(rawCast.filter(c => c.media_type === 'movie' || c.media_type === 'tv').map(c => ({
+    ...normCredit(c, false),
+    billingOrder: typeof c.order === 'number' ? c.order : 99
+  })));
   const actingList = allCast.filter(c => !isAppearanceCredit(c));
   const appearancesList = allCast.filter(c => isAppearanceCredit(c));
   const productionList = dedupeBest(rawCrew.filter(c => c.department === 'Production' && (c.media_type === 'movie' || c.media_type === 'tv')).map(c => normCredit(c, true)));
@@ -298,17 +302,31 @@ async function personPage(id) {
   const sortNewest = list => [...list].sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0') || b.popularity - a.popularity);
   const allCombined = dedupeBest([...allCast, ...productionList, ...crewList]);
 
-  // Known For: top popular / well-voted titles
-  const knownFor = [...allCombined]
-    .sort((a, b) => (b.vote_count > 50 ? b.popularity : b.popularity * 0.3) - (a.vote_count > 50 ? a.popularity : a.popularity * 0.3))
+  // Known For: iconic scripted work (exclude talk shows, news, reality & self appearances)
+  const scriptedPool = allCombined.filter(c => !isDocOrTalk(c));
+  const famePool = scriptedPool.length ? scriptedPool : allCombined;
+  const fameScore = c => (Math.log10((c.vote_count || 0) + 1) * 38) + (c.popularity || 0) + (c.backdrop_url ? 12 : 0) - ((c.billingOrder || 0) > 10 ? 10 : 0);
+  const knownFor = [...famePool]
+    .sort((a, b) => fameScore(b) - fameScore(a))
     .slice(0, 12);
 
-  // Frequent Collaborators: inspect top 6 credits' cast & key crew in parallel
-  const sampleCredits = knownFor.slice(0, 6);
+  // Frequent Collaborators: inspect top 12 narrative credits' cast & key crew in parallel
+  const sampleCredits = knownFor.slice(0, 12);
   const creditResults = await Promise.allSettled(
     sampleCredits.map(c => cached(`credits:${c.media}:${c.id}`, 6 * HOUR, () => call(`/${c.media}/${c.id}/credits`)))
   );
   const collabMap = new Map();
+  const KEEP_CREW = {
+    Director: 'Director',
+    'Original Music Composer': 'Composer',
+    Composer: 'Composer',
+    'Director of Photography': 'Cinematographer',
+    Cinematography: 'Cinematographer',
+    Editor: 'Editor',
+    Writer: 'Writer',
+    Screenplay: 'Writer',
+    Producer: 'Producer'
+  };
   creditResults.forEach(r => {
     if (r.status !== 'fulfilled' || !r.value) return;
     const seenInProject = new Set();
@@ -326,17 +344,44 @@ async function personPage(id) {
       if (!cur.role && roleLabel) cur.role = roleLabel;
       collabMap.set(person.id, cur);
     };
-    (r.value.crew || []).filter(c => ['Director', 'Original Music Composer', 'Composer', 'Writer', 'Screenplay'].includes(c.job))
-      .forEach(c => pushCollab(c, c.job === 'Original Music Composer' ? 'Composer' : c.job));
-    (r.value.cast || []).slice(0, 8).forEach(c => pushCollab(c, ''));
+    (r.value.crew || []).filter(c => KEEP_CREW[c.job])
+      .forEach(c => pushCollab(c, KEEP_CREW[c.job]));
+    (r.value.cast || []).slice(0, 10).forEach(c => pushCollab(c, ''));
   });
   const collaborators = [...collabMap.values()]
     .filter(c => c.count >= 2)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 12);
+    .sort((a, b) => b.count - a.count || (b.photo ? 1 : 0) - (a.photo ? 1 : 0))
+    .slice(0, 14);
 
   const films = sortNewest(allCombined.filter(c => c.media === 'movie'));
   const tvShows = sortNewest(allCombined.filter(c => c.media === 'tv'));
+
+  // Collections: inspect top 10 most-voted movies for belongs_to_collection, then fetch collections in parallel
+  const topMovies = [...films].sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0)).slice(0, 10);
+  const movieDetails = await Promise.allSettled(
+    topMovies.map(m => cached(`movie_col:${m.id}`, 24 * HOUR, async () => {
+      const md = await call(`/movie/${m.id}`);
+      return md.belongs_to_collection || null;
+    }))
+  );
+  const colMetaMap = new Map();
+  movieDetails.forEach(r => {
+    if (r.status === 'fulfilled' && r.value?.id && !colMetaMap.has(r.value.id)) {
+      colMetaMap.set(r.value.id, r.value);
+    }
+  });
+  const colResults = await Promise.allSettled(
+    [...colMetaMap.keys()].slice(0, 6).map(cid => cached(`collection:${cid}`, 24 * HOUR, () => call(`/collection/${cid}`)))
+  );
+  const collections = colResults
+    .filter(r => r.status === 'fulfilled' && r.value?.parts?.length)
+    .map(r => ({
+      id: r.value.id,
+      name: r.value.name,
+      parts: [...r.value.parts]
+        .sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999'))
+        .map(part => toCard(part, 'movie', names))
+    }));
 
   return {
     person: {
@@ -362,7 +407,8 @@ async function personPage(id) {
       appearances: sortNewest(appearancesList)
     },
     films,
-    tvShows
+    tvShows,
+    collections
   };
 }
 

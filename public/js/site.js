@@ -8,10 +8,11 @@
     onScroll();
   }
 
-  // Row arrows
-  document.querySelectorAll('.row').forEach(row => {
-    const track = row.querySelector('.track');
-    row.querySelectorAll('.arrow').forEach(b => b.addEventListener('click', () =>
+  // Row arrows (works in .row and Person page .row-body tracks)
+  document.querySelectorAll('.row-body').forEach(body => {
+    const track = body.querySelector('.track');
+    if (!track) return;
+    body.querySelectorAll('.arrow').forEach(b => b.addEventListener('click', () =>
       track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: 'smooth' })));
   });
 
@@ -383,7 +384,8 @@
     const baseX = Number(heroEl.dataset.baseCenterX);
     const baseY = Number(heroEl.dataset.baseCenterY);
     const topSafe = vw <= 600 ? 58 : 84;
-    const unitScale = kbOpen ? Math.min(0.86, Math.max(0.64, (vh - topSafe - 16) / 365)) : 1;
+    const avail = Math.max(200, vh - topSafe - 12);
+    const unitScale = kbOpen ? Math.min(0.84, Math.max(0.56, avail / 380)) : 1;
     const heroScale = kbOpen ? Number((1.05 * unitScale).toFixed(3)) : 1.15;
     const targetY = kbOpen ? (vTop + topSafe + Math.round(48 * unitScale)) : ((baseVh / 2) - 105);
     const deltaX = Math.round(vw / 2 - baseX);
@@ -758,7 +760,12 @@
       const tile = document.createElement('div');
       tile.className = 'ww-avatar-tile' + (preset.path === selectedAvatar ? ' selected' : '');
       tile.title = preset.name;
-      tile.innerHTML = `<img src="${preset.path}" alt="${preset.name}">`;
+      const img = document.createElement('img');
+      img.src = preset.path;
+      img.alt = preset.name;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      tile.appendChild(img);
 
       tile.addEventListener('click', () => {
         selectedAvatar = preset.path;
@@ -3096,10 +3103,15 @@
     if (filmoEl && filmoEl.dataset.filmo) {
       let filmoData = {};
       try { filmoData = JSON.parse(filmoEl.dataset.filmo); } catch {}
+      const tabsWrap = document.getElementById('filmo-tabs');
+      const tabIndicator = document.getElementById('filmo-tab-indicator');
       const tabs = [...document.querySelectorAll('#filmo-tabs .filmo-tab')];
       const grid = document.getElementById('filmo-grid');
       const showAllBtn = document.getElementById('filmo-show-all');
+      const showAllLabel = document.getElementById('filmo-show-all-label');
+      const sortWrap = document.getElementById('filmo-sort-wrap');
       const sortBtn = document.getElementById('filmo-sort-btn');
+      const sortIcon = document.getElementById('filmo-sort-icon');
       const sortLabel = document.getElementById('filmo-sort-label');
       const sortMenu = document.getElementById('filmo-sort-menu');
 
@@ -3107,6 +3119,12 @@
       let activeSort = 'newest';
       let expanded = false;
       const LIMIT = 12;
+
+      function moveTabIndicator(targetTab) {
+        if (!tabIndicator || !targetTab) return;
+        tabIndicator.style.width = `${targetTab.offsetWidth}px`;
+        tabIndicator.style.transform = `translate3d(${targetTab.offsetLeft}px, 0, 0)`;
+      }
 
       function sortItems(items) {
         const copy = [...items];
@@ -3122,11 +3140,11 @@
         return copy.sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0') || (b.popularity || 0) - (a.popularity || 0));
       }
 
-      function renderFilmo() {
+      function renderFilmo(animate = false) {
         if (!grid) return;
         const items = sortItems(filmoData[activeTab] || []);
         const visible = expanded ? items : items.slice(0, LIMIT);
-        grid.replaceChildren(...visible.map(item => {
+        const buildRows = () => visible.map(item => {
           const a = document.createElement('a');
           a.className = 'filmo-row';
           a.href = item.href || '#';
@@ -3174,19 +3192,34 @@
             a.append(rate);
           }
           return a;
-        }));
+        });
 
-        if (showAllBtn) {
-          if (items.length > LIMIT) {
-            showAllBtn.hidden = false;
-            showAllBtn.textContent = expanded ? 'Show less ⌃' : `Show all ${items.length} ⌄`;
-          } else {
-            showAllBtn.hidden = true;
+        const applyRows = () => {
+          grid.replaceChildren(...buildRows());
+          if (showAllBtn) {
+            if (items.length > LIMIT) {
+              showAllBtn.hidden = false;
+              showAllBtn.classList.toggle('expanded', expanded);
+              if (showAllLabel) showAllLabel.textContent = expanded ? 'Show less' : `Show all ${items.length}`;
+            } else {
+              showAllBtn.hidden = true;
+            }
           }
+        };
+
+        if (animate) {
+          grid.classList.add('is-switching');
+          setTimeout(() => {
+            applyRows();
+            requestAnimationFrame(() => grid.classList.remove('is-switching'));
+          }, 120);
+        } else {
+          applyRows();
         }
       }
 
       tabs.forEach(t => t.addEventListener('click', () => {
+        if (activeTab === t.dataset.tab) return;
         activeTab = t.dataset.tab;
         expanded = false;
         tabs.forEach(x => {
@@ -3194,42 +3227,51 @@
           x.classList.toggle('on', on);
           x.setAttribute('aria-selected', String(on));
         });
-        renderFilmo();
+        moveTabIndicator(t);
+        renderFilmo(true);
       }));
 
       if (showAllBtn) {
         showAllBtn.addEventListener('click', () => {
           expanded = !expanded;
-          renderFilmo();
+          renderFilmo(true);
         });
       }
 
-      if (sortBtn && sortMenu) {
+      if (sortWrap && sortBtn && sortMenu) {
+        const setSortOpen = (open) => {
+          sortWrap.classList.toggle('open', open);
+          sortMenu.setAttribute('aria-hidden', String(!open));
+          sortBtn.setAttribute('aria-expanded', String(open));
+        };
         sortBtn.addEventListener('click', (e) => {
           e.stopPropagation();
-          const open = sortMenu.hidden;
-          sortMenu.hidden = !open;
-          sortBtn.setAttribute('aria-expanded', String(open));
+          setSortOpen(!sortWrap.classList.contains('open'));
         });
         sortMenu.querySelectorAll('.filmo-sort-opt').forEach(opt => {
           opt.addEventListener('click', () => {
             activeSort = opt.dataset.sort;
-            if (sortLabel) sortLabel.textContent = opt.textContent.replace(/^[^\w]+/, '').trim();
+            const iconSvg = opt.querySelector('.filmo-opt-l svg');
+            if (sortIcon && iconSvg) sortIcon.innerHTML = iconSvg.outerHTML;
+            if (sortLabel) sortLabel.textContent = opt.textContent.replace(/[✓]/g, '').trim();
             sortMenu.querySelectorAll('.filmo-sort-opt').forEach(o => o.classList.toggle('on', o === opt));
-            sortMenu.hidden = true;
-            sortBtn.setAttribute('aria-expanded', 'false');
-            renderFilmo();
+            setSortOpen(false);
+            renderFilmo(true);
           });
         });
         document.addEventListener('click', (e) => {
-          if (!sortBtn.contains(e.target) && !sortMenu.contains(e.target)) {
-            sortMenu.hidden = true;
-            sortBtn.setAttribute('aria-expanded', 'false');
-          }
+          if (!sortWrap.contains(e.target)) setSortOpen(false);
         });
       }
 
-      renderFilmo();
+      renderFilmo(false);
+      if (tabsWrap && tabs[0]) {
+        requestAnimationFrame(() => moveTabIndicator(tabs[0]));
+        window.addEventListener('resize', () => {
+          const onTab = tabs.find(t => t.classList.contains('on'));
+          if (onTab) moveTabIndicator(onTab);
+        });
+      }
     }
   }
 })();

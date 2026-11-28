@@ -118,7 +118,7 @@ const media = id => cached(`media:${id}`, 6 * HOUR, async () => (await gql(`quer
     nextAiringEpisode { episode }
     streamingEpisodes { title thumbnail }
     characters(sort: [ROLE, RELEVANCE], perPage: 12) {
-      edges { role node { name { full } image { large } } voiceActors(language: JAPANESE) { name { full } } }
+      edges { role node { name { full } image { large } } voiceActors(language: JAPANESE) { id name { full } } }
     }
     relations { edges { relationType node { ${CARD_FIELDS} type } } }
     recommendations(perPage: 12, sort: RATING_DESC) { nodes { mediaRecommendation { ${CARD_FIELDS} } } }
@@ -180,6 +180,7 @@ async function titlePage(id) {
     seasons,
     initialEpisodes,
     cast: (m.characters?.edges || []).map(e => ({
+      vaId: e.voiceActors?.[0]?.id || null,
       name: e.node.name.full,
       character: e.voiceActors?.[0]?.name.full ? `CV: ${e.voiceActors[0].name.full}` : (e.role === 'MAIN' ? 'Main' : ''),
       photo: e.node.image?.large || null
@@ -222,4 +223,115 @@ const match = (title, year) => cached(`match:${title}:${year}`, 24 * HOUR, async
   return (hits.find(h => year && h.seasonYear === Number(year)) || hits[0])?.id || null;
 });
 
-module.exports = { GENRES, SORTS, list, titlePage, episodes, trailer, match, toCard };
+// Full anime Voice Actor / Staff detail page mapped into person.ejs shape
+async function staffPage(id) {
+  const s = await cached(`staff:${id}`, 6 * HOUR, async () => (await gql(`query ($id: Int) {
+    Staff(id: $id) {
+      id
+      name { full native }
+      image { large }
+      description(asHtml: false)
+      dateOfBirth { year month day }
+      dateOfDeath { year month day }
+      age
+      homeTown
+      primaryOccupations
+      siteUrl
+      characterMedia(sort: [POPULARITY_DESC], perPage: 30) {
+        edges {
+          characterRole
+          characters { name { full } }
+          node { id type format title { english romaji } coverImage { large } bannerImage startDate { year month day } averageScore popularity episodes genres }
+        }
+      }
+      staffMedia(sort: [POPULARITY_DESC], perPage: 30) {
+        edges {
+          staffRole
+          node { id type format title { english romaji } coverImage { large } bannerImage startDate { year month day } averageScore popularity episodes genres }
+        }
+      }
+    }
+  }`, { id: Number(id) })).Staff);
+
+  if (!s) throw Object.assign(new Error('AniList Staff 404'), { status: 404 });
+
+  const fmtFuzzy = d => {
+    if (!d?.year) return null;
+    if (!d.month || !d.day) return String(d.year);
+    const dt = new Date(Date.UTC(d.year, d.month - 1, d.day));
+    return dt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  };
+  const isoFuzzy = d => d?.year ? `${d.year}-${String(d.month || 1).padStart(2, '0')}-${String(d.day || 1).padStart(2, '0')}` : '';
+
+  const mapEdge = (node, role) => {
+    const isMovie = node.format === 'MOVIE';
+    return {
+      id: node.id,
+      anilist_id: node.id,
+      media: isMovie ? 'movie' : 'tv',
+      type: isMovie ? 'Anime · Movie' : 'Anime · Series',
+      href: `/a/${node.id}`,
+      title: node.title?.english || node.title?.romaji || 'Untitled',
+      role: role || '',
+      genre: node.genres?.[0] || '',
+      release_date: isoFuzzy(node.startDate),
+      release_year: node.startDate?.year ? String(node.startDate.year) : '',
+      episode_count: !isMovie ? (node.episodes || null) : null,
+      rating: node.averageScore ? Math.round(node.averageScore) / 10 : null,
+      popularity: Number(node.popularity) || 0,
+      vote_count: Number(node.popularity) || 0,
+      poster_url: node.coverImage?.large || null,
+      thumb_url: node.coverImage?.large || null,
+      backdrop_url: node.bannerImage || node.coverImage?.large || null
+    };
+  };
+
+  const actingMap = new Map();
+  for (const e of s.characterMedia?.edges || []) {
+    if (!e.node || e.node.type !== 'ANIME') continue;
+    const charName = e.characters?.[0]?.name?.full || '';
+    const prev = actingMap.get(e.node.id);
+    if (prev) {
+      if (charName && !prev.role.includes(charName)) prev.role = [prev.role, charName].filter(Boolean).join(', ');
+    } else {
+      actingMap.set(e.node.id, mapEdge(e.node, charName));
+    }
+  }
+  const actingList = [...actingMap.values()];
+  const staffList = [];
+  for (const e of s.staffMedia?.edges || []) {
+    if (e.node && e.node.type === 'ANIME') staffList.push(mapEdge(e.node, e.staffRole || 'Staff'));
+  }
+
+  const sortNewest = list => [...list].sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0') || b.popularity - a.popularity);
+  const allCombined = [...new Map([...actingList, ...staffList].map(x => [x.id, x])).values()];
+  const knownFor = [...allCombined].sort((a, b) => b.popularity - a.popularity).slice(0, 12);
+
+  return {
+    person: {
+      id: s.id,
+      name: s.name?.full || 'Unknown',
+      department: s.primaryOccupations?.[0] || 'Voice Actor',
+      birthday: fmtFuzzy(s.dateOfBirth),
+      deathday: fmtFuzzy(s.dateOfDeath),
+      age: s.age || null,
+      birthplace: s.homeTown || null,
+      biography: (s.description || '').replace(/~!([\s\S]*?)!~/g, '$1'),
+      photo: s.image?.large || null,
+      anilist_url: s.siteUrl || null
+    },
+    knownFor,
+    collaborators: [],
+    filmography: {
+      acting: sortNewest(actingList),
+      production: [],
+      crew: sortNewest(staffList),
+      appearances: []
+    },
+    films: sortNewest(allCombined.filter(c => c.media === 'movie')),
+    tvShows: sortNewest(allCombined.filter(c => c.media === 'tv')),
+    collections: []
+  };
+}
+
+module.exports = { GENRES, SORTS, list, titlePage, staffPage, episodes, trailer, match, toCard };

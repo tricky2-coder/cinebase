@@ -196,8 +196,9 @@
     <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
     <div class="track cast-track">
       <% cast.forEach(p => { %>
-      <% if (p.id) { %>
-      <a class="cast-card cast-link" href="/person/<%= p.id %>">
+      <% const personHref = p.id ? `/person/${p.id}` : (p.vaId ? `/person/anime/${p.vaId}` : null); %>
+      <% if (personHref) { %>
+      <a class="cast-card cast-link" href="<%= personHref %>">
         <div class="cast-photo">
           <% if (p.photo) { %><img src="<%= p.photo %>" alt="" loading="lazy"><% } else { %><span><%= p.name.split(' ').map(w => w[0]).slice(0, 2).join('') %></span><% } %>
         </div>

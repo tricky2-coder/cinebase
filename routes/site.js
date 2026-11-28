@@ -666,6 +666,17 @@ router.get('/m/:id', async (req, res, next) => tmdbTitle(req, res, next, 'movie'
 router.get('/tv/:id', async (req, res, next) => tmdbTitle(req, res, next, 'tv'));
 
 // PERSON — actor / crew detail page
+// PERSON — actor / crew detail page (AniList voice actor/staff or TMDB person)
+router.get('/person/anime/:id', async (req, res, next) => {
+  if (!/^\d+$/.test(req.params.id)) return next();
+  try {
+    const data = await anilist.staffPage(req.params.id);
+    res.render('site/person', { title: data.person.name, ...data });
+  } catch (e) {
+    return e.status === 404 ? next() : aniDown(res, e);
+  }
+});
+
 router.get('/person/:id', async (req, res, next) => {
   if (!tmdb.enabled() || !/^\d+$/.test(req.params.id)) return next();
   try {

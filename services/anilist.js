@@ -307,6 +307,115 @@ async function staffPage(id) {
   const allCombined = [...new Map([...actingList, ...staffList].map(x => [x.id, x])).values()];
   const knownFor = [...allCombined].sort((a, b) => b.popularity - a.popularity).slice(0, 12);
 
+  // Frequent Collaborators across top 6 anime (co-actors & staff)
+  const collabMediaResults = await Promise.allSettled(
+    knownFor.slice(0, 6).map(m => cached(`anime_collab:${m.id}`, 6 * HOUR, async () => (await gql(`query ($id: Int) {
+      Media(id: $id) {
+        characters(sort: [ROLE, RELEVANCE], perPage: 10) {
+          edges { voiceActors(language: JAPANESE) { id name { full } image { large } } }
+        }
+        staff(perPage: 8) {
+          edges { role node { id name { full } image { large } } }
+        }
+      }
+    }`, { id: Number(m.id) })).Media))
+  );
+  const collabMap = new Map();
+  collabMediaResults.forEach(r => {
+    if (r.status !== 'fulfilled' || !r.value) return;
+    const seenInShow = new Set();
+    const pushPerson = (person, roleLabel) => {
+      if (!person || Number(person.id) === Number(s.id) || seenInShow.has(person.id)) return;
+      seenInShow.add(person.id);
+      const cur = collabMap.get(person.id) || {
+        id: person.id,
+        href: `/person/anime/${person.id}`,
+        name: person.name?.full || 'Unknown',
+        photo: person.image?.large || null,
+        role: roleLabel || '',
+        count: 0
+      };
+      cur.count++;
+      if (!cur.role && roleLabel) cur.role = roleLabel;
+      collabMap.set(person.id, cur);
+    };
+    (r.value.staff?.edges || []).forEach(e => {
+      if (/director|music|writer|composition|character design/i.test(e.role || '')) {
+        pushPerson(e.node, e.role.split('(')[0].trim());
+      }
+    });
+    (r.value.characters?.edges || []).forEach(e => {
+      (e.voiceActors || []).slice(0, 1).forEach(va => pushPerson(va, ''));
+    });
+  });
+  const collaborators = [...collabMap.values()]
+    .filter(c => c.count >= 2)
+    .sort((a, b) => b.count - a.count || (b.photo ? 1 : 0) - (a.photo ? 1 : 0))
+    .slice(0, 14);
+
+  // Format AniList Markdown description -> extract standalone social/profile link pills + clean formatted facts/bio
+  const rawDesc = (s.description || '').replace(/~!([\s\S]*?)!~/g, '$1').trim();
+  const extraLinks = [];
+  const seenUrls = new Set();
+  const bioFacts = [];
+  const bioBodyLines = [];
+  const escapeHtml = str => String(str || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  for (const rawLine of rawDesc.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) { bioBodyLines.push(''); continue; }
+    // Line composed purely of markdown links separated by "|" or spaces (e.g., [Profile](url) | [Twitter](url))
+    const linkMatches = [...line.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)];
+    const strippedLinks = line.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '').replace(/[|\s·•,]+/g, '');
+    if (linkMatches.length && !strippedLinks) {
+      linkMatches.forEach(m => {
+        if (!seenUrls.has(m[2])) { seenUrls.add(m[2]); extraLinks.push({ label: m[1].trim(), url: m[2] }); }
+      });
+      continue;
+    }
+    // Key-value fact line like "__Height:__ 173 cm" or "**Agency:** Across"
+    const factMatch = line.match(/^(?:__|[*]{2})\s*([^_*:\n]+?)\s*:?\s*(?:__|[*]{2})\s*:?\s*(.+)$/);
+    if (factMatch && factMatch[2].trim() && !/roles?/i.test(factMatch[1])) {
+      bioFacts.push({ label: factMatch[1].trim(), value: factMatch[2].replace(/[_*]/g, '').trim() });
+      continue;
+    }
+    bioBodyLines.push(line);
+  }
+
+  const formatInline = txt => {
+    const tokens = [];
+    let clean = txt.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+      const idx = tokens.push(`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`) - 1;
+      return `\u0000L${idx}\u0000`;
+    });
+    clean = clean
+      .replace(/^(?:__|[*]{2})([^_*\n]+?)(?:__|[*]{2}):?$/g, '\u0000H$1\u0000')
+      .replace(/(?:^|\s)[*_]([^*_\n]{1,100})[*_]/g, (m, inner) => (m.startsWith(' ') ? ' ' : '') + `“${inner}”`);
+    let html = escapeHtml(clean)
+      .replace(/\u0000H([^\u0000]+)\u0000/g, '<strong>$1</strong>')
+      .replace(/\u0000L(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || '');
+    return html;
+  };
+
+  const blocks = [];
+  let listItems = [];
+  const flushList = () => {
+    if (listItems.length) {
+      blocks.push(`<ul class="person-bio-list">${listItems.map(li => `<li>${formatInline(li)}</li>`).join('')}</ul>`);
+      listItems = [];
+    }
+  };
+  for (const line of bioBodyLines) {
+    if (!line) { flushList(); continue; }
+    if (/^[-•*]\s+/.test(line)) {
+      listItems.push(line.replace(/^[-•*]\s+/, ''));
+    } else {
+      flushList();
+      blocks.push(`<p>${formatInline(line)}</p>`);
+    }
+  }
+  flushList();
+
   return {
     person: {
       id: s.id,
@@ -316,12 +425,15 @@ async function staffPage(id) {
       deathday: fmtFuzzy(s.dateOfDeath),
       age: s.age || null,
       birthplace: s.homeTown || null,
-      biography: (s.description || '').replace(/~!([\s\S]*?)!~/g, '$1'),
+      facts: bioFacts,
+      extra_links: extraLinks,
+      biography: rawDesc,
+      biography_html: blocks.join(''),
       photo: s.image?.large || null,
       anilist_url: s.siteUrl || null
     },
     knownFor,
-    collaborators: [],
+    collaborators,
     filmography: {
       acting: sortNewest(actingList),
       production: [],

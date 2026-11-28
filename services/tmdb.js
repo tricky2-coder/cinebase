@@ -383,6 +383,10 @@ async function personPage(id) {
         .map(part => toCard(part, 'movie', names))
     }));
 
+  const escapeHtml = str => String(str || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const rawBio = (p.biography || '').replace(/\*([^*\n]{1,120})\*/g, '“$1”');
+  const bioHtml = escapeHtml(rawBio).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>');
+
   return {
     person: {
       id: p.id,
@@ -392,7 +396,8 @@ async function personPage(id) {
       deathday: fmtDate(p.deathday),
       age,
       birthplace: p.place_of_birth || null,
-      biography: p.biography || '',
+      biography: rawBio,
+      biography_html: bioHtml ? `<p>${bioHtml}</p>` : '',
       photo: p.profile_path ? `${IMG}/w500${p.profile_path}` : null,
       imdb_id: p.external_ids?.imdb_id || p.imdb_id || null,
       instagram_id: p.external_ids?.instagram_id || null,

@@ -384,12 +384,41 @@
     const baseX = Number(heroEl.dataset.baseCenterX);
     const baseY = Number(heroEl.dataset.baseCenterY);
     const topSafe = vw <= 600 ? 58 : 84;
-    const avail = Math.max(200, vh - topSafe - 12);
-    const unitScale = kbOpen ? Math.min(0.84, Math.max(0.56, avail / 380)) : 1;
-    const heroScale = kbOpen ? Number((1.05 * unitScale).toFixed(3)) : 1.15;
-    const targetY = kbOpen ? (vTop + topSafe + Math.round(48 * unitScale)) : ((baseVh / 2) - 105);
+    if (!kbOpen) {
+      const targetY = (baseVh / 2) - 105;
+      const deltaX = Math.round(vw / 2 - baseX);
+      const deltaY = Math.round(targetY - baseY);
+      heroEl.dataset.heroDeltaX = deltaX;
+      heroEl.dataset.heroDeltaY = deltaY;
+      heroEl.dataset.itemCenterY = baseY;
+      heroEl.style.zIndex = '9999';
+      heroEl.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+      heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
+      if (wwPinPrompt) {
+        wwPinPrompt.style.transition = 'top 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease';
+        wwPinPrompt.style.top = '';
+        wwPinPrompt.style.transform = '';
+        wwPinPrompt.style.transformOrigin = '';
+      }
+      return;
+    }
+
+    // Keyboard open: mildly shrink the entire group proportionally & shift upward just above the keyboard
+    const origHeroTop = (baseVh / 2) - 105 - 52;
+    const origPromptTop = (baseVh * 0.5) + 15;
+    const origCancelBottom = origPromptTop + 215;
+    const availH = Math.max(220, vh - topSafe - 14);
+    const origSpan = origCancelBottom - origHeroTop;
+    const unitScale = Math.min(0.88, Math.max(0.7, availH / (origSpan + 12)));
+    const scaledGap = (origPromptTop - ((baseVh / 2) - 105)) * unitScale;
+    const heroHalf = 46 * unitScale;
+    // Anchor bottom of scaled group ~12px above keyboard top, clamped below CINEBASE header
+    const maxHeroCenterY = (vTop + vh - 12) - ((215 * unitScale) + scaledGap);
+    const heroCenterY = Math.max(vTop + topSafe + heroHalf, Math.min((baseVh / 2) - 105, maxHeroCenterY));
+    const promptTop = heroCenterY + scaledGap;
+    const heroScale = Number((1.12 * unitScale).toFixed(3));
     const deltaX = Math.round(vw / 2 - baseX);
-    const deltaY = Math.round(targetY - baseY);
+    const deltaY = Math.round(heroCenterY - baseY);
 
     heroEl.dataset.heroDeltaX = deltaX;
     heroEl.dataset.heroDeltaY = deltaY;
@@ -400,16 +429,9 @@
 
     if (wwPinPrompt) {
       wwPinPrompt.style.transition = 'top 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease';
-      if (kbOpen) {
-        const promptTop = targetY + Math.round(78 * unitScale);
-        wwPinPrompt.style.transformOrigin = 'top center';
-        wwPinPrompt.style.top = `${promptTop}px`;
-        wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
-      } else {
-        wwPinPrompt.style.top = '';
-        wwPinPrompt.style.transform = '';
-        wwPinPrompt.style.transformOrigin = '';
-      }
+      wwPinPrompt.style.transformOrigin = 'top center';
+      wwPinPrompt.style.top = `${Math.round(promptTop)}px`;
+      wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
     }
   }
 
@@ -3140,79 +3162,94 @@
         return copy.sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0') || (b.popularity || 0) - (a.popularity || 0));
       }
 
-      function renderFilmo(animate = false) {
+      function buildFilmoRow(item, extraEnter = false) {
+        const a = document.createElement('a');
+        a.className = 'filmo-row' + (extraEnter ? ' is-extra-enter' : '');
+        a.href = item.href || '#';
+
+        const thumb = document.createElement('div');
+        thumb.className = 'filmo-thumb';
+        if (item.thumb_url) {
+          const img = document.createElement('img');
+          img.src = item.thumb_url;
+          img.alt = '';
+          img.loading = 'lazy';
+          thumb.append(img);
+        } else {
+          const span = document.createElement('span');
+          span.textContent = item.title || '';
+          thumb.append(span);
+        }
+
+        const info = document.createElement('div');
+        info.className = 'filmo-info';
+        const b = document.createElement('b');
+        b.textContent = item.title || '';
+        info.append(b);
+        if (item.role) {
+          const r = document.createElement('span');
+          r.textContent = item.role;
+          info.append(r);
+        }
+        const subParts = [
+          item.release_year,
+          item.media === 'tv' ? 'Series' : null,
+          item.episode_count ? `${item.episode_count} ${item.episode_count === 1 ? 'episode' : 'episodes'}` : null
+        ].filter(Boolean);
+        if (subParts.length) {
+          const sm = document.createElement('small');
+          sm.textContent = subParts.join(' · ');
+          info.append(sm);
+        }
+        a.append(thumb, info);
+
+        if (item.rating != null) {
+          const rate = document.createElement('span');
+          rate.className = 'filmo-rate';
+          rate.innerHTML = '<i>★</i> ' + Number(item.rating).toFixed(1);
+          a.append(rate);
+        }
+        return a;
+      }
+
+      function syncShowAllBtn(total) {
+        if (!showAllBtn) return;
+        if (total > LIMIT) {
+          showAllBtn.hidden = false;
+          showAllBtn.classList.toggle('expanded', expanded);
+          if (showAllLabel) showAllLabel.textContent = expanded ? 'Show less' : `Show all ${total}`;
+        } else {
+          showAllBtn.hidden = true;
+        }
+      }
+
+      function renderFilmo(mode = 'instant') {
         if (!grid) return;
         const items = sortItems(filmoData[activeTab] || []);
+
+        if (mode === 'expand-append') {
+          const extras = items.slice(LIMIT).map((it, idx) => {
+            const row = buildFilmoRow(it, true);
+            row.style.animationDelay = `${Math.min(idx * 14, 160)}ms`;
+            return row;
+          });
+          grid.append(...extras);
+          syncShowAllBtn(items.length);
+          return;
+        }
+
         const visible = expanded ? items : items.slice(0, LIMIT);
-        const buildRows = () => visible.map(item => {
-          const a = document.createElement('a');
-          a.className = 'filmo-row';
-          a.href = item.href || '#';
-
-          const thumb = document.createElement('div');
-          thumb.className = 'filmo-thumb';
-          if (item.thumb_url) {
-            const img = document.createElement('img');
-            img.src = item.thumb_url;
-            img.alt = '';
-            img.loading = 'lazy';
-            thumb.append(img);
-          } else {
-            const span = document.createElement('span');
-            span.textContent = item.title || '';
-            thumb.append(span);
-          }
-
-          const info = document.createElement('div');
-          info.className = 'filmo-info';
-          const b = document.createElement('b');
-          b.textContent = item.title || '';
-          info.append(b);
-          if (item.role) {
-            const r = document.createElement('span');
-            r.textContent = item.role;
-            info.append(r);
-          }
-          const subParts = [
-            item.release_year,
-            item.media === 'tv' ? 'Series' : null,
-            item.episode_count ? `${item.episode_count} ${item.episode_count === 1 ? 'episode' : 'episodes'}` : null
-          ].filter(Boolean);
-          if (subParts.length) {
-            const sm = document.createElement('small');
-            sm.textContent = subParts.join(' · ');
-            info.append(sm);
-          }
-          a.append(thumb, info);
-
-          if (item.rating != null) {
-            const rate = document.createElement('span');
-            rate.className = 'filmo-rate';
-            rate.innerHTML = '<i>★</i> ' + Number(item.rating).toFixed(1);
-            a.append(rate);
-          }
-          return a;
-        });
-
         const applyRows = () => {
-          grid.replaceChildren(...buildRows());
-          if (showAllBtn) {
-            if (items.length > LIMIT) {
-              showAllBtn.hidden = false;
-              showAllBtn.classList.toggle('expanded', expanded);
-              if (showAllLabel) showAllLabel.textContent = expanded ? 'Show less' : `Show all ${items.length}`;
-            } else {
-              showAllBtn.hidden = true;
-            }
-          }
+          grid.replaceChildren(...visible.map(it => buildFilmoRow(it, false)));
+          syncShowAllBtn(items.length);
         };
 
-        if (animate) {
+        if (mode === 'swap') {
           grid.classList.add('is-switching');
           setTimeout(() => {
             applyRows();
             requestAnimationFrame(() => grid.classList.remove('is-switching'));
-          }, 120);
+          }, 55);
         } else {
           applyRows();
         }
@@ -3228,13 +3265,13 @@
           x.setAttribute('aria-selected', String(on));
         });
         moveTabIndicator(t);
-        renderFilmo(true);
+        renderFilmo('swap');
       }));
 
       if (showAllBtn) {
         showAllBtn.addEventListener('click', () => {
           expanded = !expanded;
-          renderFilmo(true);
+          renderFilmo(expanded ? 'expand-append' : 'swap');
         });
       }
 
@@ -3256,7 +3293,7 @@
             if (sortLabel) sortLabel.textContent = opt.textContent.replace(/[✓]/g, '').trim();
             sortMenu.querySelectorAll('.filmo-sort-opt').forEach(o => o.classList.toggle('on', o === opt));
             setSortOpen(false);
-            renderFilmo(true);
+            renderFilmo('swap');
           });
         });
         document.addEventListener('click', (e) => {
@@ -3264,7 +3301,7 @@
         });
       }
 
-      renderFilmo(false);
+      renderFilmo('instant');
       if (tabsWrap && tabs[0]) {
         requestAnimationFrame(() => moveTabIndicator(tabs[0]));
         window.addEventListener('resize', () => {

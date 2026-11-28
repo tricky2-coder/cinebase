@@ -1,19 +1,17 @@
-// Anime streaming aggregator: P-Stream (Server 1), Consumet (Server 2), + Anivexa-API (Servers 3-12)
-const mediaStreams = require('./media-streams');
+// Anime streaming aggregator: P-Stream (Server 1 iframe), Anivexa-API (Servers 2-11), + optional ANIME_API_URL
 
 const DEFAULT_PROVIDERS = [
   { id: 'pstream', label: 'Server 1', local: true },
-  { id: 'consumet', label: 'Server 2', local: true },
-  { id: 'anizone', label: 'Server 3' },
-  { id: 'anikoto', label: 'Server 4' },
-  { id: 'anipm', label: 'Server 5' },
-  { id: 'animegg', label: 'Server 6' },
-  { id: 'animedunya', label: 'Server 7' },
-  { id: 'aniwaves', label: 'Server 8' },
-  { id: 'pahenime', label: 'Server 9' },
-  { id: 'animenosub', label: 'Server 10' },
-  { id: 'anihq', label: 'Server 11' },
-  { id: 'reanime', label: 'Server 12' }
+  { id: 'anizone', label: 'Server 2' },
+  { id: 'anikoto', label: 'Server 3' },
+  { id: 'anipm', label: 'Server 4' },
+  { id: 'animegg', label: 'Server 5' },
+  { id: 'animedunya', label: 'Server 6' },
+  { id: 'aniwaves', label: 'Server 7' },
+  { id: 'pahenime', label: 'Server 8' },
+  { id: 'animenosub', label: 'Server 9' },
+  { id: 'anihq', label: 'Server 10' },
+  { id: 'reanime', label: 'Server 11' }
 ];
 
 const PUBLIC_PROVIDERS = DEFAULT_PROVIDERS.map(({ id, label }) => ({ id, label }));
@@ -126,26 +124,6 @@ async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep) {
   };
 }
 
-async function fetchLocalWatch(provId, meta, ep, cleanAudio) {
-  const res = await mediaStreams.getAnimeStreams({
-    title: meta?.title || '',
-    year: meta?.year || '',
-    tmdbId: meta?.tmdbId || '',
-    episode: Number(ep) || 1,
-    audio: cleanAudio,
-    engine: provId
-  });
-  const prov = DEFAULT_PROVIDERS.find(p => p.id === provId) || { id: provId, label: provId };
-  return {
-    provider: prov.id,
-    providerLabel: prov.label,
-    providers: PUBLIC_PROVIDERS,
-    audio: cleanAudio,
-    sources: res.sources,
-    subtitles: res.subtitles
-  };
-}
-
 async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio) {
   const base = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!base) throw new Error('External anime API not configured');
@@ -175,29 +153,22 @@ async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio) {
 
 /**
  * Fetch stream sources for an anime episode.
- * Server 1 = Consumet, Server 2 = P-Stream, Servers 3-12 = Anivexa-API.
+ * Server 1 = P-Stream iframe, Servers 2-11 = Anivexa-API (+ optional ANIME_API_URL).
  */
 async function getWatchSources(anilistId, ep, audio = 'sub', preferredProvider = null, meta = {}) {
   const base = baseUrl();
   const cleanAudio = audio === 'dub' ? 'dub' : 'sub';
 
-  if (preferredProvider === 'consumet' || preferredProvider === 'pstream') {
-    return fetchLocalWatch(preferredProvider, meta, ep, cleanAudio);
-  }
-
   if (preferredProvider && preferredProvider !== 'auto' && preferredProvider !== 'vidy') {
-    const picked = DEFAULT_PROVIDERS.find(p => p.id === preferredProvider);
+    const picked = DEFAULT_PROVIDERS.find(p => p.id === preferredProvider && !p.local);
     if (picked) {
       if (!base) throw new Error('Anime streaming server is not configured (set ANIVEXA_URL).');
       return fetchProviderWatch(base, picked, anilistId, cleanAudio, ep);
     }
   }
 
-  // Auto mode: race Consumet + P-Stream + optional ANIME_API_URL + top Anivexa servers
-  const tasks = [
-    fetchLocalWatch('consumet', meta, ep, cleanAudio),
-    fetchLocalWatch('pstream', meta, ep, cleanAudio)
-  ];
+  // Auto mode (Artplayer): race optional ANIME_API_URL + top Anivexa servers
+  const tasks = [];
   const extAnimeUrl = (process.env.ANIME_API_URL || '').trim();
   if (extAnimeUrl) {
     tasks.push(fetchExternalAnimeApi(extAnimeUrl, anilistId, ep, cleanAudio));
@@ -205,6 +176,9 @@ async function getWatchSources(anilistId, ep, audio = 'sub', preferredProvider =
   if (base) {
     const anivexaTop = DEFAULT_PROVIDERS.filter(p => !p.local).slice(0, 4);
     tasks.push(...anivexaTop.map(p => fetchProviderWatch(base, p, anilistId, cleanAudio, ep)));
+  }
+  if (!tasks.length) {
+    throw new Error('No anime Artplayer server configured (set ANIVEXA_URL or ANIME_API_URL).');
   }
 
   try {

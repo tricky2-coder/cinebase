@@ -382,8 +382,10 @@
 
     const baseX = Number(heroEl.dataset.baseCenterX);
     const baseY = Number(heroEl.dataset.baseCenterY);
-    const targetY = kbOpen ? (vTop + Math.max(64, vh * 0.17)) : ((baseVh / 2) - 105);
-    const scale = kbOpen ? (vh < 480 ? 0.8 : 0.92) : 1.15;
+    const topSafe = vw <= 600 ? 58 : 84;
+    const unitScale = kbOpen ? Math.min(0.86, Math.max(0.64, (vh - topSafe - 16) / 365)) : 1;
+    const heroScale = kbOpen ? Number((1.05 * unitScale).toFixed(3)) : 1.15;
+    const targetY = kbOpen ? (vTop + topSafe + Math.round(48 * unitScale)) : ((baseVh / 2) - 105);
     const deltaX = Math.round(vw / 2 - baseX);
     const deltaY = Math.round(targetY - baseY);
 
@@ -392,7 +394,21 @@
     heroEl.dataset.itemCenterY = baseY;
     heroEl.style.zIndex = '9999';
     heroEl.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-    heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${scale})`;
+    heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroScale})`;
+
+    if (wwPinPrompt) {
+      wwPinPrompt.style.transition = 'top 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease';
+      if (kbOpen) {
+        const promptTop = targetY + Math.round(78 * unitScale);
+        wwPinPrompt.style.transformOrigin = 'top center';
+        wwPinPrompt.style.top = `${promptTop}px`;
+        wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
+      } else {
+        wwPinPrompt.style.top = '';
+        wwPinPrompt.style.transform = '';
+        wwPinPrompt.style.transformOrigin = '';
+      }
+    }
   }
 
   function handlePinViewportResize() {
@@ -477,6 +493,9 @@
     bindPinViewportResize(false);
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
+      wwPinPrompt.style.top = '';
+      wwPinPrompt.style.transform = '';
+      wwPinPrompt.style.transformOrigin = '';
     }
     if (pendingPinHeroItem) {
       const hero = pendingPinHeroItem;
@@ -610,6 +629,9 @@
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
       wwPinPrompt.style.opacity = '1';
+      wwPinPrompt.style.top = '';
+      wwPinPrompt.style.transform = '';
+      wwPinPrompt.style.transformOrigin = '';
     }
     if (wwModal) wwModal.classList.remove('ww-modal-exiting');
     isHeroPinActive = false;
@@ -3056,4 +3078,158 @@
     }
 
     load();
-  }})();
+  }
+
+  // Cast / Person detail page interactions (Bio read more + Filmography tabs, sorting, expand)
+  const personPageEl = document.getElementById('person-page');
+  if (personPageEl) {
+    const bioEl = document.getElementById('person-bio');
+    const readMoreBtn = document.getElementById('person-readmore');
+    if (bioEl && readMoreBtn) {
+      readMoreBtn.addEventListener('click', () => {
+        const isCollapsed = bioEl.classList.toggle('collapsed');
+        readMoreBtn.textContent = isCollapsed ? 'Read more' : 'Show less';
+      });
+    }
+
+    const filmoEl = document.getElementById('person-filmo');
+    if (filmoEl && filmoEl.dataset.filmo) {
+      let filmoData = {};
+      try { filmoData = JSON.parse(filmoEl.dataset.filmo); } catch {}
+      const tabs = [...document.querySelectorAll('#filmo-tabs .filmo-tab')];
+      const grid = document.getElementById('filmo-grid');
+      const showAllBtn = document.getElementById('filmo-show-all');
+      const sortBtn = document.getElementById('filmo-sort-btn');
+      const sortLabel = document.getElementById('filmo-sort-label');
+      const sortMenu = document.getElementById('filmo-sort-menu');
+
+      let activeTab = tabs[0]?.dataset.tab || 'acting';
+      let activeSort = 'newest';
+      let expanded = false;
+      const LIMIT = 12;
+
+      function sortItems(items) {
+        const copy = [...items];
+        if (activeSort === 'oldest') {
+          return copy.sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999'));
+        }
+        if (activeSort === 'popular') {
+          return copy.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+        }
+        if (activeSort === 'rating') {
+          return copy.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.vote_count || 0) - (a.vote_count || 0));
+        }
+        return copy.sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0') || (b.popularity || 0) - (a.popularity || 0));
+      }
+
+      function renderFilmo() {
+        if (!grid) return;
+        const items = sortItems(filmoData[activeTab] || []);
+        const visible = expanded ? items : items.slice(0, LIMIT);
+        grid.replaceChildren(...visible.map(item => {
+          const a = document.createElement('a');
+          a.className = 'filmo-row';
+          a.href = item.href || '#';
+
+          const thumb = document.createElement('div');
+          thumb.className = 'filmo-thumb';
+          if (item.thumb_url) {
+            const img = document.createElement('img');
+            img.src = item.thumb_url;
+            img.alt = '';
+            img.loading = 'lazy';
+            thumb.append(img);
+          } else {
+            const span = document.createElement('span');
+            span.textContent = item.title || '';
+            thumb.append(span);
+          }
+
+          const info = document.createElement('div');
+          info.className = 'filmo-info';
+          const b = document.createElement('b');
+          b.textContent = item.title || '';
+          info.append(b);
+          if (item.role) {
+            const r = document.createElement('span');
+            r.textContent = item.role;
+            info.append(r);
+          }
+          const subParts = [
+            item.release_year,
+            item.media === 'tv' ? 'Series' : null,
+            item.episode_count ? `${item.episode_count} ${item.episode_count === 1 ? 'episode' : 'episodes'}` : null
+          ].filter(Boolean);
+          if (subParts.length) {
+            const sm = document.createElement('small');
+            sm.textContent = subParts.join(' · ');
+            info.append(sm);
+          }
+          a.append(thumb, info);
+
+          if (item.rating != null) {
+            const rate = document.createElement('span');
+            rate.className = 'filmo-rate';
+            rate.innerHTML = '<i>★</i> ' + Number(item.rating).toFixed(1);
+            a.append(rate);
+          }
+          return a;
+        }));
+
+        if (showAllBtn) {
+          if (items.length > LIMIT) {
+            showAllBtn.hidden = false;
+            showAllBtn.textContent = expanded ? 'Show less ⌃' : `Show all ${items.length} ⌄`;
+          } else {
+            showAllBtn.hidden = true;
+          }
+        }
+      }
+
+      tabs.forEach(t => t.addEventListener('click', () => {
+        activeTab = t.dataset.tab;
+        expanded = false;
+        tabs.forEach(x => {
+          const on = x === t;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-selected', String(on));
+        });
+        renderFilmo();
+      }));
+
+      if (showAllBtn) {
+        showAllBtn.addEventListener('click', () => {
+          expanded = !expanded;
+          renderFilmo();
+        });
+      }
+
+      if (sortBtn && sortMenu) {
+        sortBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const open = sortMenu.hidden;
+          sortMenu.hidden = !open;
+          sortBtn.setAttribute('aria-expanded', String(open));
+        });
+        sortMenu.querySelectorAll('.filmo-sort-opt').forEach(opt => {
+          opt.addEventListener('click', () => {
+            activeSort = opt.dataset.sort;
+            if (sortLabel) sortLabel.textContent = opt.textContent.replace(/^[^\w]+/, '').trim();
+            sortMenu.querySelectorAll('.filmo-sort-opt').forEach(o => o.classList.toggle('on', o === opt));
+            sortMenu.hidden = true;
+            sortBtn.setAttribute('aria-expanded', 'false');
+            renderFilmo();
+          });
+        });
+        document.addEventListener('click', (e) => {
+          if (!sortBtn.contains(e.target) && !sortMenu.contains(e.target)) {
+            sortMenu.hidden = true;
+            sortBtn.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+
+      renderFilmo();
+    }
+  }
+})();

@@ -665,6 +665,17 @@ async function tmdbTitle(req, res, next, media) {
 router.get('/m/:id', async (req, res, next) => tmdbTitle(req, res, next, 'movie'));
 router.get('/tv/:id', async (req, res, next) => tmdbTitle(req, res, next, 'tv'));
 
+// PERSON — actor / crew detail page
+router.get('/person/:id', async (req, res, next) => {
+  if (!tmdb.enabled() || !/^\d+$/.test(req.params.id)) return next();
+  try {
+    const data = await tmdb.personPage(req.params.id);
+    res.render('site/person', { title: data.person.name, ...data });
+  } catch (e) {
+    return e.status === 404 ? next() : tmdbDown(res, e);
+  }
+});
+
 // Open on Plex
 router.get('/t/:id/plex', async (req, res, next) => {
   const item = (await db.get('SELECT plex_rating_key FROM titles WHERE id = ?', req.params.id));

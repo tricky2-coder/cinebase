@@ -367,89 +367,6 @@
     }
   }
 
-  function positionHeroAvatarForKeyboard(heroEl) {
-    if (!heroEl) return;
-    const vv = window.visualViewport;
-    const vw = vv ? vv.width : window.innerWidth;
-    const vh = vv ? vv.height : window.innerHeight;
-    const vTop = vv ? vv.offsetTop : 0;
-    const baseVh = Number(heroEl.dataset.baseVh || vh);
-    const kbOpen = vh < baseVh * 0.78;
-    const prevKb = heroEl.dataset.kbOpen === '1';
-    if (kbOpen === prevKb && heroEl.dataset.heroPositioned === '1') return;
-
-    heroEl.dataset.heroPositioned = '1';
-    heroEl.dataset.kbOpen = kbOpen ? '1' : '0';
-
-    const baseX = Number(heroEl.dataset.baseCenterX);
-    const baseY = Number(heroEl.dataset.baseCenterY);
-    const topSafe = vw <= 600 ? 58 : 84;
-    if (!kbOpen) {
-      const targetY = (baseVh / 2) - 105;
-      const deltaX = Math.round(vw / 2 - baseX);
-      const deltaY = Math.round(targetY - baseY);
-      heroEl.dataset.heroDeltaX = deltaX;
-      heroEl.dataset.heroDeltaY = deltaY;
-      heroEl.dataset.itemCenterY = baseY;
-      heroEl.style.zIndex = '9999';
-      heroEl.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-      heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
-      if (wwPinPrompt) {
-        wwPinPrompt.style.transition = 'top 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease';
-        wwPinPrompt.style.top = '';
-        wwPinPrompt.style.transform = '';
-        wwPinPrompt.style.transformOrigin = '';
-      }
-      return;
-    }
-
-    // Keyboard open: mildly shrink the entire group proportionally & shift upward just above the keyboard
-    const origHeroTop = (baseVh / 2) - 105 - 52;
-    const origPromptTop = (baseVh * 0.5) + 15;
-    const origCancelBottom = origPromptTop + 215;
-    const availH = Math.max(220, vh - topSafe - 14);
-    const origSpan = origCancelBottom - origHeroTop;
-    const unitScale = Math.min(0.88, Math.max(0.7, availH / (origSpan + 12)));
-    const scaledGap = (origPromptTop - ((baseVh / 2) - 105)) * unitScale;
-    const heroHalf = 46 * unitScale;
-    // Anchor bottom of scaled group ~12px above keyboard top, clamped below CINEBASE header
-    const maxHeroCenterY = (vTop + vh - 12) - ((215 * unitScale) + scaledGap);
-    const heroCenterY = Math.max(vTop + topSafe + heroHalf, Math.min((baseVh / 2) - 105, maxHeroCenterY));
-    const promptTop = heroCenterY + scaledGap;
-    const heroScale = Number((1.12 * unitScale).toFixed(3));
-    const deltaX = Math.round(vw / 2 - baseX);
-    const deltaY = Math.round(heroCenterY - baseY);
-
-    heroEl.dataset.heroDeltaX = deltaX;
-    heroEl.dataset.heroDeltaY = deltaY;
-    heroEl.dataset.itemCenterY = baseY;
-    heroEl.style.zIndex = '9999';
-    heroEl.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
-    heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroScale})`;
-
-    if (wwPinPrompt) {
-      wwPinPrompt.style.transition = 'top 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease';
-      wwPinPrompt.style.transformOrigin = 'top center';
-      wwPinPrompt.style.top = `${Math.round(promptTop)}px`;
-      wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
-    }
-  }
-
-  function handlePinViewportResize() {
-    if (isHeroPinActive && pendingPinHeroItem) {
-      positionHeroAvatarForKeyboard(pendingPinHeroItem);
-    }
-  }
-
-  function bindPinViewportResize(on) {
-    const fn = on ? 'addEventListener' : 'removeEventListener';
-    if (window.visualViewport) {
-      window.visualViewport[fn]('resize', handlePinViewportResize);
-    } else {
-      window[fn]('resize', handlePinViewportResize);
-    }
-  }
-
   function startHeroPinChallenge(targetProfile, clickedItem, isExitingKids = false) {
     if (isSwitchingProfile || isHeroPinActive) return;
     isHeroPinActive = true;
@@ -458,26 +375,21 @@
     pendingPinHeroItem = clickedItem;
 
     const itemRect = clickedItem.getBoundingClientRect();
-    const baseX = itemRect.left + itemRect.width / 2;
-    const baseY = itemRect.top + itemRect.height / 2;
-    const baseVh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-    clickedItem.dataset.baseCenterX = String(baseX);
-    clickedItem.dataset.baseCenterY = String(baseY);
-    clickedItem.dataset.baseVh = String(baseVh);
-    delete clickedItem.dataset.kbOpen;
-    delete clickedItem.dataset.heroPositioned;
+    const itemCenterX = itemRect.left + itemRect.width / 2;
+    const itemCenterY = itemRect.top + itemRect.height / 2;
+    const viewportCenterX = window.innerWidth / 2;
+    const targetCenterY = (window.innerHeight / 2) - 105;
+    const deltaX = Math.round(viewportCenterX - itemCenterX);
+    const deltaY = Math.round(targetCenterY - itemCenterY);
 
-    const deltaX = Math.round(window.innerWidth / 2 - baseX);
-    const deltaY = Math.round(((window.innerHeight / 2) - 105) - baseY);
     clickedItem.dataset.heroDeltaX = deltaX;
     clickedItem.dataset.heroDeltaY = deltaY;
-    clickedItem.dataset.itemCenterY = baseY;
+    clickedItem.dataset.itemCenterY = itemCenterY;
 
     clickedItem.classList.add('selected-hero');
     clickedItem.style.zIndex = '9999';
     clickedItem.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
     clickedItem.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
-    bindPinViewportResize(true);
 
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       if (el !== clickedItem) el.classList.add('ww-dim-item');
@@ -514,12 +426,8 @@
 
   function cancelHeroPinChallenge() {
     if (!isHeroPinActive) return;
-    bindPinViewportResize(false);
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
-      wwPinPrompt.style.top = '';
-      wwPinPrompt.style.transform = '';
-      wwPinPrompt.style.transformOrigin = '';
     }
     if (pendingPinHeroItem) {
       const hero = pendingPinHeroItem;
@@ -527,11 +435,6 @@
       hero.style.transform = 'translate3d(0, 0, 0) scale(1)';
       setTimeout(() => {
         hero.classList.remove('selected-hero');
-        delete hero.dataset.baseCenterX;
-        delete hero.dataset.baseCenterY;
-        delete hero.dataset.baseVh;
-        delete hero.dataset.kbOpen;
-        delete hero.dataset.heroPositioned;
         hero.style.transform = '';
         hero.style.transition = '';
         hero.style.zIndex = '';
@@ -575,7 +478,6 @@
       if (res.ok) {
         const data = await res.json();
         isSwitchingProfile = true;
-        bindPinViewportResize(false);
         currentActiveId = targetProfile.id;
 
         if (wwPinPrompt) {
@@ -634,14 +536,8 @@
   }
 
   function resetProfileSelectionAnimations() {
-    bindPinViewportResize(false);
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       el.classList.remove('selected-hero', 'ww-dim-item');
-      delete el.dataset.baseCenterX;
-      delete el.dataset.baseCenterY;
-      delete el.dataset.baseVh;
-      delete el.dataset.kbOpen;
-      delete el.dataset.heroPositioned;
       el.style.transform = '';
       el.style.transition = '';
       el.style.zIndex = '';
@@ -653,9 +549,6 @@
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
       wwPinPrompt.style.opacity = '1';
-      wwPinPrompt.style.top = '';
-      wwPinPrompt.style.transform = '';
-      wwPinPrompt.style.transformOrigin = '';
     }
     if (wwModal) wwModal.classList.remove('ww-modal-exiting');
     isHeroPinActive = false;
@@ -3145,7 +3038,8 @@
       function moveTabIndicator(targetTab) {
         if (!tabIndicator || !targetTab) return;
         tabIndicator.style.width = `${targetTab.offsetWidth}px`;
-        tabIndicator.style.transform = `translate3d(${targetTab.offsetLeft}px, 0, 0)`;
+        tabIndicator.style.height = `${targetTab.offsetHeight}px`;
+        tabIndicator.style.transform = `translate3d(${targetTab.offsetLeft}px, ${targetTab.offsetTop}px, 0)`;
       }
 
       function sortItems(items) {
@@ -3249,7 +3143,7 @@
           setTimeout(() => {
             applyRows();
             requestAnimationFrame(() => grid.classList.remove('is-switching'));
-          }, 55);
+          }, 40);
         } else {
           applyRows();
         }

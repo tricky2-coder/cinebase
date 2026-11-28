@@ -353,8 +353,11 @@ async function staffPage(id) {
     .sort((a, b) => b.count - a.count || (b.photo ? 1 : 0) - (a.photo ? 1 : 0))
     .slice(0, 14);
 
-  // Format AniList Markdown description -> extract standalone social/profile link pills + clean formatted facts/bio
-  const rawDesc = (s.description || '').replace(/~!([\s\S]*?)!~/g, '$1').trim();
+  // Format AniList Markdown description -> normalize multi-line/padded links before splitting into pills & bio
+  const rawDesc = (s.description || '')
+    .replace(/~!([\s\S]*?)!~/g, '$1')
+    .replace(/\[([^\]]+)\]\(\s*(https?:\/\/[^)]+?)\s*\)/gi, (_, label, url) => `[${label.trim()}](${url.replace(/\s+/g, '')})`)
+    .trim();
   const extraLinks = [];
   const seenUrls = new Set();
   const bioFacts = [];

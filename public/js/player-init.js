@@ -8,37 +8,90 @@
   try { cfg = JSON.parse(player.dataset.cfg); } catch (e) { return; }
 
   var showAds = false;
-  try { showAds = localStorage.getItem('cinebase.showAds') === 'true'; } catch (e) {}
+  var autoNext = true;
+  try {
+    showAds = localStorage.getItem('cinebase.showAds') === 'true';
+    autoNext = localStorage.getItem('cinebase.autonext') !== 'false';
+  } catch (e) {}
   var SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-presentation';
+
+  var s = 1, e = 1;
+  if (cfg.isSeries) {
+    try {
+      var savedEp = JSON.parse(localStorage.getItem('cinebase.ep.' + cfg.key) || 'null');
+      if (savedEp && savedEp.s >= 1 && savedEp.e >= 1) {
+        s = Number(savedEp.s) || 1;
+        e = Number(savedEp.e) || 1;
+      }
+    } catch (err) {}
+  }
+
+  var resumeSeconds = null;
+  try {
+    var posKey = 'cinebase.pos.' + cfg.key + (cfg.isSeries ? '.' + s + '.' + e : '');
+    var p = JSON.parse(localStorage.getItem(posKey) || 'null');
+    if (p && typeof p.t === 'number' && p.t > 30) {
+      var finished = (p.d && (p.t >= p.d - 90 || (p.d > 120 && p.t / p.d >= 0.90))) ||
+                     (!p.d && cfg.isSeries && p.t > (cfg.anime ? 1100 : 2100));
+      if (!finished) resumeSeconds = Math.floor(p.t);
+    }
+  } catch (err) {}
+
+  var partyCode = '';
+  try { partyCode = new URLSearchParams(window.location.search).get('code') || ''; } catch (err) {}
+
+  function buildPStreamUrl(path, audioLang) {
+    var u = new URL('https://embed.pstream.cfd' + path);
+    u.searchParams.set('autoplay', '1');
+    u.searchParams.set('autonext', cfg.isSeries && autoNext ? '1' : '0');
+    if (cfg.isSeries) u.searchParams.set('episodes', '1');
+    u.searchParams.set('title', '0');
+    u.searchParams.set('logo', '0');
+    u.searchParams.set('overlay', '1');
+    u.searchParams.set('markers', '1');
+    u.searchParams.set('boost', '1');
+    u.searchParams.set('seek', '1');
+    u.searchParams.set('fill', '1');
+    u.searchParams.set('cast', '1');
+    u.searchParams.set('party', '1');
+    u.searchParams.set('lang', 'en');
+    if (audioLang) u.searchParams.set('audio', audioLang);
+    if (resumeSeconds && resumeSeconds > 0) u.searchParams.set('t', resumeSeconds);
+    if (partyCode) u.searchParams.set('code', partyCode);
+    return u.href;
+  }
 
   var targetUrl = '';
   if (cfg.anime) {
     var animeProv = 'vidy';
-    try { animeProv = localStorage.getItem('cinebase.animeServer.' + cfg.key) || 'vidy'; } catch (e) {}
+    try { animeProv = localStorage.getItem('cinebase.animeServer.' + cfg.key) || 'vidy'; } catch (err) {}
     if (animeProv === 'pstream') {
       var audio = 'ja';
-      try { if (localStorage.getItem('cinebase.animeAudio') === 'dub') audio = 'en'; } catch (e) {}
-      targetUrl = 'https://embed.pstream.cfd/anime/' + encodeURIComponent(cfg.id) + '/1?autoplay=1&autonext=' + (cfg.isSeries ? '1' : '0') + (cfg.isSeries ? '&episodes=1' : '') + '&title=0&logo=0&overlay=1&markers=1&boost=1&seek=1&fill=1&cast=1&party=1&lang=en&audio=' + audio;
+      try { if (localStorage.getItem('cinebase.animeAudio') === 'dub') audio = 'en'; } catch (err) {}
+      targetUrl = buildPStreamUrl('/anime/' + encodeURIComponent(cfg.id) + '/' + Math.max(1, e), audio);
     } else if (animeProv === 'vidy') {
-      targetUrl = iframe.dataset.src || '';
+      var uVidy = new URL('https://' + (cfg.domain || 'www.vidy.st') + cfg.path.replace('{id}', encodeURIComponent(cfg.id)).replace('{e}', e));
+      uVidy.searchParams.set('progress', (resumeSeconds && resumeSeconds > 0) ? resumeSeconds : 0);
+      targetUrl = uVidy.href;
     } else {
       return; // Artplayer server: leave iframe unloaded
     }
   } else {
     var savedMirror = '';
-    try { savedMirror = localStorage.getItem('cinebase.player.' + cfg.key) || ''; } catch (e) {}
+    try { savedMirror = localStorage.getItem('cinebase.player.' + cfg.key) || ''; } catch (err) {}
     if (savedMirror === 'artplayer') return;
-    if (savedMirror && cfg.players && cfg.players[savedMirror]) {
-      var pCfg = cfg.players[savedMirror];
-      var path = pCfg.path.replace('{id}', encodeURIComponent(pCfg.id)).replace('{s}', '1').replace('{e}', '1');
-      if (savedMirror === 'embed.pstream.cfd') {
-        path = path.split('?')[0];
-        targetUrl = 'https://embed.pstream.cfd' + path + '?autoplay=1&autonext=' + (cfg.isSeries ? '1' : '0') + (cfg.isSeries ? '&episodes=1' : '') + '&title=0&logo=0&overlay=1&markers=1&boost=1&seek=1&fill=1&cast=1&party=1&lang=en';
-      } else {
-        targetUrl = 'https://' + savedMirror + path;
-      }
+    var domain = (savedMirror && cfg.players && cfg.players[savedMirror]) ? savedMirror : (cfg.domain || 'www.vidy.st');
+    var pCfg = (cfg.players && cfg.players[domain]) || { id: cfg.id, path: cfg.path, startParam: domain.includes('vidy') ? 'progress' : null };
+    var path = pCfg.path.replace('{id}', encodeURIComponent(pCfg.id)).replace('{s}', s).replace('{e}', e);
+    if (domain === 'embed.pstream.cfd') {
+      targetUrl = buildPStreamUrl(path.split('?')[0], null);
     } else {
-      targetUrl = iframe.dataset.src || '';
+      var u = new URL('https://' + domain + path);
+      if (pCfg.startParam) {
+        if (pCfg.startParam === 'progress') u.searchParams.set('progress', (resumeSeconds && resumeSeconds > 0) ? resumeSeconds : 0);
+        else if (resumeSeconds && resumeSeconds > 0) u.searchParams.set(pCfg.startParam, resumeSeconds);
+      }
+      targetUrl = u.href;
     }
   }
 
@@ -47,7 +100,7 @@
   try {
     var host = new URL(targetUrl, window.location.href).hostname.toLowerCase();
     isVidy = host === 'vidy.st' || host.endsWith('.vidy.st');
-  } catch (e) {
+  } catch (err) {
     isVidy = targetUrl.toLowerCase().indexOf('vidy.st') !== -1;
   }
 

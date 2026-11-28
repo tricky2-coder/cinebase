@@ -146,6 +146,33 @@ async function fetchLocalWatch(provId, meta, ep, cleanAudio) {
   };
 }
 
+async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio) {
+  const base = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!base) throw new Error('External anime API not configured');
+  const endpoint = `${base}/watch/${encodeURIComponent(anilistId)}/${encodeURIComponent(ep)}?audio=${cleanAudio}`;
+  const res = await fetch(endpoint, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8500) });
+  if (!res.ok) throw new Error(`External anime API HTTP ${res.status}`);
+  const data = await res.json();
+  const rawList = Array.isArray(data?.sources) ? data.sources : (Array.isArray(data?.streams) ? data.streams : []);
+  const referer = data?.headers?.Referer || data?.headers?.referer || '';
+  const sources = rawList.filter(s => s && s.url).map(s => ({
+    url: `/api/anime/proxy?url=${encodeURIComponent(s.url)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}`,
+    directUrl: s.url,
+    hasReferer: Boolean(referer),
+    isM3U8: Boolean(s.isM3U8 || String(s.url).includes('.m3u8')),
+    quality: s.quality || 'Auto'
+  }));
+  if (!sources.length) throw new Error('External anime API: no streams');
+  return {
+    provider: 'auto',
+    providerLabel: 'Artplayer (Auto)',
+    providers: PUBLIC_PROVIDERS,
+    audio: cleanAudio,
+    sources,
+    subtitles: []
+  };
+}
+
 /**
  * Fetch stream sources for an anime episode.
  * Server 1 = Consumet, Server 2 = P-Stream, Servers 3-12 = Anivexa-API.
@@ -166,11 +193,15 @@ async function getWatchSources(anilistId, ep, audio = 'sub', preferredProvider =
     }
   }
 
-  // Auto mode: race Consumet + P-Stream + top Anivexa servers (if ANIVEXA_URL configured)
+  // Auto mode: race Consumet + P-Stream + optional ANIME_API_URL + top Anivexa servers
   const tasks = [
     fetchLocalWatch('consumet', meta, ep, cleanAudio),
     fetchLocalWatch('pstream', meta, ep, cleanAudio)
   ];
+  const extAnimeUrl = (process.env.ANIME_API_URL || '').trim();
+  if (extAnimeUrl) {
+    tasks.push(fetchExternalAnimeApi(extAnimeUrl, anilistId, ep, cleanAudio));
+  }
   if (base) {
     const anivexaTop = DEFAULT_PROVIDERS.filter(p => !p.local).slice(0, 4);
     tasks.push(...anivexaTop.map(p => fetchProviderWatch(base, p, anilistId, cleanAudio, ep)));

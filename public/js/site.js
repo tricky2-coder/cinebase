@@ -2324,7 +2324,7 @@
           }
           const autoOpt = document.createElement('option');
           autoOpt.value = 'auto';
-          autoOpt.textContent = 'Auto (Best)';
+          autoOpt.textContent = 'Artplayer (Auto)';
           animeServerSel.append(autoOpt);
           data.providers.forEach(p => {
             if (p.id === 'pstream') return;

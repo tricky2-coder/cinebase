@@ -236,6 +236,7 @@
   let isVerifyingPin = false;
   let wwSaveBtn = document.getElementById('btn-ww-save');
 
+  /* Ambient Cinema Glow (commented out for future option):
   function updateAmbientGlow(targetEl) {
     if (!wwModal) return;
     if (!targetEl) {
@@ -251,12 +252,12 @@
     wwModal.style.setProperty('--ww-glow-y', `${yPct}%`);
     wwModal.style.setProperty('--ww-glow-alpha', '0.14');
   }
+  */
 
   function renderProfiles() {
     if (!wwGrid || isSwitchingProfile) return;
     wwGrid.innerHTML = '';
     wwGrid.classList.toggle('manage-mode', isManageMode);
-    if (wwViewSelect) wwViewSelect.classList.toggle('is-manage', isManageMode);
 
     const activeP = profilesData.find(p => p.id === currentActiveId);
     if (activeP && activeP.is_kids) {
@@ -280,11 +281,30 @@
       img.alt = p.name;
       wrap.appendChild(img);
 
+      if (p.id === currentActiveId) {
+        const activeBadge = document.createElement('span');
+        activeBadge.className = 'ww-active-badge';
+        activeBadge.textContent = 'CURRENT';
+        wrap.appendChild(activeBadge);
+      }
+
       if (p.is_kids) {
         const kidsBadge = document.createElement('span');
         kidsBadge.className = 'ww-kids-badge';
         kidsBadge.textContent = 'KIDS';
         wrap.appendChild(kidsBadge);
+      }
+
+      if (p.has_pin) {
+        const lockBadge = document.createElement('div');
+        lockBadge.className = 'ww-lock-badge';
+        lockBadge.title = 'Profile Locked';
+        lockBadge.innerHTML = `
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+          </svg>
+        `;
+        wrap.appendChild(lockBadge);
       }
 
       const overlay = document.createElement('div');
@@ -297,40 +317,19 @@
       `;
       wrap.appendChild(overlay);
 
-      const labelRow = document.createElement('div');
-      labelRow.className = 'ww-profile-label-row';
-
       const nameSpan = document.createElement('span');
       nameSpan.className = 'ww-profile-name';
       nameSpan.textContent = p.name;
-      labelRow.appendChild(nameSpan);
-
-      if (p.has_pin) {
-        const lockSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        lockSvg.setAttribute('class', 'ww-inline-lock');
-        lockSvg.setAttribute('width', '13');
-        lockSvg.setAttribute('height', '13');
-        lockSvg.setAttribute('viewBox', '0 0 24 24');
-        lockSvg.setAttribute('fill', 'currentColor');
-        lockSvg.setAttribute('aria-label', 'PIN protected');
-        lockSvg.innerHTML = '<path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>';
-        labelRow.appendChild(lockSvg);
-      }
 
       item.appendChild(wrap);
-      item.appendChild(labelRow);
+      item.appendChild(nameSpan);
 
-      if (p.id === currentActiveId) {
-        const activeTag = document.createElement('span');
-        activeTag.className = 'ww-active-tag';
-        activeTag.textContent = '● Active';
-        item.appendChild(activeTag);
-      }
-
+      /* Ambient Cinema Glow listeners (commented out for future option):
       item.addEventListener('pointerenter', () => updateAmbientGlow(item));
       item.addEventListener('focus', () => updateAmbientGlow(item));
       item.addEventListener('pointerleave', () => updateAmbientGlow(null));
       item.addEventListener('blur', () => updateAmbientGlow(null));
+      */
 
       item.addEventListener('click', () => {
         if (isManageMode) {
@@ -367,23 +366,24 @@
     }
   }
 
-  function positionHeroPinPrompt(heroEl) {
+  function positionHeroAvatarForKeyboard(heroEl) {
     if (!heroEl) return;
     const vv = window.visualViewport;
     const vw = vv ? vv.width : window.innerWidth;
     const vh = vv ? vv.height : window.innerHeight;
     const vTop = vv ? vv.offsetTop : 0;
-    const isCompact = vh < 600 || vw <= 600;
+    const baseVh = Number(heroEl.dataset.baseVh || vh);
+    const kbOpen = vh < baseVh * 0.78;
+    const prevKb = heroEl.dataset.kbOpen === '1';
+    if (kbOpen === prevKb && heroEl.dataset.heroPositioned === '1') return;
 
-    if (!heroEl.dataset.baseCenterX) {
-      const rect = heroEl.getBoundingClientRect();
-      heroEl.dataset.baseCenterX = String(rect.left + rect.width / 2);
-      heroEl.dataset.baseCenterY = String(rect.top + rect.height / 2);
-    }
+    heroEl.dataset.heroPositioned = '1';
+    heroEl.dataset.kbOpen = kbOpen ? '1' : '0';
+
     const baseX = Number(heroEl.dataset.baseCenterX);
     const baseY = Number(heroEl.dataset.baseCenterY);
-    const targetY = isCompact ? (vTop + Math.max(82, vh * 0.22)) : (vTop + vh / 2 - 105);
-    const scale = isCompact ? (vh < 480 ? 0.82 : 0.95) : 1.15;
+    const targetY = kbOpen ? (vTop + Math.max(64, vh * 0.17)) : ((baseVh / 2) - 105);
+    const scale = kbOpen ? (vh < 480 ? 0.8 : 0.92) : 1.15;
     const deltaX = Math.round(vw / 2 - baseX);
     const deltaY = Math.round(targetY - baseY);
 
@@ -391,27 +391,22 @@
     heroEl.dataset.heroDeltaY = deltaY;
     heroEl.dataset.itemCenterY = baseY;
     heroEl.style.zIndex = '9999';
-    heroEl.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
+    heroEl.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
     heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${scale})`;
-
-    if (wwPinPrompt) {
-      wwPinPrompt.classList.toggle('ww-pin-compact', isCompact);
-      wwPinPrompt.style.top = isCompact ? `${Math.round(vTop + Math.max(152, vh * 0.43))}px` : '';
-    }
   }
 
   function handlePinViewportResize() {
     if (isHeroPinActive && pendingPinHeroItem) {
-      positionHeroPinPrompt(pendingPinHeroItem);
+      positionHeroAvatarForKeyboard(pendingPinHeroItem);
     }
   }
 
   function bindPinViewportResize(on) {
     const fn = on ? 'addEventListener' : 'removeEventListener';
-    window[fn]('resize', handlePinViewportResize);
     if (window.visualViewport) {
       window.visualViewport[fn]('resize', handlePinViewportResize);
-      window.visualViewport[fn]('scroll', handlePinViewportResize);
+    } else {
+      window[fn]('resize', handlePinViewportResize);
     }
   }
 
@@ -422,10 +417,26 @@
     pendingPinProfile = targetProfile;
     pendingPinHeroItem = clickedItem;
 
-    delete clickedItem.dataset.baseCenterX;
-    delete clickedItem.dataset.baseCenterY;
+    const itemRect = clickedItem.getBoundingClientRect();
+    const baseX = itemRect.left + itemRect.width / 2;
+    const baseY = itemRect.top + itemRect.height / 2;
+    const baseVh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    clickedItem.dataset.baseCenterX = String(baseX);
+    clickedItem.dataset.baseCenterY = String(baseY);
+    clickedItem.dataset.baseVh = String(baseVh);
+    delete clickedItem.dataset.kbOpen;
+    delete clickedItem.dataset.heroPositioned;
+
+    const deltaX = Math.round(window.innerWidth / 2 - baseX);
+    const deltaY = Math.round(((window.innerHeight / 2) - 105) - baseY);
+    clickedItem.dataset.heroDeltaX = deltaX;
+    clickedItem.dataset.heroDeltaY = deltaY;
+    clickedItem.dataset.itemCenterY = baseY;
+
     clickedItem.classList.add('selected-hero');
-    positionHeroPinPrompt(clickedItem);
+    clickedItem.style.zIndex = '9999';
+    clickedItem.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
+    clickedItem.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
     bindPinViewportResize(true);
 
     document.querySelectorAll('.ww-profile-item').forEach(el => {
@@ -457,7 +468,7 @@
       wwPinDigits.forEach(i => { i.value = ''; });
     }
     setTimeout(() => {
-      if (wwPinDigits && wwPinDigits[0]) wwPinDigits[0].focus({ preventScroll: true });
+      if (wwPinDigits && wwPinDigits[0]) wwPinDigits[0].focus();
     }, 120);
   }
 
@@ -466,8 +477,6 @@
     bindPinViewportResize(false);
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
-      wwPinPrompt.style.top = '';
-      wwPinPrompt.classList.remove('ww-pin-compact');
     }
     if (pendingPinHeroItem) {
       const hero = pendingPinHeroItem;
@@ -477,6 +486,9 @@
         hero.classList.remove('selected-hero');
         delete hero.dataset.baseCenterX;
         delete hero.dataset.baseCenterY;
+        delete hero.dataset.baseVh;
+        delete hero.dataset.kbOpen;
+        delete hero.dataset.heroPositioned;
         hero.style.transform = '';
         hero.style.transition = '';
         hero.style.zIndex = '';
@@ -525,11 +537,7 @@
 
         if (wwPinPrompt) {
           wwPinPrompt.style.opacity = '0';
-          setTimeout(() => {
-            wwPinPrompt.hidden = true;
-            wwPinPrompt.style.top = '';
-            wwPinPrompt.classList.remove('ww-pin-compact');
-          }, 250);
+          setTimeout(() => { wwPinPrompt.hidden = true; }, 250);
         }
 
         // Center hero completion transition (matching Netflix slide & load)
@@ -588,6 +596,9 @@
       el.classList.remove('selected-hero', 'ww-dim-item');
       delete el.dataset.baseCenterX;
       delete el.dataset.baseCenterY;
+      delete el.dataset.baseVh;
+      delete el.dataset.kbOpen;
+      delete el.dataset.heroPositioned;
       el.style.transform = '';
       el.style.transition = '';
       el.style.zIndex = '';
@@ -599,8 +610,6 @@
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
       wwPinPrompt.style.opacity = '1';
-      wwPinPrompt.style.top = '';
-      wwPinPrompt.classList.remove('ww-pin-compact');
     }
     if (wwModal) wwModal.classList.remove('ww-modal-exiting');
     isHeroPinActive = false;
@@ -756,10 +765,6 @@
 
   function switchView(targetView) {
     resetDeleteBtn();
-    if (wwSaveBtn) {
-      wwSaveBtn.disabled = false;
-      wwSaveBtn.textContent = 'Save';
-    }
     [wwViewSelect, wwViewForm].forEach(v => {
       if (v) {
         if (v === targetView) {
@@ -773,6 +778,10 @@
         }
       }
     });
+    if (wwViewForm && wwViewForm.hidden && wwSaveBtn) {
+      wwSaveBtn.disabled = false;
+      wwSaveBtn.textContent = 'Save';
+    }
   }
 
   function openAddProfileForm() {
@@ -949,10 +958,7 @@
     wwManageBtn.addEventListener('click', () => {
       isManageMode = !isManageMode;
       if (wwSelectTitle) wwSelectTitle.textContent = isManageMode ? 'Manage Profiles' : "Who's watching?";
-      if (wwSelectSub) {
-        wwSelectSub.textContent = isManageMode ? 'Select a profile to edit.' : '';
-        wwSelectSub.style.display = isManageMode ? 'block' : 'none';
-      }
+      if (wwSelectSub) wwSelectSub.textContent = '';
       wwManageBtn.textContent = isManageMode ? 'DONE' : 'MANAGE PROFILES';
       const isMandatory = document.body.dataset.showWhosWatching === 'true';
       if (wwCancelBtn) {
@@ -1316,10 +1322,6 @@
               window.location.href = '/';
             }, 500);
             return;
-          }
-          if (wwSaveBtn) {
-            wwSaveBtn.disabled = false;
-            wwSaveBtn.textContent = 'Save';
           }
           await loadProfiles();
           switchView(wwViewSelect);

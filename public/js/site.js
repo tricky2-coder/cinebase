@@ -391,13 +391,34 @@
 
     const baseX = Number(heroEl.dataset.baseCenterX);
     const baseY = Number(heroEl.dataset.baseCenterY);
-    const heroH = Number(heroEl.dataset.baseH) || 150;
+
+    // Keep PC/desktop (> 680px) identical to main's original positioning
+    if (vw > 680) {
+      const targetCenterY = (window.innerHeight / 2) - 105;
+      const deltaX = Math.round(window.innerWidth / 2 - baseX);
+      const deltaY = Math.round(targetCenterY - baseY);
+      heroEl.dataset.heroDeltaX = deltaX;
+      heroEl.dataset.heroDeltaY = deltaY;
+      heroEl.dataset.itemCenterY = baseY;
+      heroEl.style.zIndex = '9999';
+      heroEl.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
+      heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
+      if (wwPinPrompt) {
+        wwPinPrompt.style.transition = '';
+        wwPinPrompt.style.transformOrigin = '';
+        wwPinPrompt.style.top = '';
+        wwPinPrompt.style.transform = '';
+      }
+      return;
+    }
+
+    const heroH = Number(heroEl.dataset.baseH) || 144;
     const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 205;
 
-    const topSafe = vw <= 600 ? 58 : 82;
+    const topSafe = 58;
     const availH = Math.max(170, vh - topSafe - 14);
-    const heroScaleBase = vw <= 600 ? 1.06 : 1.12;
-    const gapBase = vw <= 600 ? 22 : 28;
+    const heroScaleBase = 1.06;
+    const gapBase = 22;
     const totalSpan = heroH * heroScaleBase + gapBase + promptH;
     const unitScale = totalSpan <= availH ? 1 : Math.max(0.56, Number((availH / totalSpan).toFixed(3)));
 

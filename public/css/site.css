@@ -715,7 +715,9 @@ body.ww-active .ww-overlay {
   padding: 24px; animation: wwFadeIn .2s ease-out;
   overflow-y: auto;
 }
-.ww-overlay.ww-pin-open { overflow: hidden; }
+@media (max-width: 680px) {
+  .ww-overlay.ww-pin-open { overflow: hidden; }
+}
 
 .ww-top-bar {
   position: absolute;

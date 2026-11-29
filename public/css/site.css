@@ -274,7 +274,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
 /* ---------- Rows ---------- */
 .rows { position: relative; z-index: 2; margin-top: -7vh; padding-bottom: 3rem; }
 .d-hero + .rows { margin-top: 0; }
-.row { margin-bottom: 2.2rem; content-visibility: auto; contain-intrinsic-size: auto 340px; }
+.row { margin-bottom: 2.2rem; }
 .row-head { display: flex; align-items: baseline; justify-content: space-between; padding: 0 var(--pad); margin-bottom: .7rem; }
 .row-head h2 { font-size: 1.25rem; margin: 0; }
 .row-head a { color: var(--dim); font-size: .85rem; font-weight: 500; }
@@ -1462,7 +1462,7 @@ body.ww-active .ww-overlay {
 }
 .person-readmore:hover { text-decoration: underline; }
 
-.person-sect { margin-top: 2.2rem; content-visibility: auto; contain-intrinsic-size: auto 320px; }
+.person-sect { margin-top: 2.2rem; }
 .person-sect-head h2, .person-filmo-head h2 { margin: 0 0 .9rem; font-size: 1.25rem; font-weight: 700; }
 
 /* Known For landscape row (pop-out hover cleanly without clipping) */

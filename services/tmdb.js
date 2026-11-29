@@ -238,12 +238,14 @@ async function personPage(id) {
   const rawCast = Array.isArray(p.combined_credits?.cast) ? p.combined_credits.cast : [];
   const rawCrew = Array.isArray(p.combined_credits?.crew) ? p.combined_credits.crew : [];
 
+  const todayStr = new Date().toISOString().slice(0, 10);
   const normCredit = (c, isCrew = false) => {
     const isTv = c.media_type === 'tv';
     const releaseDate = c.release_date || c.first_air_date || '';
     const year = releaseDate.slice(0, 4);
     const g = names[c.genre_ids?.[0]];
     const role = isCrew ? (c.job || c.department || '') : (c.character || '');
+    const upcoming = Boolean((releaseDate && releaseDate > todayStr) || (!releaseDate && !c.vote_count));
     return {
       id: c.id,
       tmdb_id: c.id,
@@ -257,6 +259,7 @@ async function personPage(id) {
       genre_ids: c.genre_ids || [],
       release_date: releaseDate,
       release_year: year,
+      upcoming,
       episode_count: isTv ? (c.episode_count || null) : null,
       rating: c.vote_count ? Math.round(c.vote_average * 10) / 10 : null,
       popularity: Number(c.popularity) || 0,

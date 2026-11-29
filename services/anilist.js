@@ -268,13 +268,13 @@ async function staffPage(id) {
         edges {
           characterRole
           characters { name { full } }
-          node { id type format title { english romaji } coverImage { large } bannerImage startDate { year month day } averageScore popularity episodes genres }
+          node { id type format status title { english romaji } coverImage { large } bannerImage startDate { year month day } averageScore popularity episodes genres }
         }
       }
       staffMedia(sort: [POPULARITY_DESC], perPage: 30) {
         edges {
           staffRole
-          node { id type format title { english romaji } coverImage { large } bannerImage startDate { year month day } averageScore popularity episodes genres }
+          node { id type format status title { english romaji } coverImage { large } bannerImage startDate { year month day } averageScore popularity episodes genres }
         }
       }
     }
@@ -290,8 +290,11 @@ async function staffPage(id) {
   };
   const isoFuzzy = d => d?.year ? `${d.year}-${String(d.month || 1).padStart(2, '0')}-${String(d.day || 1).padStart(2, '0')}` : '';
 
+  const todayStr = new Date().toISOString().slice(0, 10);
   const mapEdge = (node, role) => {
     const isMovie = node.format === 'MOVIE';
+    const releaseDate = isoFuzzy(node.startDate);
+    const upcoming = node.status === 'NOT_YET_RELEASED' || Boolean((releaseDate && releaseDate > todayStr) || (!releaseDate && !node.averageScore));
     return {
       id: node.id,
       anilist_id: node.id,
@@ -301,8 +304,9 @@ async function staffPage(id) {
       title: node.title?.english || node.title?.romaji || 'Untitled',
       role: role || '',
       genre: node.genres?.[0] || '',
-      release_date: isoFuzzy(node.startDate),
+      release_date: releaseDate,
       release_year: node.startDate?.year ? String(node.startDate.year) : '',
+      upcoming,
       episode_count: !isMovie ? (node.episodes || null) : null,
       rating: node.averageScore ? Math.round(node.averageScore) / 10 : null,
       popularity: Number(node.popularity) || 0,

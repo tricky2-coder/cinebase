@@ -382,6 +382,10 @@
     }
   }
 
+  let pinRafId = 0;
+  let lastPinVh = 0;
+  let lastPinVTop = 0;
+
   function layoutHeroPinGroup(heroEl, animatePrompt = true) {
     if (!heroEl) return;
     const vv = window.visualViewport;
@@ -412,10 +416,13 @@
       return;
     }
 
+    lastPinVh = vh;
+    lastPinVTop = vTop;
+
     const heroH = Number(heroEl.dataset.baseH) || 144;
     const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 205;
 
-    // Unified centered group across ALL mobile screens (iPhone 16, iPhone SE, Android, keyboard open/closed)
+    // Unified centered group across ALL mobile screens (GPU transform-only positioning eliminates layout jitter)
     const topSafe = 56;
     const availH = Math.max(160, vh - topSafe - 14);
     const heroScaleBase = 1.15;
@@ -436,20 +443,22 @@
     heroEl.dataset.heroDeltaY = deltaY;
     heroEl.dataset.itemCenterY = baseY;
     heroEl.style.zIndex = '9999';
-    heroEl.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
+    heroEl.style.transition = animatePrompt
+      ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)'
+      : 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
     heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroFinalScale})`;
 
     if (wwPinPrompt) {
       wwPinPrompt.style.transformOrigin = 'top center';
+      wwPinPrompt.style.top = '0px';
       wwPinPrompt.style.transition = animatePrompt
-        ? 'top 0.38s cubic-bezier(0.16, 1, 0.3, 1), transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease'
+        ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
         : 'none';
-      wwPinPrompt.style.top = `${Math.round(promptTop)}px`;
-      wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
+      wwPinPrompt.style.transform = `translate3d(-50%, ${Math.round(promptTop)}px, 0) scale(${unitScale})`;
       if (!animatePrompt) {
         requestAnimationFrame(() => {
           if (wwPinPrompt) {
-            wwPinPrompt.style.transition = 'top 0.38s cubic-bezier(0.16, 1, 0.3, 1), transform 0.38s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease';
+            wwPinPrompt.style.transition = 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
           }
         });
       }
@@ -483,16 +492,24 @@
   }
 
   function handlePinViewportChange() {
-    if (isHeroPinActive && pendingPinHeroItem) {
-      if (window.innerWidth <= 680) {
-        if (wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
-        if (window.scrollY) window.scrollTo(0, 0);
-      }
-      layoutHeroPinGroup(pendingPinHeroItem, true);
+    if (!isHeroPinActive || !pendingPinHeroItem) return;
+    if (window.innerWidth <= 680) {
+      if (wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
+      if (window.scrollY) window.scrollTo(0, 0);
+      const vv = window.visualViewport;
+      const vh = vv ? vv.height : window.innerHeight;
+      const vTop = vv ? vv.offsetTop : 0;
+      if (Math.abs(vh - lastPinVh) < 3 && Math.abs(vTop - lastPinVTop) < 2) return;
     }
+    if (pinRafId) cancelAnimationFrame(pinRafId);
+    pinRafId = requestAnimationFrame(() => {
+      pinRafId = 0;
+      if (isHeroPinActive && pendingPinHeroItem) layoutHeroPinGroup(pendingPinHeroItem, true);
+    });
   }
 
   function bindPinViewport(on) {
+    if (!on && pinRafId) { cancelAnimationFrame(pinRafId); pinRafId = 0; }
     const fn = on ? 'addEventListener' : 'removeEventListener';
     if (window.visualViewport) {
       window.visualViewport[fn]('resize', handlePinViewportChange);
@@ -1216,6 +1233,13 @@
   // Seamless Hero PIN digits inputs (auto-focus, paste, auto-submit)
   if (wwPinDigits && wwPinDigits.length) {
     wwPinDigits.forEach((digitInput, idx) => {
+      digitInput.addEventListener('focus', () => {
+        if (window.innerWidth <= 680) {
+          if (wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
+          if (window.scrollY) window.scrollTo(0, 0);
+        }
+      });
+
       digitInput.addEventListener('input', () => {
         const val = digitInput.value.replace(/\D/g, '');
         digitInput.value = val ? val[val.length - 1] : '';
@@ -3254,13 +3278,13 @@
           tabIndicator.style.transition = 'none';
         } else {
           const dx = Math.abs(targetLeft - prevTabLeft);
-          let dur = 420;
+          let dur = 340;
           let ease = 'cubic-bezier(0.34, 1.54, 0.64, 1)';
           if (dx >= 290) {
-            dur = 480;
+            dur = 400;
             ease = 'cubic-bezier(0.34, 1.58, 0.64, 1)';
           } else if (dx >= 140) {
-            dur = 450;
+            dur = 370;
             ease = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
           }
           tabIndicator.style.transition = `transform ${dur}ms ${ease}, width ${Math.round(dur * 0.78)}ms cubic-bezier(0.22, 1, 0.36, 1), height ${Math.round(dur * 0.7)}ms ease`;
@@ -3309,9 +3333,20 @@
 
         const info = document.createElement('div');
         info.className = 'filmo-info';
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const isUpcoming = Boolean(item.upcoming || (item.release_date && item.release_date > todayStr) || (!item.release_date && item.rating == null));
+        const titleRow = document.createElement('div');
+        titleRow.className = 'filmo-title-row';
         const b = document.createElement('b');
         b.textContent = item.title || '';
-        info.append(b);
+        titleRow.append(b);
+        if (isUpcoming) {
+          const up = document.createElement('span');
+          up.className = 'filmo-upcoming';
+          up.textContent = 'Upcoming';
+          titleRow.append(up);
+        }
+        info.append(titleRow);
         if (item.role) {
           const r = document.createElement('span');
           r.textContent = item.role;

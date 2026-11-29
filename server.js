@@ -89,28 +89,27 @@ app.use(session({
   }
 }));
 
-// Re-read the signed-in account on every request, so deleting a user or changing their role applies immediately
+// Re-read the signed-in account on page/profile requests (skip redundant DB round-trips on high-frequency media/stream/proxy endpoints)
+const LIGHT_ENDPOINTS_RE = /^\/(?:api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|media\/plex-art|preview\/|episodes\/|suggest$)/;
 app.use(async (req, res, next) => {
-  if (req.session.user) {
-    const fresh = await db.get('SELECT id, name, username, role FROM users WHERE id = ?', req.session.user.id);
+  if (req.session.user && !LIGHT_ENDPOINTS_RE.test(req.path)) {
+    const [fresh, profilesList] = await Promise.all([
+      db.get('SELECT id, name, username, role FROM users WHERE id = ?', req.session.user.id),
+      db.all('SELECT id, user_id, name, avatar, is_kids, (pin IS NOT NULL) AS has_pin, created_at FROM profiles WHERE user_id = ? ORDER BY id ASC', req.session.user.id)
+    ]);
     if (fresh) {
       req.session.user = { ...fresh };
-      // Ensure active profile exists
-      let profile = null;
-      if (req.session.activeProfileId) {
-        profile = await db.get('SELECT * FROM profiles WHERE id = ? AND user_id = ?', req.session.activeProfileId, fresh.id);
-      }
+      let profiles = profilesList;
+      let profile = profiles.find(p => p.id === Number(req.session.activeProfileId)) || profiles[0] || null;
       if (!profile) {
-        profile = await db.get('SELECT * FROM profiles WHERE user_id = ? ORDER BY id ASC LIMIT 1', fresh.id);
-        if (!profile) {
-          const defaultAvatar = '/profiles/avatars/purple-superhero.svg';
-          const r = await db.run('INSERT INTO profiles (user_id, name, avatar, is_kids) VALUES (?, ?, ?, 0)', fresh.id, 'Me', defaultAvatar);
-          profile = { id: r.lastInsertRowid, user_id: fresh.id, name: 'Me', avatar: defaultAvatar, is_kids: 0 };
-        }
-        req.session.activeProfileId = profile.id;
+        const defaultAvatar = '/profiles/avatars/purple-superhero.svg';
+        const r = await db.run('INSERT INTO profiles (user_id, name, avatar, is_kids) VALUES (?, ?, ?, 0)', fresh.id, 'Me', defaultAvatar);
+        profile = { id: r.lastInsertRowid, user_id: fresh.id, name: 'Me', avatar: defaultAvatar, is_kids: 0, has_pin: 0 };
+        profiles = [profile];
       }
+      req.session.activeProfileId = profile.id;
       req.session.activeProfile = profile;
-      res.locals.userProfiles = await db.all('SELECT id, user_id, name, avatar, is_kids, (pin IS NOT NULL) AS has_pin, created_at FROM profiles WHERE user_id = ? ORDER BY id ASC', fresh.id);
+      res.locals.userProfiles = profiles;
     } else {
       delete req.session.user;
       delete req.session.activeProfileId;

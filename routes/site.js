@@ -567,6 +567,7 @@ router.get('/api/anime/proxy', async (req, res) => {
     }
 
     const seg = unwrapFlixSegment(buf);
+    res.set('Cache-Control', 'private, max-age=300');
     res.set('Content-Type', seg.unwrapped ? 'video/mp2t' : contentType);
     return res.send(seg.body);
   } catch (e) {

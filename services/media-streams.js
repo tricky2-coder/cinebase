@@ -1,11 +1,15 @@
 // Direct HLS/MP4 stream extraction for Movies & TV Series via external Stremio-compatible
 // stream addons (e.g., NuvioStreamsAddon, WebStreamr) configured via STREAM_API_URL.
 
+const streamCache = new Map();
+const streamInflight = new Map();
+const STREAM_TTL = 5 * 60 * 1000;
+
 function wrapProxy(url, referer = '') {
   return `/api/anime/proxy?url=${encodeURIComponent(url)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}`;
 }
 
-async function tryStremioAddon(baseUrl, { tmdbId, isSeries, season, episode }) {
+async function tryStremioAddon(baseUrl, { tmdbId, isSeries, season, episode }, signal) {
   const base = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!base || !tmdbId) throw new Error('Stremio addon: missing URL or TMDB ID');
 
@@ -14,9 +18,11 @@ async function tryStremioAddon(baseUrl, { tmdbId, isSeries, season, episode }) {
   const streamId = isSeries ? `${idPart}:${Number(season) || 1}:${Number(episode) || 1}` : idPart;
   const endpoint = `${base}/stream/${stremioType}/${encodeURIComponent(streamId)}.json`;
 
+  const timeoutSig = AbortSignal.timeout(8500);
+  const sig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
   const res = await fetch(endpoint, {
     headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(8500)
+    signal: sig
   });
   if (!res.ok) throw new Error(`Stremio addon HTTP ${res.status}`);
   const data = await res.json();
@@ -57,13 +63,29 @@ async function getMediaStreams({ title, year = '', tmdbId = '', type = 'Movie', 
     throw new Error('Artplayer stream addon is not configured (set STREAM_API_URL).');
   }
 
-  try {
-    return await Promise.any(addonUrls.map(addonUrl => tryStremioAddon(addonUrl, ctx)));
-  } catch (aggErr) {
-    const errors = Array.isArray(aggErr?.errors) ? aggErr.errors.map(e => e.message) : [aggErr?.message || 'All stream addons failed'];
-    console.error('Direct media streams failed:', errors);
-    throw new Error('This server is unavailable right now.');
-  }
+  const cacheKey = `${isSeries ? 'tv' : 'm'}:${tmdbId || title}:${season}:${episode}`;
+  const hit = streamCache.get(cacheKey);
+  if (hit && hit.exp > Date.now()) return hit.val;
+  if (streamInflight.has(cacheKey)) return streamInflight.get(cacheKey);
+
+  const ac = new AbortController();
+  const p = Promise.any(addonUrls.map(addonUrl => tryStremioAddon(addonUrl, ctx, ac.signal)))
+    .then(result => {
+      ac.abort();
+      streamCache.delete(cacheKey);
+      streamCache.set(cacheKey, { exp: Date.now() + STREAM_TTL, val: result });
+      if (streamCache.size > 200) streamCache.delete(streamCache.keys().next().value);
+      return result;
+    })
+    .catch(aggErr => {
+      const errors = Array.isArray(aggErr?.errors) ? aggErr.errors.map(e => e.message) : [aggErr?.message || 'All stream addons failed'];
+      console.error('Direct media streams failed:', errors);
+      throw new Error('This server is unavailable right now.');
+    })
+    .finally(() => streamInflight.delete(cacheKey));
+
+  streamInflight.set(cacheKey, p);
+  return p;
 }
 
 module.exports = { getMediaStreams };

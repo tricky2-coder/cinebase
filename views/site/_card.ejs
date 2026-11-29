@@ -11,7 +11,7 @@
   <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
   <div class="poster">
     <% if (c.poster_url) { %>
-      <img src="<%= c.poster_url %>" alt="" loading="lazy">
+      <img src="<%= c.poster_url %>" alt="" loading="lazy" decoding="async">
     <% } else { %>
       <div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div>
     <% } %>

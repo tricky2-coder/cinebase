@@ -151,6 +151,10 @@ async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio) {
   };
 }
 
+const watchCache = new Map();
+const watchInflight = new Map();
+const WATCH_TTL = 5 * 60 * 1000;
+
 /**
  * Fetch stream sources for an anime episode.
  * Server 1 = P-Stream iframe, Servers 2-11 = Anivexa-API (+ optional ANIME_API_URL).
@@ -158,36 +162,52 @@ async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio) {
 async function getWatchSources(anilistId, ep, audio = 'sub', preferredProvider = null, meta = {}) {
   const base = baseUrl();
   const cleanAudio = audio === 'dub' ? 'dub' : 'sub';
+  const cacheKey = `${anilistId}:${ep}:${cleanAudio}:${preferredProvider || 'auto'}`;
+  const hit = watchCache.get(cacheKey);
+  if (hit && hit.exp > Date.now()) return hit.val;
+  if (watchInflight.has(cacheKey)) return watchInflight.get(cacheKey);
 
-  if (preferredProvider && preferredProvider !== 'auto' && preferredProvider !== 'vidy') {
-    const picked = DEFAULT_PROVIDERS.find(p => p.id === preferredProvider && !p.local);
-    if (picked) {
-      if (!base) throw new Error('Anime streaming server is not configured (set ANIVEXA_URL).');
-      return fetchProviderWatch(base, picked, anilistId, cleanAudio, ep);
+  const run = (async () => {
+    if (preferredProvider && preferredProvider !== 'auto' && preferredProvider !== 'vidy') {
+      const picked = DEFAULT_PROVIDERS.find(p => p.id === preferredProvider && !p.local);
+      if (picked) {
+        if (!base) throw new Error('Anime streaming server is not configured (set ANIVEXA_URL).');
+        return fetchProviderWatch(base, picked, anilistId, cleanAudio, ep);
+      }
     }
-  }
 
-  // Auto mode (Artplayer): race optional ANIME_API_URL + top Anivexa servers
-  const tasks = [];
-  const extAnimeUrl = (process.env.ANIME_API_URL || '').trim();
-  if (extAnimeUrl) {
-    tasks.push(fetchExternalAnimeApi(extAnimeUrl, anilistId, ep, cleanAudio));
-  }
-  if (base) {
-    const anivexaTop = DEFAULT_PROVIDERS.filter(p => !p.local).slice(0, 4);
-    tasks.push(...anivexaTop.map(p => fetchProviderWatch(base, p, anilistId, cleanAudio, ep)));
-  }
-  if (!tasks.length) {
-    throw new Error('No anime Artplayer server configured (set ANIVEXA_URL or ANIME_API_URL).');
-  }
+    // Auto mode (Artplayer): race optional ANIME_API_URL + top Anivexa servers
+    const tasks = [];
+    const extAnimeUrl = (process.env.ANIME_API_URL || '').trim();
+    if (extAnimeUrl) {
+      tasks.push(fetchExternalAnimeApi(extAnimeUrl, anilistId, ep, cleanAudio));
+    }
+    if (base) {
+      const anivexaTop = DEFAULT_PROVIDERS.filter(p => !p.local).slice(0, 4);
+      tasks.push(...anivexaTop.map(p => fetchProviderWatch(base, p, anilistId, cleanAudio, ep)));
+    }
+    if (!tasks.length) {
+      throw new Error('No anime Artplayer server configured (set ANIVEXA_URL or ANIME_API_URL).');
+    }
 
-  try {
-    return await Promise.any(tasks);
-  } catch (aggErr) {
-    const errors = Array.isArray(aggErr?.errors) ? aggErr.errors.map(e => e.message) : [aggErr?.message || 'All servers failed'];
-    console.error('All anime providers failed:', errors);
-    throw new Error('This server is unavailable right now.');
-  }
+    try {
+      return await Promise.any(tasks);
+    } catch (aggErr) {
+      const errors = Array.isArray(aggErr?.errors) ? aggErr.errors.map(e => e.message) : [aggErr?.message || 'All servers failed'];
+      console.error('All anime providers failed:', errors);
+      throw new Error('This server is unavailable right now.');
+    }
+  })()
+    .then(result => {
+      watchCache.delete(cacheKey);
+      watchCache.set(cacheKey, { exp: Date.now() + WATCH_TTL, val: result });
+      if (watchCache.size > 200) watchCache.delete(watchCache.keys().next().value);
+      return result;
+    })
+    .finally(() => watchInflight.delete(cacheKey));
+
+  watchInflight.set(cacheKey, run);
+  return run;
 }
 
 module.exports = {

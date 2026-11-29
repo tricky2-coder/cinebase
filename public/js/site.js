@@ -391,6 +391,7 @@
 
     const baseX = Number(heroEl.dataset.baseCenterX);
     const baseY = Number(heroEl.dataset.baseCenterY);
+    const baseVh = Number(heroEl.dataset.baseVh || vh);
 
     // Keep PC/desktop (> 680px) identical to main's original positioning
     if (vw > 680) {
@@ -412,15 +413,41 @@
       return;
     }
 
+    const kbOpen = vh < baseVh * 0.78;
     const heroH = Number(heroEl.dataset.baseH) || 144;
-    const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 205;
+    const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 210;
 
-    const topSafe = 58;
-    const availH = Math.max(170, vh - topSafe - 14);
-    const heroScaleBase = 1.06;
-    const gapBase = 22;
+    // Without keyboard: match exact iPhone 16 / main placement (hero at vh/2 - 105, prompt at calc(50% + 15px))
+    if (!kbOpen) {
+      const topSafe = 58;
+      const heroHalfScaled = (heroH * 1.15) / 2;
+      const heroCenterY = Math.max(topSafe + heroHalfScaled, (vh / 2) - 105);
+      const deltaX = Math.round(vw / 2 - baseX);
+      const deltaY = Math.round(heroCenterY - baseY);
+
+      heroEl.dataset.heroDeltaX = deltaX;
+      heroEl.dataset.heroDeltaY = deltaY;
+      heroEl.dataset.itemCenterY = baseY;
+      heroEl.style.zIndex = '9999';
+      heroEl.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
+      heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
+
+      if (wwPinPrompt) {
+        wwPinPrompt.style.transition = 'top 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+        wwPinPrompt.style.transformOrigin = 'top center';
+        wwPinPrompt.style.top = '';
+        wwPinPrompt.style.transform = '';
+      }
+      return;
+    }
+
+    // Keyboard open: preserve iPhone 16 group proportions, shrink & shift up above keyboard below CINEBASE logo
+    const topSafe = 56;
+    const availH = Math.max(160, vh - topSafe - 12);
+    const heroScaleBase = 1.15;
+    const gapBase = Math.max(14, (baseVh / 2 + 15) - ((baseVh / 2 - 105) + (heroH * heroScaleBase) / 2));
     const totalSpan = heroH * heroScaleBase + gapBase + promptH;
-    const unitScale = totalSpan <= availH ? 1 : Math.max(0.56, Number((availH / totalSpan).toFixed(3)));
+    const unitScale = Math.min(0.9, Math.max(0.54, Number((availH / totalSpan).toFixed(3))));
 
     const scaledSpan = totalSpan * unitScale;
     const groupTop = vTop + topSafe + Math.max(0, (availH - scaledSpan) / 2);
@@ -471,7 +498,8 @@
     const itemRect = clickedItem.getBoundingClientRect();
     clickedItem.dataset.baseCenterX = String(itemRect.left + itemRect.width / 2);
     clickedItem.dataset.baseCenterY = String(itemRect.top + itemRect.height / 2);
-    clickedItem.dataset.baseH = String(itemRect.height || 150);
+    clickedItem.dataset.baseH = String(itemRect.height || 144);
+    clickedItem.dataset.baseVh = String(window.visualViewport ? window.visualViewport.height : window.innerHeight);
 
     clickedItem.classList.add('selected-hero');
     if (wwModal) wwModal.classList.add('ww-pin-open');
@@ -529,6 +557,7 @@
         delete hero.dataset.baseCenterX;
         delete hero.dataset.baseCenterY;
         delete hero.dataset.baseH;
+        delete hero.dataset.baseVh;
         hero.style.transform = '';
         hero.style.transition = '';
         hero.style.zIndex = '';
@@ -638,6 +667,7 @@
       delete el.dataset.baseCenterX;
       delete el.dataset.baseCenterY;
       delete el.dataset.baseH;
+      delete el.dataset.baseVh;
       el.style.transform = '';
       el.style.transition = '';
       el.style.zIndex = '';

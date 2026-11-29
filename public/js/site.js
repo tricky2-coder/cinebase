@@ -635,6 +635,9 @@
         const data = await res.json();
         isSwitchingProfile = true;
         bindPinViewport(false);
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
         currentActiveId = targetProfile.id;
 
         if (wwPinPrompt) {
@@ -642,11 +645,12 @@
           setTimeout(() => { wwPinPrompt.hidden = true; }, 250);
         }
 
-        // Center hero completion transition (matching Netflix slide & load)
+        // Center hero completion transition (use full pre-keyboard viewport center so avatar lands in dead center as keyboard drops)
         if (targetItem) {
           const deltaX = Number(targetItem.dataset.heroDeltaX || 0);
           const itemCenterY = Number(targetItem.dataset.itemCenterY || (window.innerHeight / 2));
-          const finalDeltaY = Math.round((window.innerHeight / 2) - itemCenterY);
+          const fullH = Math.max(window.innerHeight, Number(targetItem.dataset.baseVh) || 0);
+          const finalDeltaY = Math.round((fullH / 2) - itemCenterY);
           targetItem.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
           targetItem.style.transform = `translate3d(${deltaX}px, ${finalDeltaY}px, 0) scale(1.35)`;
         }

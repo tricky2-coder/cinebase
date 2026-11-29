@@ -382,16 +382,14 @@
     }
   }
 
-  let pinRafId = 0;
+  let pinResizeTimer = 0;
   let lastPinVh = 0;
-  let lastPinVTop = 0;
 
   function layoutHeroPinGroup(heroEl, animatePrompt = true) {
     if (!heroEl) return;
     const vv = window.visualViewport;
     const vw = vv ? vv.width : window.innerWidth;
     const vh = vv ? vv.height : window.innerHeight;
-    const vTop = vv ? vv.offsetTop : 0;
 
     const baseX = Number(heroEl.dataset.baseCenterX);
     const baseY = Number(heroEl.dataset.baseCenterY);
@@ -417,12 +415,11 @@
     }
 
     lastPinVh = vh;
-    lastPinVTop = vTop;
 
     const heroH = Number(heroEl.dataset.baseH) || 144;
     const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 205;
 
-    // Unified centered group across ALL mobile screens (GPU transform-only positioning eliminates layout jitter)
+    // Unified centered group across ALL mobile screens (pure GPU layout-viewport transform, zero scroll-loop)
     const topSafe = 56;
     const availH = Math.max(160, vh - topSafe - 14);
     const heroScaleBase = 1.15;
@@ -431,7 +428,7 @@
     const unitScale = totalSpan <= availH ? 1 : Math.max(0.54, Number((availH / totalSpan).toFixed(3)));
 
     const scaledSpan = totalSpan * unitScale;
-    const groupTop = vTop + topSafe + Math.max(0, (availH - scaledSpan) / 2);
+    const groupTop = topSafe + Math.max(0, (availH - scaledSpan) / 2);
     const heroCenterY = groupTop + (heroH * heroScaleBase * unitScale) / 2;
     const promptTop = groupTop + (heroH * heroScaleBase + gapBase) * unitScale;
 
@@ -444,7 +441,7 @@
     heroEl.dataset.itemCenterY = baseY;
     heroEl.style.zIndex = '9999';
     heroEl.style.transition = animatePrompt
-      ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)'
+      ? 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)'
       : 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
     heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroFinalScale})`;
 
@@ -452,13 +449,13 @@
       wwPinPrompt.style.transformOrigin = 'top center';
       wwPinPrompt.style.top = '0px';
       wwPinPrompt.style.transition = animatePrompt
-        ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
+        ? 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
         : 'none';
       wwPinPrompt.style.transform = `translate3d(-50%, ${Math.round(promptTop)}px, 0) scale(${unitScale})`;
       if (!animatePrompt) {
         requestAnimationFrame(() => {
           if (wwPinPrompt) {
-            wwPinPrompt.style.transition = 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+            wwPinPrompt.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
           }
         });
       }
@@ -494,26 +491,23 @@
   function handlePinViewportChange() {
     if (!isHeroPinActive || !pendingPinHeroItem) return;
     if (window.innerWidth <= 680) {
-      if (wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
-      if (window.scrollY) window.scrollTo(0, 0);
       const vv = window.visualViewport;
       const vh = vv ? vv.height : window.innerHeight;
-      const vTop = vv ? vv.offsetTop : 0;
-      if (Math.abs(vh - lastPinVh) < 3 && Math.abs(vTop - lastPinVTop) < 2) return;
+      // Ignore caret/tap focus micro-shifts (< 20px) so clicking PIN box 2/3/4 never causes an oscillation loop
+      if (Math.abs(vh - lastPinVh) < 20) return;
     }
-    if (pinRafId) cancelAnimationFrame(pinRafId);
-    pinRafId = requestAnimationFrame(() => {
-      pinRafId = 0;
+    if (pinResizeTimer) clearTimeout(pinResizeTimer);
+    pinResizeTimer = setTimeout(() => {
+      pinResizeTimer = 0;
       if (isHeroPinActive && pendingPinHeroItem) layoutHeroPinGroup(pendingPinHeroItem, true);
-    });
+    }, 65);
   }
 
   function bindPinViewport(on) {
-    if (!on && pinRafId) { cancelAnimationFrame(pinRafId); pinRafId = 0; }
+    if (!on && pinResizeTimer) { clearTimeout(pinResizeTimer); pinResizeTimer = 0; }
     const fn = on ? 'addEventListener' : 'removeEventListener';
     if (window.visualViewport) {
       window.visualViewport[fn]('resize', handlePinViewportChange);
-      window.visualViewport[fn]('scroll', handlePinViewportChange);
     }
     window[fn]('resize', handlePinViewportChange);
   }

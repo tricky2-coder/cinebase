@@ -419,7 +419,7 @@
     const topSafe = 56;
     const availH = Math.max(160, vh - topSafe - 14);
     const heroScaleBase = 1.15;
-    const gapBase = 32;
+    const gapBase = 30;
     const totalSpan = heroH * heroScaleBase + gapBase + promptH;
     const unitScale = totalSpan <= availH ? 1 : Math.max(0.54, Number((availH / totalSpan).toFixed(3)));
 

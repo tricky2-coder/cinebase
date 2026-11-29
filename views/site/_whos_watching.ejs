@@ -73,22 +73,6 @@
         </button>
       </div>
 
-      <!-- Integrated Center PIN Prompt (seamless floating under hero, NO boxed card) -->
-      <div class="ww-pin-prompt" id="ww-pin-prompt" hidden>
-        <h2 class="ww-pin-prompt-title">Profile Locked</h2>
-        <p class="ww-pin-prompt-sub">Enter your 4-digit PIN.</p>
-        <div class="ww-pin-boxes" id="ww-pin-boxes">
-          <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="ww-pin-digit" data-idx="0" autocomplete="off">
-          <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="ww-pin-digit" data-idx="1" autocomplete="off">
-          <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="ww-pin-digit" data-idx="2" autocomplete="off">
-          <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="ww-pin-digit" data-idx="3" autocomplete="off">
-        </div>
-        <div class="ww-pin-error" id="ww-pin-error" style="display:none;"></div>
-        <div class="ww-pin-actions">
-          <button type="button" class="ww-btn-outline" id="btn-ww-pin-cancel">CANCEL</button>
-        </div>
-      </div>
-
       <div class="ww-actions" id="ww-main-actions">
         <button type="button" class="ww-btn-outline" id="btn-ww-manage">MANAGE PROFILES</button>
         <button type="button" class="ww-btn-outline" id="btn-ww-cancel" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'style="display:none;"' : '' %>>CANCEL</button>
@@ -204,6 +188,22 @@
       </div>
     </div>
 
+  </div>
+
+  <!-- Integrated Center PIN Prompt (direct child of .ww-overlay so position:fixed always aligns to true viewport) -->
+  <div class="ww-pin-prompt" id="ww-pin-prompt" hidden>
+    <h2 class="ww-pin-prompt-title">Profile Locked</h2>
+    <p class="ww-pin-prompt-sub">Enter your 4-digit PIN.</p>
+    <div class="ww-pin-boxes" id="ww-pin-boxes">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="ww-pin-digit" data-idx="0" autocomplete="off">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="ww-pin-digit" data-idx="1" autocomplete="off">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="ww-pin-digit" data-idx="2" autocomplete="off">
+      <input type="password" inputmode="numeric" pattern="[0-9]*" maxlength="1" class="ww-pin-digit" data-idx="3" autocomplete="off">
+    </div>
+    <div class="ww-pin-error" id="ww-pin-error" style="display:none;"></div>
+    <div class="ww-pin-actions">
+      <button type="button" class="ww-btn-outline" id="btn-ww-pin-cancel">CANCEL</button>
+    </div>
   </div>
 </div>
 <script id="ww-init-data" type="application/json"><%- JSON.stringify({ profiles: (typeof userProfiles !== 'undefined' && userProfiles ? userProfiles : []), activeProfileId: (typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : null) }) %></script>

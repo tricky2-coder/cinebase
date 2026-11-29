@@ -10,20 +10,41 @@ const SORTS = { popular: 'POPULARITY_DESC', trending: 'TRENDING_DESC', rating: '
 const FORMATS = { TV: 'TV', TV_SHORT: 'TV Short', MOVIE: 'Movie', SPECIAL: 'Special', OVA: 'OVA', ONA: 'ONA', MUSIC: 'Music' };
 
 const cache = new Map();
-const CACHE_MAX = 300;
+const staleCache = new Map();
+const inflight = new Map();
+const CACHE_MAX = 350;
 async function cached(key, ttlMs, fn) {
   const hit = cache.get(key);
   if (hit && hit.exp > Date.now()) return hit.value;
-  const value = await fn();
-  cache.delete(key);
-  cache.set(key, { exp: Date.now() + ttlMs, value });
-  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
-  return value;
+  if (inflight.has(key)) return inflight.get(key);
+  const p = (async () => {
+    try {
+      const value = await fn();
+      cache.delete(key);
+      cache.set(key, { exp: Date.now() + ttlMs, value });
+      staleCache.delete(key);
+      staleCache.set(key, value);
+      if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+      if (staleCache.size > CACHE_MAX) staleCache.delete(staleCache.keys().next().value);
+      return value;
+    } catch (err) {
+      // Serve slightly stale data instead of failing user navigation on transient 429 / 5xx bursts
+      if ((err?.status === 429 || (err?.status >= 500 && err?.status < 600)) && staleCache.has(key)) {
+        return staleCache.get(key);
+      }
+      throw err;
+    } finally {
+      inflight.delete(key);
+    }
+  })();
+  inflight.set(key, p);
+  return p;
 }
 
 async function gql(query, variables) {
   let res;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  let json = {};
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       res = await fetch(API, {
         method: 'POST',
@@ -31,13 +52,19 @@ async function gql(query, variables) {
         body: JSON.stringify({ query, variables }),
         signal: AbortSignal.timeout(12000)
       });
+      json = await res.json().catch(() => ({}));
+      if (res.status === 429 && attempt < 2) {
+        const retryHdr = Number(res.headers.get('retry-after')) || 0;
+        const waitMs = Math.min(2000, Math.max(400, retryHdr ? retryHdr * 1000 : 650 * (attempt + 1)));
+        await new Promise(r => setTimeout(r, waitMs));
+        continue;
+      }
       break;
     } catch (e) {
-      if (attempt === 1) throw e;
-      await new Promise(r => setTimeout(r, 150));
+      if (attempt === 2) throw e;
+      await new Promise(r => setTimeout(r, 250 * (attempt + 1)));
     }
   }
-  const json = await res.json().catch(() => ({}));
   if (!res.ok || json.errors) {
     const status = res.status === 200 ? (json.errors?.[0]?.status || 500) : res.status;
     throw Object.assign(new Error(`AniList ${status}: ${json.errors?.[0]?.message || res.statusText}`), { status });
@@ -118,7 +145,7 @@ const media = id => cached(`media:${id}`, 6 * HOUR, async () => (await gql(`quer
     nextAiringEpisode { episode }
     streamingEpisodes { title thumbnail }
     characters(sort: [ROLE, RELEVANCE], perPage: 12) {
-      edges { role node { name { full } image { large } } voiceActors(language: JAPANESE) { name { full } } }
+      edges { role node { name { full } image { large } } voiceActors(language: JAPANESE) { id name { full } } }
     }
     relations { edges { relationType node { ${CARD_FIELDS} type } } }
     recommendations(perPage: 12, sort: RATING_DESC) { nodes { mediaRecommendation { ${CARD_FIELDS} } } }
@@ -180,6 +207,7 @@ async function titlePage(id) {
     seasons,
     initialEpisodes,
     cast: (m.characters?.edges || []).map(e => ({
+      vaId: e.voiceActors?.[0]?.id || null,
       name: e.node.name.full,
       character: e.voiceActors?.[0]?.name.full ? `CV: ${e.voiceActors[0].name.full}` : (e.role === 'MAIN' ? 'Main' : ''),
       photo: e.node.image?.large || null
@@ -222,4 +250,255 @@ const match = (title, year) => cached(`match:${title}:${year}`, 24 * HOUR, async
   return (hits.find(h => year && h.seasonYear === Number(year)) || hits[0])?.id || null;
 });
 
-module.exports = { GENRES, SORTS, list, titlePage, episodes, trailer, match, toCard };
+// Full anime Voice Actor / Staff detail page mapped into person.ejs shape
+async function staffPage(id) {
+  const s = await cached(`staff:${id}`, 6 * HOUR, async () => (await gql(`query ($id: Int) {
+    Staff(id: $id) {
+      id
+      name { full native }
+      image { large }
+      description(asHtml: false)
+      dateOfBirth { year month day }
+      dateOfDeath { year month day }
+      age
+      homeTown
+      primaryOccupations
+      siteUrl
+      characterMedia(sort: [POPULARITY_DESC], perPage: 30) {
+        edges {
+          characterRole
+          characters { name { full } }
+          node { id type format status title { english romaji } coverImage { large } bannerImage startDate { year month day } averageScore popularity episodes genres }
+        }
+      }
+      staffMedia(sort: [POPULARITY_DESC], perPage: 30) {
+        edges {
+          staffRole
+          node { id type format status title { english romaji } coverImage { large } bannerImage startDate { year month day } averageScore popularity episodes genres }
+        }
+      }
+    }
+  }`, { id: Number(id) })).Staff);
+
+  if (!s) throw Object.assign(new Error('AniList Staff 404'), { status: 404 });
+
+  const fmtFuzzy = d => {
+    if (!d?.year) return null;
+    if (!d.month || !d.day) return String(d.year);
+    const dt = new Date(Date.UTC(d.year, d.month - 1, d.day));
+    return dt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  };
+  const isoFuzzy = d => d?.year ? `${d.year}-${String(d.month || 1).padStart(2, '0')}-${String(d.day || 1).padStart(2, '0')}` : '';
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const mapEdge = (node, role) => {
+    const isMovie = node.format === 'MOVIE';
+    const releaseDate = isoFuzzy(node.startDate);
+    const upcoming = node.status === 'NOT_YET_RELEASED' || Boolean((releaseDate && releaseDate > todayStr) || (!releaseDate && !node.averageScore));
+    return {
+      id: node.id,
+      anilist_id: node.id,
+      media: isMovie ? 'movie' : 'tv',
+      type: isMovie ? 'Anime · Movie' : 'Anime · Series',
+      href: `/a/${node.id}`,
+      title: node.title?.english || node.title?.romaji || 'Untitled',
+      role: role || '',
+      genre: node.genres?.[0] || '',
+      release_date: releaseDate,
+      release_year: node.startDate?.year ? String(node.startDate.year) : '',
+      upcoming,
+      episode_count: !isMovie ? (node.episodes || null) : null,
+      rating: node.averageScore ? Math.round(node.averageScore) / 10 : null,
+      popularity: Number(node.popularity) || 0,
+      vote_count: Number(node.popularity) || 0,
+      poster_url: node.coverImage?.large || null,
+      thumb_url: node.coverImage?.large || null,
+      backdrop_url: node.bannerImage || node.coverImage?.large || null
+    };
+  };
+
+  const actingMap = new Map();
+  for (const e of s.characterMedia?.edges || []) {
+    if (!e.node || e.node.type !== 'ANIME') continue;
+    const charName = e.characters?.[0]?.name?.full || '';
+    const prev = actingMap.get(e.node.id);
+    if (prev) {
+      if (charName && !prev.role.includes(charName)) prev.role = [prev.role, charName].filter(Boolean).join(', ');
+    } else {
+      actingMap.set(e.node.id, mapEdge(e.node, charName));
+    }
+  }
+  const actingList = [...actingMap.values()];
+  const staffList = [];
+  for (const e of s.staffMedia?.edges || []) {
+    if (e.node && e.node.type === 'ANIME') staffList.push(mapEdge(e.node, e.staffRole || 'Staff'));
+  }
+
+  const sortNewest = list => [...list].sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0') || b.popularity - a.popularity);
+  const allCombined = [...new Map([...actingList, ...staffList].map(x => [x.id, x])).values()];
+  const knownFor = [...allCombined].sort((a, b) => b.popularity - a.popularity).slice(0, 12);
+
+  // Frequent Collaborators across top 6 anime (1 batched aliased GraphQL query instead of 6 separate requests)
+  const collabTargets = knownFor.slice(0, 6);
+  const collabMediaMap = new Map();
+  const uncachedCollab = [];
+  for (const m of collabTargets) {
+    const hit = cache.get(`anime_collab:${m.id}`);
+    if (hit && hit.exp > Date.now()) collabMediaMap.set(m.id, hit.value);
+    else uncachedCollab.push(m);
+  }
+  if (uncachedCollab.length) {
+    const decl = uncachedCollab.map((_, i) => `$id${i}: Int`).join(', ');
+    const vars = Object.fromEntries(uncachedCollab.map((m, i) => [`id${i}`, Number(m.id)]));
+    const body = uncachedCollab.map((_, i) => `
+      m${i}: Media(id: $id${i}) {
+        characters(sort: [ROLE, RELEVANCE], perPage: 10) {
+          edges { voiceActors(language: JAPANESE) { id name { full } image { large } } }
+        }
+        staff(perPage: 8) {
+          edges { role node { id name { full } image { large } } }
+        }
+      }`).join('\n');
+    try {
+      const batchData = await gql(`query (${decl}) { ${body} }`, vars);
+      uncachedCollab.forEach((m, i) => {
+        const val = batchData?.[`m${i}`];
+        if (val) {
+          cache.delete(`anime_collab:${m.id}`);
+          cache.set(`anime_collab:${m.id}`, { exp: Date.now() + 6 * HOUR, value: val });
+          collabMediaMap.set(m.id, val);
+        }
+      });
+    } catch {}
+  }
+  const collabMap = new Map();
+  for (const m of collabTargets) {
+    const mediaNode = collabMediaMap.get(m.id);
+    if (!mediaNode) continue;
+    const seenInShow = new Set();
+    const pushPerson = (person, roleLabel) => {
+      if (!person || Number(person.id) === Number(s.id) || seenInShow.has(person.id)) return;
+      seenInShow.add(person.id);
+      const cur = collabMap.get(person.id) || {
+        id: person.id,
+        href: `/person/anime/${person.id}`,
+        name: person.name?.full || 'Unknown',
+        photo: person.image?.large || null,
+        role: roleLabel || '',
+        count: 0
+      };
+      cur.count++;
+      if (!cur.role && roleLabel) cur.role = roleLabel;
+      collabMap.set(person.id, cur);
+    };
+    (mediaNode.staff?.edges || []).forEach(e => {
+      if (/director|music|writer|composition|character design/i.test(e.role || '')) {
+        pushPerson(e.node, e.role.split('(')[0].trim());
+      }
+    });
+    (mediaNode.characters?.edges || []).forEach(e => {
+      (e.voiceActors || []).slice(0, 1).forEach(va => pushPerson(va, ''));
+    });
+  }
+  const collaborators = [...collabMap.values()]
+    .filter(c => c.count >= 2)
+    .sort((a, b) => b.count - a.count || (b.photo ? 1 : 0) - (a.photo ? 1 : 0))
+    .slice(0, 14);
+
+  // Format AniList Markdown description -> normalize multi-line/padded links before splitting into pills & bio
+  const rawDesc = (s.description || '')
+    .replace(/~!([\s\S]*?)!~/g, '$1')
+    .replace(/\[([^\]]+)\]\(\s*(https?:\/\/[^)]+?)\s*\)/gi, (_, label, url) => `[${label.trim()}](${url.replace(/\s+/g, '')})`)
+    .trim();
+  const extraLinks = [];
+  const seenUrls = new Set();
+  const bioFacts = [];
+  const bioBodyLines = [];
+  const escapeHtml = str => String(str || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  for (const rawLine of rawDesc.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) { bioBodyLines.push(''); continue; }
+    // Line composed purely of markdown links separated by "|" or spaces (e.g., [Profile](url) | [Twitter](url))
+    const linkMatches = [...line.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)];
+    const strippedLinks = line.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '').replace(/[|\s·•,]+/g, '');
+    if (linkMatches.length && !strippedLinks) {
+      linkMatches.forEach(m => {
+        if (!seenUrls.has(m[2])) { seenUrls.add(m[2]); extraLinks.push({ label: m[1].trim(), url: m[2] }); }
+      });
+      continue;
+    }
+    // Key-value fact line like "__Height:__ 173 cm" or "**Agency:** Across"
+    const factMatch = line.match(/^(?:__|[*]{2})\s*([^_*:\n]+?)\s*:?\s*(?:__|[*]{2})\s*:?\s*(.+)$/);
+    if (factMatch && factMatch[2].trim() && !/roles?/i.test(factMatch[1])) {
+      bioFacts.push({ label: factMatch[1].trim(), value: factMatch[2].replace(/[_*]/g, '').trim() });
+      continue;
+    }
+    bioBodyLines.push(line);
+  }
+
+  const formatInline = txt => {
+    const tokens = [];
+    let clean = txt.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+      const idx = tokens.push(`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`) - 1;
+      return `\u0000L${idx}\u0000`;
+    });
+    clean = clean
+      .replace(/^(?:__|[*]{2})([^_*\n]+?)(?:__|[*]{2}):?$/g, '\u0000H$1\u0000')
+      .replace(/(?:^|\s)[*_]([^*_\n]{1,100})[*_]/g, (m, inner) => (m.startsWith(' ') ? ' ' : '') + `“${inner}”`);
+    let html = escapeHtml(clean)
+      .replace(/\u0000H([^\u0000]+)\u0000/g, '<strong>$1</strong>')
+      .replace(/\u0000L(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || '');
+    return html;
+  };
+
+  const blocks = [];
+  let listItems = [];
+  const flushList = () => {
+    if (listItems.length) {
+      blocks.push(`<ul class="person-bio-list">${listItems.map(li => `<li>${formatInline(li)}</li>`).join('')}</ul>`);
+      listItems = [];
+    }
+  };
+  for (const line of bioBodyLines) {
+    if (!line) { flushList(); continue; }
+    if (/^[-•*]\s+/.test(line)) {
+      listItems.push(line.replace(/^[-•*]\s+/, ''));
+    } else {
+      flushList();
+      blocks.push(`<p>${formatInline(line)}</p>`);
+    }
+  }
+  flushList();
+
+  return {
+    person: {
+      id: s.id,
+      name: s.name?.full || 'Unknown',
+      department: s.primaryOccupations?.[0] || 'Voice Actor',
+      birthday: fmtFuzzy(s.dateOfBirth),
+      deathday: fmtFuzzy(s.dateOfDeath),
+      age: s.age || null,
+      birthplace: s.homeTown || null,
+      facts: bioFacts,
+      extra_links: extraLinks,
+      biography: rawDesc,
+      biography_html: blocks.join(''),
+      photo: s.image?.large || null,
+      anilist_url: s.siteUrl || null
+    },
+    knownFor,
+    collaborators,
+    filmography: {
+      acting: sortNewest(actingList),
+      production: [],
+      crew: sortNewest(staffList),
+      appearances: []
+    },
+    films: sortNewest(allCombined.filter(c => c.media === 'movie')),
+    tvShows: sortNewest(allCombined.filter(c => c.media === 'tv')),
+    collections: []
+  };
+}
+
+module.exports = { GENRES, SORTS, list, titlePage, staffPage, episodes, trailer, match, toCard };

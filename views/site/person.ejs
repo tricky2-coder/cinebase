@@ -1,0 +1,248 @@
+<%- include('_head') %>
+<%
+  const filmoTabs = [
+    { id: 'acting', label: 'Acting', items: filmography.acting },
+    { id: 'production', label: 'Production', items: filmography.production },
+    { id: 'crew', label: 'Crew', items: filmography.crew },
+    { id: 'appearances', label: 'Appearances', items: filmography.appearances }
+  ].filter(t => t.items && t.items.length);
+  const newestWork = [
+    ...(filmography.acting || []),
+    ...(filmography.production || []),
+    ...(filmography.crew || [])
+  ].filter(x => x && x.id).sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0'))[0] || knownFor?.[0] || null;
+%>
+
+<main class="person-page" id="person-page">
+  <!-- 1. Hero Bio Card -->
+  <section class="person-hero">
+    <div class="person-portrait">
+      <% if (person.photo) { %>
+        <img src="<%= person.photo %>" alt="<%= person.name %>">
+      <% } else { %>
+        <span class="person-initials"><%= person.name.split(' ').map(w => w[0]).slice(0, 2).join('') %></span>
+      <% } %>
+    </div>
+
+    <div class="person-hero-body">
+      <div class="person-eyebrow">CAST &amp; CREW</div>
+      <div class="person-name-row">
+        <h1 class="person-name"><%= person.name %></h1>
+        <% if (typeof personSource !== 'undefined' && typeof personId !== 'undefined') { %>
+        <button
+          type="button"
+          class="person-follow-btn<%= (typeof isFollowed !== 'undefined' && isFollowed) ? ' following' : '' %>"
+          id="person-follow-btn"
+          aria-pressed="<%= (typeof isFollowed !== 'undefined' && isFollowed) ? 'true' : 'false' %>"
+          data-source="<%= personSource %>"
+          data-person-id="<%= personId %>"
+          data-name="<%= person.name %>"
+          data-photo="<%= person.photo || '' %>"
+          data-href="<%= typeof personHref !== 'undefined' ? personHref : '' %>"
+          data-latest-id="<%= newestWork?.id || '' %>"
+          data-latest-title="<%= newestWork?.title || '' %>"
+          data-latest-date="<%= newestWork?.release_date || newestWork?.release_year || '' %>"
+          title="<%= (typeof isFollowed !== 'undefined' && isFollowed) ? 'Following — click to unfollow' : 'Follow to get new release alerts' %>"
+        >
+          <svg class="person-bell" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path class="person-bell-arc" d="M3.2 5.4A9 9 0 0 0 2 10"/>
+            <path class="person-bell-arc" d="M20.8 5.4A9 9 0 0 1 22 10"/>
+            <path d="M6 8a6 6 0 0 1 12 0c0 6.5 2.5 8.5 2.5 8.5H3.5S6 14.5 6 8"/>
+            <path d="M10.3 20.5a1.94 1.94 0 0 0 3.4 0"/>
+          </svg>
+          <span class="person-follow-label"><%= (typeof isFollowed !== 'undefined' && isFollowed) ? 'Following' : 'Follow' %></span>
+        </button>
+        <% } %>
+      </div>
+
+      <div class="person-pills">
+        <% if (person.department) { %><span class="person-pill"><%= person.department %></span><% } %>
+        <% if (person.age != null) { %><span class="person-pill">Age <%= person.age %><%= person.deathday ? ' (Deceased)' : '' %></span><% } %>
+        <% if (person.birthday) { %><span class="person-pill">Born <%= person.birthday %></span><% } %>
+        <% if (person.birthplace) { %><span class="person-pill"><%= person.birthplace %></span><% } %>
+        <% if (person.facts && person.facts.length) { %>
+          <% person.facts.forEach(f => { %>
+            <span class="person-pill"><b><%= f.label %>:</b> <%= f.value %></span>
+          <% }) %>
+        <% } %>
+      </div>
+
+      <% if (person.instagram_id || person.imdb_id || person.twitter_id || person.anilist_url || (person.extra_links && person.extra_links.length)) { %>
+      <div class="person-links">
+        <% if (person.instagram_id) { %>
+          <a class="person-ext-pill" href="https://instagram.com/<%= encodeURIComponent(person.instagram_id) %>" target="_blank" rel="noopener noreferrer">Instagram</a>
+        <% } %>
+        <% if (person.imdb_id) { %>
+          <a class="person-ext-pill" href="https://www.imdb.com/name/<%= encodeURIComponent(person.imdb_id) %>/" target="_blank" rel="noopener noreferrer">IMDb</a>
+        <% } %>
+        <% if (person.twitter_id) { %>
+          <a class="person-ext-pill" href="https://x.com/<%= encodeURIComponent(person.twitter_id) %>" target="_blank" rel="noopener noreferrer">X</a>
+        <% } %>
+        <% if (person.anilist_url) { %>
+          <a class="person-ext-pill" href="<%= person.anilist_url %>" target="_blank" rel="noopener noreferrer">AniList</a>
+        <% } %>
+        <% if (person.extra_links && person.extra_links.length) { %>
+          <% person.extra_links.forEach(lnk => { %>
+            <a class="person-ext-pill" href="<%= lnk.url %>" target="_blank" rel="noopener noreferrer"><%= lnk.label %></a>
+          <% }) %>
+        <% } %>
+      </div>
+      <% } %>
+
+      <% if (person.biography_html || person.biography) { %>
+      <div class="person-bio-wrap" id="person-bio-wrap">
+        <div class="person-bio collapsed" id="person-bio"><%- person.biography_html || person.biography %></div>
+        <% if ((person.biography || '').length > 260) { %>
+          <button type="button" class="person-readmore" id="person-readmore">Read more</button>
+        <% } %>
+      </div>
+      <% } %>
+    </div>
+  </section>
+
+  <!-- 2. Known For -->
+  <% if (knownFor && knownFor.length) { %>
+  <section class="person-sect">
+    <div class="person-sect-head"><h2>Known For</h2></div>
+    <div class="row-body person-row-known">
+      <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
+      <div class="track person-known-track">
+        <% knownFor.forEach(k => { %>
+        <a class="known-card" href="<%= k.href %>">
+          <div class="known-thumb">
+            <% if (k.backdrop_url || k.poster_url) { %>
+              <img src="<%= k.backdrop_url || k.poster_url %>" alt="" loading="lazy">
+            <% } else { %>
+              <div class="poster-fb" style="--h:<%= (k.id * 47) % 360 %>"><span><%= k.title %></span></div>
+            <% } %>
+          </div>
+          <div class="known-meta">
+            <b><%= k.title %></b>
+            <small>
+              <% if (k.role) { %><%= k.role %> · <% } %>
+              <% if (k.rating != null) { %><span class="p-star">★</span> <%= k.rating %> · <% } %>
+              <%= k.release_year || k.type %>
+            </small>
+          </div>
+        </a>
+        <% }) %>
+      </div>
+      <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+    </div>
+  </section>
+  <% } %>
+
+  <!-- 3. Frequent Collaborators -->
+  <% if (collaborators && collaborators.length) { %>
+  <section class="person-sect">
+    <div class="person-sect-head"><h2>Frequent Collaborators</h2></div>
+    <div class="row-body person-row-collab">
+      <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
+      <div class="track person-collab-track">
+        <% collaborators.forEach(c => { %>
+        <a class="collab-card" href="<%= c.href || `/person/${c.id}` %>">
+          <div class="collab-photo">
+            <% if (c.photo) { %>
+              <img src="<%= c.photo %>" alt="<%= c.name %>" loading="lazy">
+            <% } else { %>
+              <span><%= c.name.split(' ').map(w => w[0]).slice(0, 2).join('') %></span>
+            <% } %>
+          </div>
+          <b><%= c.name %></b>
+          <small><%= [c.role, `${c.count} ${c.count === 1 ? 'film' : 'films'}`].filter(Boolean).join(' · ') %></small>
+        </a>
+        <% }) %>
+      </div>
+      <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+    </div>
+  </section>
+  <% } %>
+
+  <!-- 4. Filmography -->
+  <% if (filmoTabs.length) { %>
+  <section class="person-sect" id="person-filmo" data-filmo="<%= JSON.stringify(filmography) %>">
+    <div class="person-filmo-head">
+      <h2>Filmography</h2>
+      <div class="filmo-sort-wrap" id="filmo-sort-wrap">
+        <button type="button" class="filmo-sort-btn" id="filmo-sort-btn" aria-haspopup="listbox" aria-expanded="false">
+          <span class="filmo-sort-icon" id="filmo-sort-icon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><path d="M21 12V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M3 10h18"/><path d="M18 15v6"/><path d="m15 18 3 3 3-3"/></svg>
+          </span>
+          <span id="filmo-sort-label">Newest</span>
+          <svg class="filmo-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="filmo-sort-menu" id="filmo-sort-menu" role="listbox" aria-hidden="true">
+          <button type="button" class="filmo-sort-opt on" data-sort="newest">
+            <span class="filmo-opt-l"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><path d="M21 12V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M3 10h18"/><path d="M18 15v6"/><path d="m15 18 3 3 3-3"/></svg> Newest</span>
+            <span class="filmo-check">✓</span>
+          </button>
+          <button type="button" class="filmo-sort-opt" data-sort="oldest">
+            <span class="filmo-opt-l"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><path d="M21 12V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M3 10h18"/><path d="M18 21v-6"/><path d="m15 18 3-3 3 3"/></svg> Oldest</span>
+            <span class="filmo-check">✓</span>
+          </button>
+          <button type="button" class="filmo-sort-opt" data-sort="popular">
+            <span class="filmo-opt-l"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> Popular</span>
+            <span class="filmo-check">✓</span>
+          </button>
+          <button type="button" class="filmo-sort-opt" data-sort="rating">
+            <span class="filmo-opt-l"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> Top rated</span>
+            <span class="filmo-check">✓</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="filmo-tabs" id="filmo-tabs" role="tablist">
+      <span class="filmo-tab-indicator" id="filmo-tab-indicator" aria-hidden="true"></span>
+      <% filmoTabs.forEach((t, i) => { %>
+      <button type="button" role="tab" class="filmo-tab<%= i === 0 ? ' on' : '' %>" data-tab="<%= t.id %>" aria-selected="<%= i === 0 ? 'true' : 'false' %>">
+        <span><%= t.label %></span> <small><%= t.items.length %></small>
+      </button>
+      <% }) %>
+    </div>
+
+    <div class="filmo-grid" id="filmo-grid"></div>
+    <button type="button" class="filmo-show-all" id="filmo-show-all" hidden>
+      <span id="filmo-show-all-label">Show all</span>
+      <svg class="filmo-chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+  </section>
+  <% } %>
+
+  <!-- 5. Films Grid -->
+  <% if (films && films.length) { %>
+  <section class="person-sect person-media-sect">
+    <div class="person-sect-head"><h2>Films (<%= films.length %>)</h2></div>
+    <div class="grid person-poster-grid">
+      <% films.forEach(c => { %><%- include('_card', { c }) %><% }) %>
+    </div>
+  </section>
+  <% } %>
+
+  <!-- 6. TV Shows Grid -->
+  <% if (tvShows && tvShows.length) { %>
+  <section class="person-sect person-media-sect">
+    <div class="person-sect-head"><h2>TV shows (<%= tvShows.length %>)</h2></div>
+    <div class="grid person-poster-grid">
+      <% tvShows.forEach(c => { %><%- include('_card', { c }) %><% }) %>
+    </div>
+  </section>
+  <% } %>
+
+  <!-- 7. Collections -->
+  <% if (typeof collections !== 'undefined' && collections && collections.length) { %>
+  <section class="person-sect person-media-sect">
+    <div class="person-sect-head"><h2>Collections</h2></div>
+    <% collections.forEach(col => { %>
+    <div class="person-collection">
+      <h3 class="person-col-name"><%= col.name %></h3>
+      <div class="grid person-col-grid">
+        <% col.parts.forEach(c => { %><%- include('_card', { c }) %><% }) %>
+      </div>
+    </div>
+    <% }) %>
+  </section>
+  <% } %>
+</main>
+
+<%- include('_foot') %>

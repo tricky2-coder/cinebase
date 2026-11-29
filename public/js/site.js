@@ -8,10 +8,19 @@
     onScroll();
   }
 
-  // Row arrows
-  document.querySelectorAll('.row').forEach(row => {
-    const track = row.querySelector('.track');
-    row.querySelectorAll('.arrow').forEach(b => b.addEventListener('click', () =>
+  // Row arrows (works in .row and Person page .row-body tracks, auto-hiding at start/end edges)
+  document.querySelectorAll('.row-body').forEach(body => {
+    const track = body.querySelector('.track');
+    if (!track) return;
+    const syncArrows = () => {
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      body.classList.toggle('at-start', track.scrollLeft <= 4);
+      body.classList.toggle('at-end', track.scrollLeft >= maxScroll - 4);
+    };
+    track.addEventListener('scroll', syncArrows, { passive: true });
+    window.addEventListener('resize', syncArrows);
+    requestAnimationFrame(syncArrows);
+    body.querySelectorAll('.arrow').forEach(b => b.addEventListener('click', () =>
       track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: 'smooth' })));
   });
 
@@ -233,6 +242,27 @@
     }
   }
 
+  let isVerifyingPin = false;
+  let wwSaveBtn = document.getElementById('btn-ww-save');
+
+  /* Ambient Cinema Glow (commented out for future option):
+  function updateAmbientGlow(targetEl) {
+    if (!wwModal) return;
+    if (!targetEl) {
+      wwModal.style.removeProperty('--ww-glow-x');
+      wwModal.style.removeProperty('--ww-glow-y');
+      wwModal.style.removeProperty('--ww-glow-alpha');
+      return;
+    }
+    const r = targetEl.getBoundingClientRect();
+    const xPct = Math.round(((r.left + r.width / 2) / window.innerWidth) * 100);
+    const yPct = Math.round(((r.top + r.height / 2) / window.innerHeight) * 100);
+    wwModal.style.setProperty('--ww-glow-x', `${xPct}%`);
+    wwModal.style.setProperty('--ww-glow-y', `${yPct}%`);
+    wwModal.style.setProperty('--ww-glow-alpha', '0.14');
+  }
+  */
+
   function renderProfiles() {
     if (!wwGrid || isSwitchingProfile) return;
     wwGrid.innerHTML = '';
@@ -248,6 +278,8 @@
 
     profilesData.forEach(p => {
       const item = document.createElement('div');
+      item.setAttribute('role', 'button');
+      item.tabIndex = 0;
       item.className = 'ww-profile-item' + (p.id === currentActiveId ? ' active' : '');
       item.dataset.id = p.id;
 
@@ -302,6 +334,13 @@
       item.appendChild(wrap);
       item.appendChild(nameSpan);
 
+      /* Ambient Cinema Glow listeners (commented out for future option):
+      item.addEventListener('pointerenter', () => updateAmbientGlow(item));
+      item.addEventListener('focus', () => updateAmbientGlow(item));
+      item.addEventListener('pointerleave', () => updateAmbientGlow(null));
+      item.addEventListener('blur', () => updateAmbientGlow(null));
+      */
+
       item.addEventListener('click', () => {
         if (isManageMode) {
           openEditProfileForm(p);
@@ -314,6 +353,12 @@
           } else {
             switchProfile(p.id, item);
           }
+        }
+      });
+      item.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          item.click();
         }
       });
 
@@ -337,29 +382,154 @@
     }
   }
 
+  let pinResizeTimer = 0;
+  let lastPinVh = 0;
+
+  function layoutHeroPinGroup(heroEl, animatePrompt = true) {
+    if (!heroEl) return;
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth;
+    const vh = vv ? vv.height : window.innerHeight;
+
+    const baseX = Number(heroEl.dataset.baseCenterX);
+    const baseY = Number(heroEl.dataset.baseCenterY);
+
+    // Keep PC/desktop (> 680px) identical to main's original positioning
+    if (vw > 680) {
+      const targetCenterY = (window.innerHeight / 2) - 105;
+      const deltaX = Math.round(window.innerWidth / 2 - baseX);
+      const deltaY = Math.round(targetCenterY - baseY);
+      heroEl.dataset.heroDeltaX = deltaX;
+      heroEl.dataset.heroDeltaY = deltaY;
+      heroEl.dataset.itemCenterY = baseY;
+      heroEl.style.zIndex = '9999';
+      heroEl.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
+      heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
+      if (wwPinPrompt) {
+        wwPinPrompt.style.transition = '';
+        wwPinPrompt.style.transformOrigin = '';
+        wwPinPrompt.style.top = '';
+        wwPinPrompt.style.transform = '';
+      }
+      return;
+    }
+
+    lastPinVh = vh;
+
+    const heroH = Number(heroEl.dataset.baseH) || 144;
+    const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 205;
+
+    // Unified centered group across ALL mobile screens (real top + scale, zero scroll-loop)
+    const topSafe = 56;
+    const availH = Math.max(160, vh - topSafe - 14);
+    const heroScaleBase = 1.15;
+    const gapBase = 30;
+    const totalSpan = heroH * heroScaleBase + gapBase + promptH;
+    const unitScale = totalSpan <= availH ? 1 : Math.max(0.54, Number((availH / totalSpan).toFixed(3)));
+
+    const scaledSpan = totalSpan * unitScale;
+    const groupTop = topSafe + Math.max(0, (availH - scaledSpan) / 2);
+    const heroCenterY = groupTop + (heroH * heroScaleBase * unitScale) / 2;
+    const promptTop = groupTop + (heroH * heroScaleBase + gapBase) * unitScale;
+
+    const deltaX = Math.round(vw / 2 - baseX);
+    const deltaY = Math.round(heroCenterY - baseY);
+    const heroFinalScale = Number((heroScaleBase * unitScale).toFixed(3));
+
+    heroEl.dataset.heroDeltaX = deltaX;
+    heroEl.dataset.heroDeltaY = deltaY;
+    heroEl.dataset.itemCenterY = baseY;
+    heroEl.style.zIndex = '9999';
+    heroEl.style.transition = animatePrompt
+      ? 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)'
+      : 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
+    heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroFinalScale})`;
+
+    if (wwPinPrompt) {
+      wwPinPrompt.style.transformOrigin = 'top center';
+      wwPinPrompt.style.transition = animatePrompt
+        ? 'top 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
+        : 'none';
+      wwPinPrompt.style.top = `${Math.round(promptTop)}px`;
+      wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
+      if (!animatePrompt) {
+        requestAnimationFrame(() => {
+          if (wwPinPrompt) {
+            wwPinPrompt.style.transition = 'top 0.28s cubic-bezier(0.22, 1, 0.36, 1), transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+          }
+        });
+      }
+    }
+  }
+
+  function lockPinContainer(lock) {
+    const container = wwModal?.querySelector('.ww-container');
+    if (lock) {
+      if (container && window.innerWidth <= 680) {
+        const r = container.getBoundingClientRect();
+        container.style.position = 'fixed';
+        container.style.top = `${r.top}px`;
+        container.style.left = `${r.left}px`;
+        container.style.width = `${r.width}px`;
+        container.style.height = `${r.height}px`;
+        container.style.margin = '0';
+      }
+      if (wwModal) wwModal.classList.add('ww-pin-open');
+    } else {
+      if (container) {
+        container.style.position = '';
+        container.style.top = '';
+        container.style.left = '';
+        container.style.width = '';
+        container.style.height = '';
+        container.style.margin = '';
+      }
+      if (wwModal) wwModal.classList.remove('ww-pin-open');
+    }
+  }
+
+  function handlePinViewportChange() {
+    if (!isHeroPinActive || !pendingPinHeroItem) return;
+    if (window.innerWidth <= 680) {
+      const vv = window.visualViewport;
+      const vh = vv ? vv.height : window.innerHeight;
+      // Only transition on genuine keyboard open/close (>= 48px height jump)
+      if (Math.abs(vh - lastPinVh) < 48) return;
+    }
+    if (pinResizeTimer) clearTimeout(pinResizeTimer);
+    pinResizeTimer = setTimeout(() => {
+      pinResizeTimer = 0;
+      if (!isHeroPinActive || !pendingPinHeroItem) return;
+      if (window.innerWidth <= 680 && wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
+      layoutHeroPinGroup(pendingPinHeroItem, true);
+    }, 80);
+  }
+
+  function bindPinViewport(on) {
+    if (!on && pinResizeTimer) { clearTimeout(pinResizeTimer); pinResizeTimer = 0; }
+    const fn = on ? 'addEventListener' : 'removeEventListener';
+    if (window.visualViewport) {
+      window.visualViewport[fn]('resize', handlePinViewportChange);
+    }
+    window[fn]('resize', handlePinViewportChange);
+  }
+
   function startHeroPinChallenge(targetProfile, clickedItem, isExitingKids = false) {
     if (isSwitchingProfile || isHeroPinActive) return;
     isHeroPinActive = true;
+    isVerifyingPin = false;
     pendingPinProfile = targetProfile;
     pendingPinHeroItem = clickedItem;
 
-    const itemRect = clickedItem.getBoundingClientRect();
-    const itemCenterX = itemRect.left + itemRect.width / 2;
-    const itemCenterY = itemRect.top + itemRect.height / 2;
-    const viewportCenterX = window.innerWidth / 2;
-    const targetCenterY = (window.innerHeight / 2) - 105;
-    const deltaX = Math.round(viewportCenterX - itemCenterX);
-    const deltaY = Math.round(targetCenterY - itemCenterY);
+    lockPinContainer(true);
 
-    clickedItem.dataset.heroDeltaX = deltaX;
-    clickedItem.dataset.heroDeltaY = deltaY;
-    clickedItem.dataset.itemCenterY = itemCenterY;
+    const itemRect = clickedItem.getBoundingClientRect();
+    clickedItem.dataset.baseCenterX = String(itemRect.left + itemRect.width / 2);
+    clickedItem.dataset.baseCenterY = String(itemRect.top + itemRect.height / 2);
+    clickedItem.dataset.baseH = String(itemRect.height || 144);
+    clickedItem.dataset.baseVh = String(window.visualViewport ? window.visualViewport.height : window.innerHeight);
 
     clickedItem.classList.add('selected-hero');
-    clickedItem.style.zIndex = '9999';
-    clickedItem.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
-    clickedItem.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
-
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       if (el !== clickedItem) el.classList.add('ww-dim-item');
     });
@@ -388,26 +558,43 @@
     if (wwPinDigits) {
       wwPinDigits.forEach(i => { i.value = ''; });
     }
+    layoutHeroPinGroup(clickedItem, false);
+    bindPinViewport(true);
     setTimeout(() => {
-      if (wwPinDigits && wwPinDigits[0]) wwPinDigits[0].focus();
+      if (wwPinDigits && wwPinDigits[0]) wwPinDigits[0].focus({ preventScroll: true });
     }, 120);
   }
 
   function cancelHeroPinChallenge() {
     if (!isHeroPinActive) return;
+    bindPinViewport(false);
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
+      wwPinPrompt.style.top = '';
+      wwPinPrompt.style.transform = '';
+      wwPinPrompt.style.transformOrigin = '';
+      wwPinPrompt.style.transition = '';
     }
+    const finishCancel = () => {
+      lockPinContainer(false);
+    };
     if (pendingPinHeroItem) {
       const hero = pendingPinHeroItem;
-      hero.style.transition = 'transform 0.38s cubic-bezier(0.16, 1, 0.3, 1)';
+      hero.style.transition = 'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
       hero.style.transform = 'translate3d(0, 0, 0) scale(1)';
       setTimeout(() => {
         hero.classList.remove('selected-hero');
+        delete hero.dataset.baseCenterX;
+        delete hero.dataset.baseCenterY;
+        delete hero.dataset.baseH;
+        delete hero.dataset.baseVh;
         hero.style.transform = '';
         hero.style.transition = '';
         hero.style.zIndex = '';
-      }, 380);
+        finishCancel();
+      }, 360);
+    } else {
+      finishCancel();
     }
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       el.classList.remove('ww-dim-item');
@@ -417,12 +604,14 @@
     if (wwMainActions) wwMainActions.classList.remove('ww-fade-element');
 
     isHeroPinActive = false;
+    isVerifyingPin = false;
     pendingPinProfile = null;
     pendingPinHeroItem = null;
   }
 
   async function submitHeroPin(enteredPin) {
-    if (!pendingPinProfile || !pendingPinHeroItem) return;
+    if (!pendingPinProfile || !pendingPinHeroItem || isVerifyingPin) return;
+    isVerifyingPin = true;
     const targetProfile = pendingPinProfile;
     const targetItem = pendingPinHeroItem;
 
@@ -445,6 +634,10 @@
       if (res.ok) {
         const data = await res.json();
         isSwitchingProfile = true;
+        bindPinViewport(false);
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+          document.activeElement.blur();
+        }
         currentActiveId = targetProfile.id;
 
         if (wwPinPrompt) {
@@ -452,11 +645,12 @@
           setTimeout(() => { wwPinPrompt.hidden = true; }, 250);
         }
 
-        // Center hero completion transition (matching Netflix slide & load)
+        // Center hero completion transition (use full pre-keyboard viewport center so avatar lands in dead center as keyboard drops)
         if (targetItem) {
           const deltaX = Number(targetItem.dataset.heroDeltaX || 0);
           const itemCenterY = Number(targetItem.dataset.itemCenterY || (window.innerHeight / 2));
-          const finalDeltaY = Math.round((window.innerHeight / 2) - itemCenterY);
+          const fullH = Math.max(window.innerHeight, Number(targetItem.dataset.baseVh) || 0);
+          const finalDeltaY = Math.round((fullH / 2) - itemCenterY);
           targetItem.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
           targetItem.style.transform = `translate3d(${deltaX}px, ${finalDeltaY}px, 0) scale(1.35)`;
         }
@@ -474,6 +668,7 @@
           window.location.href = '/';
         }, 500);
       } else {
+        isVerifyingPin = false;
         const errData = await res.json().catch(() => ({}));
         if (wwPinBoxes) {
           wwPinBoxes.classList.remove('pin-shake');
@@ -487,18 +682,28 @@
         if (wwPinDigits) {
           wwPinDigits.forEach(i => { i.value = ''; });
           setTimeout(() => {
-            if (wwPinDigits[0]) wwPinDigits[0].focus();
+            if (wwPinDigits[0]) wwPinDigits[0].focus({ preventScroll: true });
           }, 250);
         }
       }
     } catch (err) {
+      isVerifyingPin = false;
       console.error('Error verifying PIN:', err);
+      if (wwPinError) {
+        wwPinError.textContent = 'Connection error. Please try again.';
+        wwPinError.style.display = 'block';
+      }
     }
   }
 
   function resetProfileSelectionAnimations() {
+    bindPinViewport(false);
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       el.classList.remove('selected-hero', 'ww-dim-item');
+      delete el.dataset.baseCenterX;
+      delete el.dataset.baseCenterY;
+      delete el.dataset.baseH;
+      delete el.dataset.baseVh;
       el.style.transform = '';
       el.style.transition = '';
       el.style.zIndex = '';
@@ -510,9 +715,15 @@
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
       wwPinPrompt.style.opacity = '1';
+      wwPinPrompt.style.top = '';
+      wwPinPrompt.style.transform = '';
+      wwPinPrompt.style.transformOrigin = '';
+      wwPinPrompt.style.transition = '';
     }
+    lockPinContainer(false);
     if (wwModal) wwModal.classList.remove('ww-modal-exiting');
     isHeroPinActive = false;
+    isVerifyingPin = false;
     pendingPinProfile = null;
     pendingPinHeroItem = null;
   }
@@ -559,6 +770,7 @@
         targetEl.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
         targetEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.25)`;
 
+        if (wwModal) wwModal.classList.add('ww-pin-open');
         document.querySelectorAll('.ww-profile-item').forEach(el => {
           if (el !== targetEl) el.classList.add('ww-dim-item');
         });
@@ -605,11 +817,19 @@
       } else {
         isSwitchingProfile = false;
         resetProfileSelectionAnimations();
+        if (wwSelectSub) {
+          wwSelectSub.textContent = 'Could not switch profile right now. Please try again.';
+          wwSelectSub.style.display = 'block';
+        }
       }
     } catch (e) {
       console.error('Error switching profile:', e);
       isSwitchingProfile = false;
       resetProfileSelectionAnimations();
+      if (wwSelectSub) {
+        wwSelectSub.textContent = 'Connection error while switching profile. Please try again.';
+        wwSelectSub.style.display = 'block';
+      }
     }
   }
 
@@ -627,7 +847,12 @@
       const tile = document.createElement('div');
       tile.className = 'ww-avatar-tile' + (preset.path === selectedAvatar ? ' selected' : '');
       tile.title = preset.name;
-      tile.innerHTML = `<img src="${preset.path}" alt="${preset.name}">`;
+      const img = document.createElement('img');
+      img.src = preset.path;
+      img.alt = preset.name;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      tile.appendChild(img);
 
       tile.addEventListener('click', () => {
         selectedAvatar = preset.path;
@@ -669,6 +894,10 @@
         }
       }
     });
+    if (wwViewForm && wwViewForm.hidden && wwSaveBtn) {
+      wwSaveBtn.disabled = false;
+      wwSaveBtn.textContent = 'Save';
+    }
   }
 
   function openAddProfileForm() {
@@ -855,6 +1084,42 @@
       renderProfiles();
     });
   }
+
+  // Keyboard shortcuts for Who's Watching: ArrowLeft / ArrowRight / Home / End + Escape
+  if (wwGrid) {
+    wwGrid.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      const tiles = [...wwGrid.querySelectorAll('.ww-profile-item')].filter(el => el.offsetParent !== null);
+      if (!tiles.length) return;
+      const curIdx = tiles.indexOf(document.activeElement);
+      if (curIdx < 0 && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      let nextIdx = 0;
+      if (e.key === 'ArrowRight') nextIdx = (curIdx + 1) % tiles.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (curIdx - 1 + tiles.length) % tiles.length;
+      else if (e.key === 'End') nextIdx = tiles.length - 1;
+      tiles[nextIdx]?.focus();
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !wwModal || wwModal.hidden) return;
+    if (isHeroPinActive) {
+      e.preventDefault();
+      cancelHeroPinChallenge();
+    } else if (wwViewForm && !wwViewForm.hidden) {
+      e.preventDefault();
+      resetDeleteBtn();
+      wwViewForm.hidden = true;
+      if (wwViewSelect) wwViewSelect.hidden = false;
+    } else if (isManageMode) {
+      e.preventDefault();
+      wwManageBtn?.click();
+    } else if (document.body.dataset.showWhosWatching !== 'true' && window.location.pathname !== '/whos-watching') {
+      e.preventDefault();
+      closeWhosWatching();
+    }
+  });
   if (wwFormCancel) {
     wwFormCancel.addEventListener('click', () => {
       resetDeleteBtn();
@@ -968,11 +1233,17 @@
   // Seamless Hero PIN digits inputs (auto-focus, paste, auto-submit)
   if (wwPinDigits && wwPinDigits.length) {
     wwPinDigits.forEach((digitInput, idx) => {
+      digitInput.addEventListener('focus', () => {
+        if (window.innerWidth <= 680 && wwModal && wwModal.scrollTop) {
+          wwModal.scrollTop = 0;
+        }
+      });
+
       digitInput.addEventListener('input', () => {
         const val = digitInput.value.replace(/\D/g, '');
         digitInput.value = val ? val[val.length - 1] : '';
         if (digitInput.value && idx < wwPinDigits.length - 1) {
-          wwPinDigits[idx + 1].focus();
+          wwPinDigits[idx + 1].focus({ preventScroll: true });
         }
         const enteredPin = Array.from(wwPinDigits).map(i => i.value).join('');
         if (enteredPin.length === 4 && pendingPinProfile) {
@@ -982,11 +1253,11 @@
 
       digitInput.addEventListener('keydown', (e) => {
         if (e.key === 'Backspace' && !digitInput.value && idx > 0) {
-          wwPinDigits[idx - 1].focus();
+          wwPinDigits[idx - 1].focus({ preventScroll: true });
         } else if (e.key === 'ArrowLeft' && idx > 0) {
-          wwPinDigits[idx - 1].focus();
+          wwPinDigits[idx - 1].focus({ preventScroll: true });
         } else if (e.key === 'ArrowRight' && idx < wwPinDigits.length - 1) {
-          wwPinDigits[idx + 1].focus();
+          wwPinDigits[idx + 1].focus({ preventScroll: true });
         }
       });
 
@@ -1000,7 +1271,7 @@
         if (pasted.length === 4 && pendingPinProfile) {
           submitHeroPin(pasted);
         } else if (wwPinDigits[pasted.length]) {
-          wwPinDigits[pasted.length].focus();
+          wwPinDigits[pasted.length].focus({ preventScroll: true });
         }
       });
     });
@@ -1101,6 +1372,10 @@
       if (oldPinVal) payload.old_pin = oldPinVal;
 
       try {
+        if (wwSaveBtn) {
+          wwSaveBtn.disabled = true;
+          wwSaveBtn.textContent = 'Saving...';
+        }
         let res;
         if (editId) {
           res = await fetch(`/api/profiles/${editId}`, {
@@ -1173,6 +1448,10 @@
           await loadProfiles();
           switchView(wwViewSelect);
         } else {
+          if (wwSaveBtn) {
+            wwSaveBtn.disabled = false;
+            wwSaveBtn.textContent = 'Save';
+          }
           const errData = await res.json().catch(() => ({}));
           if (wwPinFormError) {
             wwPinFormError.textContent = errData.error || 'Failed to save profile.';
@@ -1180,7 +1459,15 @@
           }
         }
       } catch (err) {
+        if (wwSaveBtn) {
+          wwSaveBtn.disabled = false;
+          wwSaveBtn.textContent = 'Save';
+        }
         console.error('Error saving profile:', err);
+        if (wwPinFormError) {
+          wwPinFormError.textContent = 'Network error. Please try again.';
+          wwPinFormError.style.display = 'block';
+        }
       }
     });
   }
@@ -2965,4 +3252,297 @@
     }
 
     load();
-  }})();
+  }
+
+  // Cast / Person detail page interactions (Follow + Bio read more + Filmography tabs, sorting, expand)
+  const personPageEl = document.getElementById('person-page');
+  if (personPageEl) {
+    const followBtn = document.getElementById('person-follow-btn');
+    if (followBtn) {
+      let followBusy = false;
+      const applyFollowState = (isNow, animate = false) => {
+        const label = followBtn.querySelector('.person-follow-label');
+        followBtn.classList.toggle('following', isNow);
+        followBtn.setAttribute('aria-pressed', String(isNow));
+        if (label) label.textContent = isNow ? 'Following' : 'Follow';
+        followBtn.title = isNow ? 'Following — click to unfollow' : 'Follow to get new release alerts';
+        if (animate && isNow) {
+          followBtn.classList.remove('ringing');
+          void followBtn.offsetWidth;
+          followBtn.classList.add('ringing');
+        } else {
+          followBtn.classList.remove('ringing');
+        }
+      };
+
+      followBtn.addEventListener('click', async () => {
+        if (followBusy) return;
+        const prev = followBtn.classList.contains('following');
+        const next = !prev;
+        // Optimistic instant transition (zero Turso round-trip lag)
+        applyFollowState(next, true);
+        followBusy = true;
+        try {
+          const res = await fetch('/api/people/follow', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              source: followBtn.dataset.source,
+              person_id: followBtn.dataset.personId,
+              name: followBtn.dataset.name,
+              photo: followBtn.dataset.photo || null,
+              href: followBtn.dataset.href,
+              latest_work_id: followBtn.dataset.latestId || null,
+              latest_work_title: followBtn.dataset.latestTitle || null,
+              latest_work_date: followBtn.dataset.latestDate || null
+            })
+          });
+          if (!res.ok) {
+            applyFollowState(prev, false);
+          } else {
+            const data = await res.json();
+            if (Boolean(data.followed) !== next) applyFollowState(Boolean(data.followed), false);
+          }
+        } catch (err) {
+          console.error('Failed to toggle follow:', err);
+          applyFollowState(prev, false);
+        } finally {
+          followBusy = false;
+        }
+      });
+    }
+
+    const bioEl = document.getElementById('person-bio');
+    const readMoreBtn = document.getElementById('person-readmore');
+    if (bioEl && readMoreBtn) {
+      readMoreBtn.addEventListener('click', () => {
+        const isCollapsed = bioEl.classList.toggle('collapsed');
+        readMoreBtn.textContent = isCollapsed ? 'Read more' : 'Show less';
+      });
+    }
+
+    const filmoEl = document.getElementById('person-filmo');
+    if (filmoEl && filmoEl.dataset.filmo) {
+      let filmoData = {};
+      try { filmoData = JSON.parse(filmoEl.dataset.filmo); } catch {}
+      const tabsWrap = document.getElementById('filmo-tabs');
+      const tabIndicator = document.getElementById('filmo-tab-indicator');
+      const tabs = [...document.querySelectorAll('#filmo-tabs .filmo-tab')];
+      const grid = document.getElementById('filmo-grid');
+      const showAllBtn = document.getElementById('filmo-show-all');
+      const showAllLabel = document.getElementById('filmo-show-all-label');
+      const sortWrap = document.getElementById('filmo-sort-wrap');
+      const sortBtn = document.getElementById('filmo-sort-btn');
+      const sortIcon = document.getElementById('filmo-sort-icon');
+      const sortLabel = document.getElementById('filmo-sort-label');
+      const sortMenu = document.getElementById('filmo-sort-menu');
+
+      let activeTab = tabs[0]?.dataset.tab || 'acting';
+      let activeSort = 'newest';
+      let expanded = false;
+      const LIMIT = 12;
+      let prevTabLeft = tabs[0]?.offsetLeft || 0;
+
+      function moveTabIndicator(targetTab, animate = true) {
+        if (!tabIndicator || !targetTab) return;
+        const targetLeft = targetTab.offsetLeft;
+        const targetTop = targetTab.offsetTop;
+        if (!animate) {
+          tabIndicator.style.transition = 'none';
+        } else {
+          const dx = Math.abs(targetLeft - prevTabLeft);
+          let dur = 340;
+          let ease = 'cubic-bezier(0.34, 1.54, 0.64, 1)';
+          if (dx >= 290) {
+            dur = 400;
+            ease = 'cubic-bezier(0.34, 1.58, 0.64, 1)';
+          } else if (dx >= 140) {
+            dur = 370;
+            ease = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
+          }
+          tabIndicator.style.transition = `transform ${dur}ms ${ease}, width ${Math.round(dur * 0.78)}ms cubic-bezier(0.22, 1, 0.36, 1), height ${Math.round(dur * 0.7)}ms ease`;
+        }
+        tabIndicator.style.width = `${targetTab.offsetWidth}px`;
+        tabIndicator.style.height = `${targetTab.offsetHeight}px`;
+        tabIndicator.style.transform = `translate3d(${targetLeft}px, ${targetTop}px, 0)`;
+        prevTabLeft = targetLeft;
+        if (!animate) {
+          requestAnimationFrame(() => { tabIndicator.style.transition = ''; });
+        }
+      }
+
+      function sortItems(items) {
+        const copy = [...items];
+        if (activeSort === 'oldest') {
+          return copy.sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999'));
+        }
+        if (activeSort === 'popular') {
+          return copy.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+        }
+        if (activeSort === 'rating') {
+          return copy.sort((a, b) => (b.rating || 0) - (a.rating || 0) || (b.vote_count || 0) - (a.vote_count || 0));
+        }
+        return copy.sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0') || (b.popularity || 0) - (a.popularity || 0));
+      }
+
+      function buildFilmoRow(item, extraEnter = false) {
+        const a = document.createElement('a');
+        a.className = 'filmo-row' + (extraEnter ? ' is-extra-enter' : '');
+        a.href = item.href || '#';
+
+        const thumb = document.createElement('div');
+        thumb.className = 'filmo-thumb';
+        if (item.thumb_url) {
+          const img = document.createElement('img');
+          img.src = item.thumb_url;
+          img.alt = '';
+          img.loading = 'lazy';
+          thumb.append(img);
+        } else {
+          const span = document.createElement('span');
+          span.textContent = item.title || '';
+          thumb.append(span);
+        }
+
+        const info = document.createElement('div');
+        info.className = 'filmo-info';
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const isUpcoming = Boolean(item.upcoming || (item.release_date && item.release_date > todayStr) || (!item.release_date && item.rating == null));
+        const titleRow = document.createElement('div');
+        titleRow.className = 'filmo-title-row';
+        const b = document.createElement('b');
+        b.textContent = item.title || '';
+        titleRow.append(b);
+        if (isUpcoming) {
+          const up = document.createElement('span');
+          up.className = 'filmo-upcoming';
+          up.textContent = 'Upcoming';
+          titleRow.append(up);
+        }
+        info.append(titleRow);
+        if (item.role) {
+          const r = document.createElement('span');
+          r.textContent = item.role;
+          info.append(r);
+        }
+        const subParts = [
+          item.release_year,
+          item.media === 'tv' ? 'Series' : null,
+          item.episode_count ? `${item.episode_count} ${item.episode_count === 1 ? 'episode' : 'episodes'}` : null
+        ].filter(Boolean);
+        if (subParts.length) {
+          const sm = document.createElement('small');
+          sm.textContent = subParts.join(' · ');
+          info.append(sm);
+        }
+        a.append(thumb, info);
+
+        if (item.rating != null) {
+          const rate = document.createElement('span');
+          rate.className = 'filmo-rate';
+          rate.innerHTML = '<i>★</i> ' + Number(item.rating).toFixed(1);
+          a.append(rate);
+        }
+        return a;
+      }
+
+      function syncShowAllBtn(total) {
+        if (!showAllBtn) return;
+        if (total > LIMIT) {
+          showAllBtn.hidden = false;
+          showAllBtn.classList.toggle('expanded', expanded);
+          if (showAllLabel) showAllLabel.textContent = expanded ? 'Show less' : `Show all ${total}`;
+        } else {
+          showAllBtn.hidden = true;
+        }
+      }
+
+      function renderFilmo(mode = 'instant') {
+        if (!grid) return;
+        const items = sortItems(filmoData[activeTab] || []);
+
+        if (mode === 'expand-append') {
+          const extras = items.slice(LIMIT).map((it, idx) => {
+            const row = buildFilmoRow(it, true);
+            row.style.animationDelay = `${Math.min(idx * 14, 160)}ms`;
+            return row;
+          });
+          grid.append(...extras);
+          syncShowAllBtn(items.length);
+          return;
+        }
+
+        const visible = expanded ? items : items.slice(0, LIMIT);
+        const applyRows = () => {
+          grid.replaceChildren(...visible.map(it => buildFilmoRow(it, false)));
+          syncShowAllBtn(items.length);
+        };
+
+        if (mode === 'swap') {
+          grid.classList.add('is-switching');
+          setTimeout(() => {
+            applyRows();
+            requestAnimationFrame(() => grid.classList.remove('is-switching'));
+          }, 40);
+        } else {
+          applyRows();
+        }
+      }
+
+      tabs.forEach(t => t.addEventListener('click', () => {
+        if (activeTab === t.dataset.tab) return;
+        activeTab = t.dataset.tab;
+        expanded = false;
+        tabs.forEach(x => {
+          const on = x === t;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-selected', String(on));
+        });
+        moveTabIndicator(t);
+        renderFilmo('swap');
+      }));
+
+      if (showAllBtn) {
+        showAllBtn.addEventListener('click', () => {
+          expanded = !expanded;
+          renderFilmo(expanded ? 'expand-append' : 'swap');
+        });
+      }
+
+      if (sortWrap && sortBtn && sortMenu) {
+        const setSortOpen = (open) => {
+          sortWrap.classList.toggle('open', open);
+          sortMenu.setAttribute('aria-hidden', String(!open));
+          sortBtn.setAttribute('aria-expanded', String(open));
+        };
+        sortBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setSortOpen(!sortWrap.classList.contains('open'));
+        });
+        sortMenu.querySelectorAll('.filmo-sort-opt').forEach(opt => {
+          opt.addEventListener('click', () => {
+            activeSort = opt.dataset.sort;
+            const iconSvg = opt.querySelector('.filmo-opt-l svg');
+            if (sortIcon && iconSvg) sortIcon.innerHTML = iconSvg.outerHTML;
+            if (sortLabel) sortLabel.textContent = opt.textContent.replace(/[✓]/g, '').trim();
+            sortMenu.querySelectorAll('.filmo-sort-opt').forEach(o => o.classList.toggle('on', o === opt));
+            setSortOpen(false);
+            renderFilmo('swap');
+          });
+        });
+        document.addEventListener('click', (e) => {
+          if (!sortWrap.contains(e.target)) setSortOpen(false);
+        });
+      }
+
+      renderFilmo('instant');
+      if (tabsWrap && tabs[0]) {
+        requestAnimationFrame(() => moveTabIndicator(tabs[0], false));
+        window.addEventListener('resize', () => {
+          const onTab = tabs.find(t => t.classList.contains('on'));
+          if (onTab) moveTabIndicator(onTab, false);
+        });
+      }
+    }
+  }
+})();

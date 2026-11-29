@@ -178,6 +178,7 @@ async function titlePage(media, id) {
     isAnime: d.original_language === 'ja' && (d.genres || []).some(g => g.id === 16),
     similar: (d.recommendations?.results || []).filter(r => isTitle(r, media)).slice(0, 20).map(r => toCard(r, media, names)),
     cast: (d.credits?.cast || []).slice(0, 20).map(c => ({
+      id: c.id,
       name: c.name,
       character: c.character || '',
       photo: c.profile_path ? `${IMG}/w185${c.profile_path}` : null
@@ -213,4 +214,210 @@ const trailer = (media, id) => cached(`trailer:${media}:${id}`, 24 * HOUR, async
   return v?.key || null;
 });
 
-module.exports = { enabled, search, details, LANGS, ANIME_KEYWORD, genreList, trending, popular, topRated, discover, searchAll, titlePage, season, trailer };
+// Full actor / crew detail page: bio, external IDs, Known For, frequent collaborators, filmography tabs, films & TV grids
+async function personPage(id) {
+  const [p, names] = await Promise.all([
+    cached(`person:${id}`, 6 * HOUR, () => call(`/person/${id}`, { append_to_response: 'combined_credits,external_ids' })),
+    genreNames()
+  ]);
+
+  const birthDate = p.birthday ? new Date(`${p.birthday}T00:00:00`) : null;
+  const endDate = p.deathday ? new Date(`${p.deathday}T00:00:00`) : new Date();
+  let age = null;
+  if (birthDate && !Number.isNaN(birthDate.getTime())) {
+    age = endDate.getFullYear() - birthDate.getFullYear();
+    const m = endDate.getMonth() - birthDate.getMonth();
+    if (m < 0 || (m === 0 && endDate.getDate() < birthDate.getDate())) age--;
+  }
+  const fmtDate = d => {
+    if (!d) return null;
+    const dt = new Date(`${d}T00:00:00`);
+    return Number.isNaN(dt.getTime()) ? d : dt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  };
+
+  const rawCast = Array.isArray(p.combined_credits?.cast) ? p.combined_credits.cast : [];
+  const rawCrew = Array.isArray(p.combined_credits?.crew) ? p.combined_credits.crew : [];
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const normCredit = (c, isCrew = false) => {
+    const isTv = c.media_type === 'tv';
+    const releaseDate = c.release_date || c.first_air_date || '';
+    const year = releaseDate.slice(0, 4);
+    const g = names[c.genre_ids?.[0]];
+    const role = isCrew ? (c.job || c.department || '') : (c.character || '');
+    const upcoming = Boolean((releaseDate && releaseDate > todayStr) || (!releaseDate && !c.vote_count));
+    return {
+      id: c.id,
+      tmdb_id: c.id,
+      media: isTv ? 'tv' : 'movie',
+      type: isTv ? 'Series' : 'Movie',
+      href: `/${isTv ? 'tv' : 'm'}/${c.id}`,
+      title: c.title || c.name || 'Untitled',
+      role,
+      department: isCrew ? (c.department || 'Crew') : 'Acting',
+      genre: GENRE_MAP[g] || g || '',
+      genre_ids: c.genre_ids || [],
+      release_date: releaseDate,
+      release_year: year,
+      upcoming,
+      episode_count: isTv ? (c.episode_count || null) : null,
+      rating: c.vote_count ? Math.round(c.vote_average * 10) / 10 : null,
+      popularity: Number(c.popularity) || 0,
+      vote_count: Number(c.vote_count) || 0,
+      poster_url: c.poster_path ? `${IMG}/w342${c.poster_path}` : null,
+      thumb_url: c.poster_path ? `${IMG}/w154${c.poster_path}` : null,
+      backdrop_url: c.backdrop_path ? `${IMG}/w780${c.backdrop_path}` : null,
+      language: LANGS[c.original_language] || c.original_language || ''
+    };
+  };
+
+  const dedupeBest = (arr) => {
+    const map = new Map();
+    for (const item of arr) {
+      const key = `${item.media}:${item.id}`;
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, item);
+      } else {
+        const mergedRole = [prev.role, item.role].filter(Boolean);
+        prev.role = [...new Set(mergedRole)].join(', ');
+        prev.popularity = Math.max(prev.popularity, item.popularity);
+        if (!prev.backdrop_url && item.backdrop_url) prev.backdrop_url = item.backdrop_url;
+        if (!prev.poster_url && item.poster_url) prev.poster_url = item.poster_url;
+      }
+    }
+    return [...map.values()];
+  };
+
+  const isAppearanceCredit = c => /\b(self|himself|herself|themselves|guest|host)\b/i.test(c.role || '') ||
+    (Array.isArray(c.genre_ids) && (c.genre_ids.includes(10767) || c.genre_ids.includes(10763) || c.genre_ids.includes(10764)));
+  const isDocOrTalk = c => isAppearanceCredit(c) || (Array.isArray(c.genre_ids) && c.genre_ids.includes(99));
+
+  const allCast = dedupeBest(rawCast.filter(c => c.media_type === 'movie' || c.media_type === 'tv').map(c => ({
+    ...normCredit(c, false),
+    billingOrder: typeof c.order === 'number' ? c.order : 99
+  })));
+  const actingList = allCast.filter(c => !isAppearanceCredit(c));
+  const appearancesList = allCast.filter(c => isAppearanceCredit(c));
+  const productionList = dedupeBest(rawCrew.filter(c => c.department === 'Production' && (c.media_type === 'movie' || c.media_type === 'tv')).map(c => normCredit(c, true)));
+  const crewList = dedupeBest(rawCrew.filter(c => c.department !== 'Production' && (c.media_type === 'movie' || c.media_type === 'tv')).map(c => normCredit(c, true)));
+
+  const sortNewest = list => [...list].sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0') || b.popularity - a.popularity);
+  const allCombined = dedupeBest([...allCast, ...productionList, ...crewList]);
+
+  // Known For: iconic scripted work (exclude talk shows, news, reality & self appearances)
+  const scriptedPool = allCombined.filter(c => !isDocOrTalk(c));
+  const famePool = scriptedPool.length ? scriptedPool : allCombined;
+  const fameScore = c => (Math.log10((c.vote_count || 0) + 1) * 38) + (c.popularity || 0) + (c.backdrop_url ? 12 : 0) - ((c.billingOrder || 0) > 10 ? 10 : 0);
+  const knownFor = [...famePool]
+    .sort((a, b) => fameScore(b) - fameScore(a))
+    .slice(0, 12);
+
+  // Frequent Collaborators: inspect top 12 narrative credits' cast & key crew in parallel
+  const sampleCredits = knownFor.slice(0, 12);
+  const creditResults = await Promise.allSettled(
+    sampleCredits.map(c => cached(`credits:${c.media}:${c.id}`, 6 * HOUR, () => call(`/${c.media}/${c.id}/credits`)))
+  );
+  const collabMap = new Map();
+  const KEEP_CREW = {
+    Director: 'Director',
+    'Original Music Composer': 'Composer',
+    Composer: 'Composer',
+    'Director of Photography': 'Cinematographer',
+    Cinematography: 'Cinematographer',
+    Editor: 'Editor',
+    Writer: 'Writer',
+    Screenplay: 'Writer',
+    Producer: 'Producer'
+  };
+  creditResults.forEach(r => {
+    if (r.status !== 'fulfilled' || !r.value) return;
+    const seenInProject = new Set();
+    const pushCollab = (person, roleLabel) => {
+      if (!person || Number(person.id) === Number(p.id) || seenInProject.has(person.id)) return;
+      seenInProject.add(person.id);
+      const cur = collabMap.get(person.id) || {
+        id: person.id,
+        name: person.name,
+        photo: person.profile_path ? `${IMG}/w185${person.profile_path}` : null,
+        role: roleLabel || '',
+        count: 0
+      };
+      cur.count++;
+      if (!cur.role && roleLabel) cur.role = roleLabel;
+      collabMap.set(person.id, cur);
+    };
+    (r.value.crew || []).filter(c => KEEP_CREW[c.job])
+      .forEach(c => pushCollab(c, KEEP_CREW[c.job]));
+    (r.value.cast || []).slice(0, 10).forEach(c => pushCollab(c, ''));
+  });
+  const collaborators = [...collabMap.values()]
+    .filter(c => c.count >= 2)
+    .sort((a, b) => b.count - a.count || (b.photo ? 1 : 0) - (a.photo ? 1 : 0))
+    .slice(0, 14);
+
+  const films = sortNewest(allCombined.filter(c => c.media === 'movie'));
+  const tvShows = sortNewest(allCombined.filter(c => c.media === 'tv'));
+
+  // Collections: inspect top 10 most-voted movies for belongs_to_collection, then fetch collections in parallel
+  const topMovies = [...films].sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0)).slice(0, 10);
+  const movieDetails = await Promise.allSettled(
+    topMovies.map(m => cached(`movie_col:${m.id}`, 24 * HOUR, async () => {
+      const md = await call(`/movie/${m.id}`);
+      return md.belongs_to_collection || null;
+    }))
+  );
+  const colMetaMap = new Map();
+  movieDetails.forEach(r => {
+    if (r.status === 'fulfilled' && r.value?.id && !colMetaMap.has(r.value.id)) {
+      colMetaMap.set(r.value.id, r.value);
+    }
+  });
+  const colResults = await Promise.allSettled(
+    [...colMetaMap.keys()].slice(0, 6).map(cid => cached(`collection:${cid}`, 24 * HOUR, () => call(`/collection/${cid}`)))
+  );
+  const collections = colResults
+    .filter(r => r.status === 'fulfilled' && r.value?.parts?.length)
+    .map(r => ({
+      id: r.value.id,
+      name: r.value.name,
+      parts: [...r.value.parts]
+        .sort((a, b) => (a.release_date || '9999').localeCompare(b.release_date || '9999'))
+        .map(part => toCard(part, 'movie', names))
+    }));
+
+  const escapeHtml = str => String(str || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const rawBio = (p.biography || '').replace(/\*([^*\n]{1,120})\*/g, '“$1”');
+  const bioHtml = escapeHtml(rawBio).replace(/\n{2,}/g, '</p><p>').replace(/\n/g, '<br>');
+
+  return {
+    person: {
+      id: p.id,
+      name: p.name,
+      department: p.known_for_department || 'Acting',
+      birthday: fmtDate(p.birthday),
+      deathday: fmtDate(p.deathday),
+      age,
+      birthplace: p.place_of_birth || null,
+      biography: rawBio,
+      biography_html: bioHtml ? `<p>${bioHtml}</p>` : '',
+      photo: p.profile_path ? `${IMG}/w500${p.profile_path}` : null,
+      imdb_id: p.external_ids?.imdb_id || p.imdb_id || null,
+      instagram_id: p.external_ids?.instagram_id || null,
+      twitter_id: p.external_ids?.twitter_id || null
+    },
+    knownFor,
+    collaborators,
+    filmography: {
+      acting: sortNewest(actingList),
+      production: sortNewest(productionList),
+      crew: sortNewest(crewList),
+      appearances: sortNewest(appearancesList)
+    },
+    films,
+    tvShows,
+    collections
+  };
+}
+
+module.exports = { enabled, search, details, LANGS, ANIME_KEYWORD, genreList, trending, popular, topRated, discover, searchAll, titlePage, personPage, season, trailer };

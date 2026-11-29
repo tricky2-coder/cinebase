@@ -665,6 +665,51 @@ async function tmdbTitle(req, res, next, media) {
 router.get('/m/:id', async (req, res, next) => tmdbTitle(req, res, next, 'movie'));
 router.get('/tv/:id', async (req, res, next) => tmdbTitle(req, res, next, 'tv'));
 
+// PERSON — actor / crew detail page (AniList voice actor/staff or TMDB person)
+async function isPersonFollowed(req, source, id) {
+  const pid = req.session?.activeProfileId;
+  if (!pid) return false;
+  try {
+    const row = await db.get(
+      'SELECT id FROM followed_people WHERE profile_id = ? AND source = ? AND person_id = ?',
+      pid, source, String(id)
+    );
+    return Boolean(row);
+  } catch { return false; }
+}
+
+router.get('/person/anime/:id', async (req, res, next) => {
+  if (!/^\d+$/.test(req.params.id)) return next();
+  try {
+    const [data, isFollowed] = await Promise.all([
+      anilist.staffPage(req.params.id),
+      isPersonFollowed(req, 'anime', req.params.id)
+    ]);
+    res.render('site/person', {
+      title: data.person.name, ...data,
+      personSource: 'anime', personId: req.params.id, personHref: `/person/anime/${req.params.id}`, isFollowed
+    });
+  } catch (e) {
+    return e.status === 404 ? next() : aniDown(res, e);
+  }
+});
+
+router.get('/person/:id', async (req, res, next) => {
+  if (!tmdb.enabled() || !/^\d+$/.test(req.params.id)) return next();
+  try {
+    const [data, isFollowed] = await Promise.all([
+      tmdb.personPage(req.params.id),
+      isPersonFollowed(req, 'tmdb', req.params.id)
+    ]);
+    res.render('site/person', {
+      title: data.person.name, ...data,
+      personSource: 'tmdb', personId: req.params.id, personHref: `/person/${req.params.id}`, isFollowed
+    });
+  } catch (e) {
+    return e.status === 404 ? next() : tmdbDown(res, e);
+  }
+});
+
 // Open on Plex
 router.get('/t/:id/plex', async (req, res, next) => {
   const item = (await db.get('SELECT plex_rating_key FROM titles WHERE id = ?', req.params.id));

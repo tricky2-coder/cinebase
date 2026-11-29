@@ -1302,8 +1302,8 @@ body.ww-active .ww-overlay {
   display: none !important;
 }
 @keyframes wwPromptFadeIn {
-  from { opacity: 0; transform: translate(-50%, 16px); }
-  to { opacity: 1; transform: translate(-50%, 0); }
+  from { opacity: 0; margin-top: 16px; }
+  to { opacity: 1; margin-top: 0; }
 }
 .ww-pin-prompt-title {
   font-size: clamp(1.4rem, 2.5vw, 1.8rem);

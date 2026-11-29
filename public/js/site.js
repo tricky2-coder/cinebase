@@ -414,51 +414,29 @@
       return;
     }
 
-    lastPinVh = vh;
-
+    // Static upper-center mobile placement (fits above keyboard & without keyboard, zero resize jitter)
+    const topSafe = 58;
     const heroH = Number(heroEl.dataset.baseH) || 144;
-    const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 205;
-
-    // Unified centered group across ALL mobile screens (real top + scale, zero scroll-loop)
-    const topSafe = 56;
-    const availH = Math.max(160, vh - topSafe - 14);
-    const heroScaleBase = 1.15;
-    const gapBase = 30;
-    const totalSpan = heroH * heroScaleBase + gapBase + promptH;
-    const unitScale = totalSpan <= availH ? 1 : Math.max(0.54, Number((availH / totalSpan).toFixed(3)));
-
-    const scaledSpan = totalSpan * unitScale;
-    const groupTop = topSafe + Math.max(0, (availH - scaledSpan) / 2);
-    const heroCenterY = groupTop + (heroH * heroScaleBase * unitScale) / 2;
-    const promptTop = groupTop + (heroH * heroScaleBase + gapBase) * unitScale;
+    const heroScale = 1.0;
+    const gap = 24;
+    const heroCenterY = topSafe + (heroH * heroScale) / 2;
+    const promptTop = topSafe + heroH * heroScale + gap;
 
     const deltaX = Math.round(vw / 2 - baseX);
     const deltaY = Math.round(heroCenterY - baseY);
-    const heroFinalScale = Number((heroScaleBase * unitScale).toFixed(3));
 
     heroEl.dataset.heroDeltaX = deltaX;
     heroEl.dataset.heroDeltaY = deltaY;
     heroEl.dataset.itemCenterY = baseY;
     heroEl.style.zIndex = '9999';
-    heroEl.style.transition = animatePrompt
-      ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)'
-      : 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
-    heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroFinalScale})`;
+    heroEl.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
+    heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroScale})`;
 
     if (wwPinPrompt) {
       wwPinPrompt.style.transformOrigin = 'top center';
-      wwPinPrompt.style.transition = animatePrompt
-        ? 'top 0.32s cubic-bezier(0.22, 1, 0.36, 1), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
-        : 'none';
+      wwPinPrompt.style.transition = 'none';
       wwPinPrompt.style.top = `${Math.round(promptTop)}px`;
-      wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
-      if (!animatePrompt) {
-        requestAnimationFrame(() => {
-          if (wwPinPrompt) {
-            wwPinPrompt.style.transition = 'top 0.32s cubic-bezier(0.22, 1, 0.36, 1), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
-          }
-        });
-      }
+      wwPinPrompt.style.transform = 'translateX(-50%)';
     }
   }
 
@@ -488,30 +466,8 @@
     }
   }
 
-  function handlePinViewportChange() {
-    if (!isHeroPinActive || !pendingPinHeroItem) return;
-    if (window.innerWidth <= 680) {
-      const vv = window.visualViewport;
-      const vh = vv ? vv.height : window.innerHeight;
-      // Only transition on genuine keyboard open/close (>= 48px height jump)
-      if (Math.abs(vh - lastPinVh) < 48) return;
-    }
-    if (pinResizeTimer) clearTimeout(pinResizeTimer);
-    pinResizeTimer = setTimeout(() => {
-      pinResizeTimer = 0;
-      if (!isHeroPinActive || !pendingPinHeroItem) return;
-      if (window.innerWidth <= 680 && wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
-      layoutHeroPinGroup(pendingPinHeroItem, true);
-    }, 140);
-  }
-
-  function bindPinViewport(on) {
-    if (!on && pinResizeTimer) { clearTimeout(pinResizeTimer); pinResizeTimer = 0; }
-    const fn = on ? 'addEventListener' : 'removeEventListener';
-    if (window.visualViewport) {
-      window.visualViewport[fn]('resize', handlePinViewportChange);
-    }
-    window[fn]('resize', handlePinViewportChange);
+  function bindPinViewport() {
+    // Intentionally a no-op: static upper-center mobile placement prevents keyboard resize jitter.
   }
 
   function startHeroPinChallenge(targetProfile, clickedItem, isExitingKids = false) {

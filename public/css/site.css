@@ -716,7 +716,7 @@ body.ww-active .ww-overlay {
   overflow-y: auto;
 }
 @media (max-width: 680px) {
-  .ww-overlay.ww-pin-open { overflow: hidden; }
+  .ww-overlay.ww-pin-open { overflow: hidden !important; height: 100dvh; touch-action: none; }
 }
 
 .ww-top-bar {

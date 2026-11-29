@@ -456,8 +456,38 @@
     }
   }
 
+  function lockPinContainer(lock) {
+    const container = wwModal?.querySelector('.ww-container');
+    if (lock) {
+      if (container && window.innerWidth <= 680) {
+        const r = container.getBoundingClientRect();
+        container.style.position = 'fixed';
+        container.style.top = `${r.top}px`;
+        container.style.left = `${r.left}px`;
+        container.style.width = `${r.width}px`;
+        container.style.height = `${r.height}px`;
+        container.style.margin = '0';
+      }
+      if (wwModal) wwModal.classList.add('ww-pin-open');
+    } else {
+      if (container) {
+        container.style.position = '';
+        container.style.top = '';
+        container.style.left = '';
+        container.style.width = '';
+        container.style.height = '';
+        container.style.margin = '';
+      }
+      if (wwModal) wwModal.classList.remove('ww-pin-open');
+    }
+  }
+
   function handlePinViewportChange() {
     if (isHeroPinActive && pendingPinHeroItem) {
+      if (window.innerWidth <= 680) {
+        if (wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
+        if (window.scrollY) window.scrollTo(0, 0);
+      }
       layoutHeroPinGroup(pendingPinHeroItem, true);
     }
   }
@@ -478,10 +508,7 @@
     pendingPinProfile = targetProfile;
     pendingPinHeroItem = clickedItem;
 
-    if (wwModal) {
-      if (window.innerWidth <= 680) wwModal.scrollTop = 0;
-      wwModal.classList.add('ww-pin-open');
-    }
+    lockPinContainer(true);
 
     const itemRect = clickedItem.getBoundingClientRect();
     clickedItem.dataset.baseCenterX = String(itemRect.left + itemRect.width / 2);
@@ -521,7 +548,7 @@
     layoutHeroPinGroup(clickedItem, false);
     bindPinViewport(true);
     setTimeout(() => {
-      if (wwPinDigits && wwPinDigits[0]) wwPinDigits[0].focus();
+      if (wwPinDigits && wwPinDigits[0]) wwPinDigits[0].focus({ preventScroll: true });
     }, 120);
   }
 
@@ -535,6 +562,9 @@
       wwPinPrompt.style.transformOrigin = '';
       wwPinPrompt.style.transition = '';
     }
+    const finishCancel = () => {
+      lockPinContainer(false);
+    };
     if (pendingPinHeroItem) {
       const hero = pendingPinHeroItem;
       hero.style.transition = 'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
@@ -548,7 +578,10 @@
         hero.style.transform = '';
         hero.style.transition = '';
         hero.style.zIndex = '';
+        finishCancel();
       }, 360);
+    } else {
+      finishCancel();
     }
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       el.classList.remove('ww-dim-item');
@@ -557,7 +590,6 @@
     if (wwSelectSub) wwSelectSub.classList.remove('ww-fade-element');
     if (wwMainActions) wwMainActions.classList.remove('ww-fade-element');
 
-    if (wwModal) wwModal.classList.remove('ww-pin-open');
     isHeroPinActive = false;
     isVerifyingPin = false;
     pendingPinProfile = null;
@@ -633,7 +665,7 @@
         if (wwPinDigits) {
           wwPinDigits.forEach(i => { i.value = ''; });
           setTimeout(() => {
-            if (wwPinDigits[0]) wwPinDigits[0].focus();
+            if (wwPinDigits[0]) wwPinDigits[0].focus({ preventScroll: true });
           }, 250);
         }
       }
@@ -671,7 +703,8 @@
       wwPinPrompt.style.transformOrigin = '';
       wwPinPrompt.style.transition = '';
     }
-    if (wwModal) wwModal.classList.remove('ww-modal-exiting', 'ww-pin-open');
+    lockPinContainer(false);
+    if (wwModal) wwModal.classList.remove('ww-modal-exiting');
     isHeroPinActive = false;
     isVerifyingPin = false;
     pendingPinProfile = null;
@@ -1187,7 +1220,7 @@
         const val = digitInput.value.replace(/\D/g, '');
         digitInput.value = val ? val[val.length - 1] : '';
         if (digitInput.value && idx < wwPinDigits.length - 1) {
-          wwPinDigits[idx + 1].focus();
+          wwPinDigits[idx + 1].focus({ preventScroll: true });
         }
         const enteredPin = Array.from(wwPinDigits).map(i => i.value).join('');
         if (enteredPin.length === 4 && pendingPinProfile) {
@@ -1197,11 +1230,11 @@
 
       digitInput.addEventListener('keydown', (e) => {
         if (e.key === 'Backspace' && !digitInput.value && idx > 0) {
-          wwPinDigits[idx - 1].focus();
+          wwPinDigits[idx - 1].focus({ preventScroll: true });
         } else if (e.key === 'ArrowLeft' && idx > 0) {
-          wwPinDigits[idx - 1].focus();
+          wwPinDigits[idx - 1].focus({ preventScroll: true });
         } else if (e.key === 'ArrowRight' && idx < wwPinDigits.length - 1) {
-          wwPinDigits[idx + 1].focus();
+          wwPinDigits[idx + 1].focus({ preventScroll: true });
         }
       });
 
@@ -1215,7 +1248,7 @@
         if (pasted.length === 4 && pendingPinProfile) {
           submitHeroPin(pasted);
         } else if (wwPinDigits[pasted.length]) {
-          wwPinDigits[pasted.length].focus();
+          wwPinDigits[pasted.length].focus({ preventScroll: true });
         }
       });
     });

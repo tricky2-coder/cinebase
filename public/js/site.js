@@ -382,6 +382,64 @@
     }
   }
 
+  function layoutHeroPinGroup(heroEl) {
+    if (!heroEl) return;
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth;
+    const vh = vv ? vv.height : window.innerHeight;
+    const vTop = vv ? vv.offsetTop : 0;
+
+    const baseX = Number(heroEl.dataset.baseCenterX);
+    const baseY = Number(heroEl.dataset.baseCenterY);
+    const heroH = Number(heroEl.dataset.baseH) || 150;
+    const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 205;
+
+    const topSafe = vw <= 600 ? 58 : 82;
+    const availH = Math.max(170, vh - topSafe - 14);
+    const heroScaleBase = vw <= 600 ? 1.06 : 1.12;
+    const gapBase = vw <= 600 ? 22 : 28;
+    const totalSpan = heroH * heroScaleBase + gapBase + promptH;
+    const unitScale = totalSpan <= availH ? 1 : Math.max(0.56, Number((availH / totalSpan).toFixed(3)));
+
+    const scaledSpan = totalSpan * unitScale;
+    const groupTop = vTop + topSafe + Math.max(0, (availH - scaledSpan) / 2);
+    const heroCenterY = groupTop + (heroH * heroScaleBase * unitScale) / 2;
+    const promptTop = groupTop + (heroH * heroScaleBase + gapBase) * unitScale;
+
+    const deltaX = Math.round(vw / 2 - baseX);
+    const deltaY = Math.round(heroCenterY - baseY);
+    const heroFinalScale = Number((heroScaleBase * unitScale).toFixed(3));
+
+    heroEl.dataset.heroDeltaX = deltaX;
+    heroEl.dataset.heroDeltaY = deltaY;
+    heroEl.dataset.itemCenterY = baseY;
+    heroEl.style.zIndex = '9999';
+    heroEl.style.transition = 'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
+    heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroFinalScale})`;
+
+    if (wwPinPrompt) {
+      wwPinPrompt.style.transition = 'top 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+      wwPinPrompt.style.transformOrigin = 'top center';
+      wwPinPrompt.style.top = `${Math.round(promptTop)}px`;
+      wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
+    }
+  }
+
+  function handlePinViewportChange() {
+    if (isHeroPinActive && pendingPinHeroItem) {
+      layoutHeroPinGroup(pendingPinHeroItem);
+    }
+  }
+
+  function bindPinViewport(on) {
+    const fn = on ? 'addEventListener' : 'removeEventListener';
+    if (window.visualViewport) {
+      window.visualViewport[fn]('resize', handlePinViewportChange);
+      window.visualViewport[fn]('scroll', handlePinViewportChange);
+    }
+    window[fn]('resize', handlePinViewportChange);
+  }
+
   function startHeroPinChallenge(targetProfile, clickedItem, isExitingKids = false) {
     if (isSwitchingProfile || isHeroPinActive) return;
     isHeroPinActive = true;
@@ -390,22 +448,11 @@
     pendingPinHeroItem = clickedItem;
 
     const itemRect = clickedItem.getBoundingClientRect();
-    const itemCenterX = itemRect.left + itemRect.width / 2;
-    const itemCenterY = itemRect.top + itemRect.height / 2;
-    const viewportCenterX = window.innerWidth / 2;
-    const targetCenterY = (window.innerHeight / 2) - 105;
-    const deltaX = Math.round(viewportCenterX - itemCenterX);
-    const deltaY = Math.round(targetCenterY - itemCenterY);
-
-    clickedItem.dataset.heroDeltaX = deltaX;
-    clickedItem.dataset.heroDeltaY = deltaY;
-    clickedItem.dataset.itemCenterY = itemCenterY;
+    clickedItem.dataset.baseCenterX = String(itemRect.left + itemRect.width / 2);
+    clickedItem.dataset.baseCenterY = String(itemRect.top + itemRect.height / 2);
+    clickedItem.dataset.baseH = String(itemRect.height || 150);
 
     clickedItem.classList.add('selected-hero');
-    clickedItem.style.zIndex = '9999';
-    clickedItem.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
-    clickedItem.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
-
     if (wwModal) wwModal.classList.add('ww-pin-open');
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       if (el !== clickedItem) el.classList.add('ww-dim-item');
@@ -435,6 +482,8 @@
     if (wwPinDigits) {
       wwPinDigits.forEach(i => { i.value = ''; });
     }
+    layoutHeroPinGroup(clickedItem);
+    bindPinViewport(true);
     setTimeout(() => {
       if (wwPinDigits && wwPinDigits[0]) wwPinDigits[0].focus();
     }, 120);
@@ -442,19 +491,27 @@
 
   function cancelHeroPinChallenge() {
     if (!isHeroPinActive) return;
+    bindPinViewport(false);
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
+      wwPinPrompt.style.top = '';
+      wwPinPrompt.style.transform = '';
+      wwPinPrompt.style.transformOrigin = '';
+      wwPinPrompt.style.transition = '';
     }
     if (pendingPinHeroItem) {
       const hero = pendingPinHeroItem;
-      hero.style.transition = 'transform 0.38s cubic-bezier(0.16, 1, 0.3, 1)';
+      hero.style.transition = 'transform 0.36s cubic-bezier(0.22, 1, 0.36, 1)';
       hero.style.transform = 'translate3d(0, 0, 0) scale(1)';
       setTimeout(() => {
         hero.classList.remove('selected-hero');
+        delete hero.dataset.baseCenterX;
+        delete hero.dataset.baseCenterY;
+        delete hero.dataset.baseH;
         hero.style.transform = '';
         hero.style.transition = '';
         hero.style.zIndex = '';
-      }, 380);
+      }, 360);
     }
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       el.classList.remove('ww-dim-item');
@@ -495,6 +552,7 @@
       if (res.ok) {
         const data = await res.json();
         isSwitchingProfile = true;
+        bindPinViewport(false);
         currentActiveId = targetProfile.id;
 
         if (wwPinPrompt) {
@@ -553,8 +611,12 @@
   }
 
   function resetProfileSelectionAnimations() {
+    bindPinViewport(false);
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       el.classList.remove('selected-hero', 'ww-dim-item');
+      delete el.dataset.baseCenterX;
+      delete el.dataset.baseCenterY;
+      delete el.dataset.baseH;
       el.style.transform = '';
       el.style.transition = '';
       el.style.zIndex = '';
@@ -566,9 +628,12 @@
     if (wwPinPrompt) {
       wwPinPrompt.hidden = true;
       wwPinPrompt.style.opacity = '1';
+      wwPinPrompt.style.top = '';
+      wwPinPrompt.style.transform = '';
+      wwPinPrompt.style.transformOrigin = '';
+      wwPinPrompt.style.transition = '';
     }
-    if (wwModal) wwModal.classList.remove('ww-modal-exiting');
-    if (wwModal) wwModal.classList.remove('ww-pin-open');
+    if (wwModal) wwModal.classList.remove('ww-modal-exiting', 'ww-pin-open');
     isHeroPinActive = false;
     isVerifyingPin = false;
     pendingPinProfile = null;

@@ -1,6 +1,8 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
+const tmdb = require('../services/tmdb');
+const anilist = require('../services/anilist');
 const { requireUser } = require('../middleware/auth');
 
 const router = express.Router();
@@ -358,7 +360,88 @@ router.delete('/api/watchlist/:mediaType/:mediaId', async (req, res) => {
   }
 });
 
-// FOLLOWED PEOPLE API
+// FOLLOWED PEOPLE & RELEASE NOTIFICATIONS API
+async function fetchNewestCreditsForPerson(source, personId) {
+  if (source === 'anime') {
+    const data = await anilist.staffPage(personId);
+    const all = [
+      ...(data.filmography?.acting || []),
+      ...(data.filmography?.production || [])
+    ];
+    return all
+      .filter(x => x && x.id && x.title && x.href)
+      .sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0'));
+  }
+  if (source === 'tmdb' && tmdb.enabled()) {
+    const data = await tmdb.personPage(personId);
+    const all = [
+      ...(data.filmography?.acting || []),
+      ...(data.filmography?.production || []),
+      ...(data.filmography?.crew || [])
+    ];
+    return all
+      .filter(x => x && x.id && x.title && x.href)
+      .sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0'));
+  }
+  return [];
+}
+
+async function syncNotificationsForProfile(profileId, userId, forceAll = false) {
+  const staleBefore = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+  const candidates = forceAll
+    ? await db.all('SELECT * FROM followed_people WHERE profile_id = ? AND notify_enabled = 1 ORDER BY id DESC LIMIT 10', profileId)
+    : await db.all(
+        `SELECT * FROM followed_people
+         WHERE profile_id = ? AND notify_enabled = 1
+           AND (last_checked_at IS NULL OR last_checked_at < ?)
+         ORDER BY COALESCE(last_checked_at, '') ASC LIMIT 5`,
+        profileId, staleBefore
+      );
+  let created = 0;
+  const nowIso = new Date().toISOString();
+  for (const fp of candidates) {
+    try {
+      const credits = await fetchNewestCreditsForPerson(fp.source, fp.person_id);
+      const newest = credits[0];
+      if (newest) {
+        const newestId = String(newest.id);
+        const baselineDate = fp.last_known_work_date || fp.created_at.slice(0, 10);
+        if (fp.last_known_work_id && newestId !== String(fp.last_known_work_id) && (!newest.release_date || newest.release_date >= baselineDate)) {
+          const ins = await db.run(
+            `INSERT OR IGNORE INTO person_notifications
+             (profile_id, user_id, source, person_id, person_name, person_photo, media_type, media_id, work_title, poster_url, release_date, href)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            profileId, userId, fp.source, fp.person_id, fp.name, fp.photo,
+            newest.media || 'movie', newestId, newest.title, newest.poster_url || newest.thumb_url || null,
+            newest.release_date || newest.release_year || null, newest.href
+          );
+          if (ins.changes > 0) created += ins.changes;
+        }
+        await db.run(
+          `UPDATE followed_people
+           SET last_known_work_id = ?, last_known_work_title = ?, last_known_work_date = ?, last_checked_at = ?
+           WHERE id = ?`,
+          newestId, newest.title, newest.release_date || newest.release_year || fp.last_known_work_date, nowIso, fp.id
+        );
+      } else {
+        await db.run('UPDATE followed_people SET last_checked_at = ? WHERE id = ?', nowIso, fp.id);
+      }
+    } catch {}
+  }
+  return { checked: candidates.length, created };
+}
+
+router.get('/api/people/following', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    if (!profileId) return res.json([]);
+    const list = await db.all('SELECT * FROM followed_people WHERE profile_id = ? ORDER BY id DESC', profileId);
+    res.json(list);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.post('/api/people/follow', async (req, res) => {
   try {
     const profileId = req.session.activeProfileId;
@@ -368,6 +451,9 @@ router.post('/api/people/follow', async (req, res) => {
     const name = String(req.body.name || '').trim();
     const photo = req.body.photo ? String(req.body.photo).trim() : null;
     const href = String(req.body.href || '').trim();
+    const latestId = req.body.latest_work_id ? String(req.body.latest_work_id).trim() : null;
+    const latestTitle = req.body.latest_work_title ? String(req.body.latest_work_title).trim() : null;
+    const latestDate = req.body.latest_work_date ? String(req.body.latest_work_date).trim() : null;
     if (!source || !/^\d+$/.test(personId) || !name || !href) {
       return res.status(400).json({ error: 'Invalid person payload' });
     }
@@ -379,12 +465,98 @@ router.post('/api/people/follow', async (req, res) => {
       await db.run('DELETE FROM followed_people WHERE id = ?', exists.id);
       return res.json({ followed: false });
     }
+    const nowIso = new Date().toISOString();
     await db.run(
-      `INSERT INTO followed_people (profile_id, user_id, source, person_id, name, photo, href)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      profileId, req.session.user.id, source, personId, name, photo, href
+      `INSERT INTO followed_people
+       (profile_id, user_id, source, person_id, name, photo, href, notify_enabled, last_known_work_id, last_known_work_title, last_known_work_date, last_checked_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+      profileId, req.session.user.id, source, personId, name, photo, href,
+      latestId, latestTitle, latestDate, latestId ? nowIso : null
     );
-    res.json({ followed: true });
+    res.json({ followed: true, notify_enabled: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch('/api/people/follow/:source/:personId/notify', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    const source = req.params.source === 'anime' ? 'anime' : req.params.source === 'tmdb' ? 'tmdb' : null;
+    const personId = String(req.params.personId || '').trim();
+    if (!profileId || !source || !/^\d+$/.test(personId)) return res.status(400).json({ error: 'Invalid request' });
+    const enabled = req.body.notify_enabled ? 1 : 0;
+    const r = await db.run(
+      'UPDATE followed_people SET notify_enabled = ? WHERE profile_id = ? AND source = ? AND person_id = ?',
+      enabled, profileId, source, personId
+    );
+    if (!r.changes) return res.status(404).json({ error: 'Not following this person' });
+    res.json({ notify_enabled: Boolean(enabled) });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/api/notifications', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    if (!profileId || !req.session.user) return res.json({ unreadCount: 0, notifications: [] });
+    if (req.query.sync === '1') {
+      await syncNotificationsForProfile(profileId, req.session.user.id, false);
+    }
+    const notifications = await db.all(
+      'SELECT * FROM person_notifications WHERE profile_id = ? ORDER BY is_read ASC, id DESC LIMIT 40',
+      profileId
+    );
+    const unreadRow = await db.get(
+      'SELECT COUNT(*) AS c FROM person_notifications WHERE profile_id = ? AND is_read = 0',
+      profileId
+    );
+    res.json({ unreadCount: unreadRow?.c || 0, notifications });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/api/notifications/sync', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    if (!profileId || !req.session.user) return res.status(401).json({ error: 'Not authenticated' });
+    const result = await syncNotificationsForProfile(profileId, req.session.user.id, Boolean(req.body?.force));
+    const unreadRow = await db.get(
+      'SELECT COUNT(*) AS c FROM person_notifications WHERE profile_id = ? AND is_read = 0',
+      profileId
+    );
+    res.json({ ...result, unreadCount: unreadRow?.c || 0 });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/api/notifications/read', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    if (!profileId) return res.status(401).json({ error: 'Not authenticated' });
+    if (req.body?.all) {
+      await db.run('UPDATE person_notifications SET is_read = 1 WHERE profile_id = ?', profileId);
+    } else if (req.body?.id) {
+      await db.run('UPDATE person_notifications SET is_read = 1 WHERE id = ? AND profile_id = ?', Number(req.body.id), profileId);
+    }
+    const unreadRow = await db.get(
+      'SELECT COUNT(*) AS c FROM person_notifications WHERE profile_id = ? AND is_read = 0',
+      profileId
+    );
+    res.json({ success: true, unreadCount: unreadRow?.c || 0 });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete('/api/notifications/:id', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    await db.run('DELETE FROM person_notifications WHERE id = ? AND profile_id = ?', Number(req.params.id), profileId);
+    res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

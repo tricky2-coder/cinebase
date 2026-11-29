@@ -14,7 +14,7 @@
         <!-- Rendered profiles -->
         <% if (typeof userProfiles !== 'undefined' && userProfiles && userProfiles.length) { %>
           <% userProfiles.forEach(function(p) { %>
-          <button type="button" class="ww-profile-item <%= (typeof activeProfile !== 'undefined' && activeProfile && activeProfile.id === p.id) ? 'active' : '' %>" data-id="<%= p.id %>">
+          <div role="button" tabindex="0" class="ww-profile-item <%= (typeof activeProfile !== 'undefined' && activeProfile && activeProfile.id === p.id) ? 'active' : '' %>" data-id="<%= p.id %>">
             <div class="ww-avatar-wrap">
               <img src="<%= p.avatar %>" alt="<%= p.name %>">
               <% if (typeof activeProfile !== 'undefined' && activeProfile && activeProfile.id === p.id) { %>
@@ -38,10 +38,10 @@
               </div>
             </div>
             <span class="ww-profile-name"><%= p.name %></span>
-          </button>
+          </div>
           <% }); %>
         <% } else if (typeof activeProfile !== 'undefined' && activeProfile) { %>
-        <button type="button" class="ww-profile-item active" data-id="<%= activeProfile.id %>">
+        <div role="button" tabindex="0" class="ww-profile-item active" data-id="<%= activeProfile.id %>">
           <div class="ww-avatar-wrap">
             <img src="<%= activeProfile.avatar %>" alt="<%= activeProfile.name %>">
             <span class="ww-active-badge">CURRENT</span>
@@ -63,7 +63,7 @@
             </div>
           </div>
           <span class="ww-profile-name"><%= activeProfile.name %></span>
-        </button>
+        </div>
         <% } %>
         <button type="button" class="ww-profile-item ww-add-item" id="btn-ww-add-profile">
           <div class="ww-avatar-wrap ww-add-wrap">

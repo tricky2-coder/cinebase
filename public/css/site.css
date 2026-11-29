@@ -287,12 +287,14 @@ select { color-scheme: dark; accent-color: var(--gold); }
 .track::-webkit-scrollbar { display: none; }
 .track .card-p { scroll-snap-align: start; }
 .arrow {
-  position: absolute; top: 0; bottom: 48px; width: var(--pad); min-width: 40px; z-index: 3;
+  position: absolute; top: 0; bottom: 48px; width: var(--pad); min-width: 48px; z-index: 5;
   border: 0; color: #fff; font-size: 2.4rem; cursor: pointer; opacity: 0; transition: opacity .2s;
 }
-.arrow.l { left: 0; background: linear-gradient(90deg, rgba(11,11,14,.9), transparent); }
-.arrow.r { right: 0; background: linear-gradient(-90deg, rgba(11,11,14,.9), transparent); }
+.arrow.l { left: 0; background: linear-gradient(90deg, rgba(11,11,14,.92), transparent); }
+.arrow.r { right: 0; background: linear-gradient(-90deg, rgba(11,11,14,.92), transparent); }
 .row-body:hover .arrow { opacity: 1; }
+.row-body.at-start .arrow.l,
+.row-body.at-end .arrow.r { opacity: 0 !important; pointer-events: none; }
 
 /* ---------- Poster cards ---------- */
 .card-p { display: block; }
@@ -713,6 +715,7 @@ body.ww-active .ww-overlay {
   padding: 24px; animation: wwFadeIn .2s ease-out;
   overflow-y: auto;
 }
+.ww-overlay.ww-pin-open { overflow: hidden; }
 
 .ww-top-bar {
   position: absolute;
@@ -1400,21 +1403,35 @@ body.ww-active .ww-overlay {
   font-size: .74rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
   color: var(--gold); margin-bottom: .35rem;
 }
+@keyframes bellRing {
+  0% { transform: rotate(0deg); }
+  20% { transform: rotate(-16deg) scale(1.1); }
+  45% { transform: rotate(14deg) scale(1.1); }
+  68% { transform: rotate(-9deg) scale(1.05); }
+  85% { transform: rotate(5deg); }
+  100% { transform: rotate(0deg) scale(1); }
+}
 .person-name-row { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem .95rem; margin: 0 0 .85rem; }
 .person-name { font-size: clamp(1.8rem, 4vw, 2.7rem); font-weight: 700; margin: 0; line-height: 1.1; }
 .person-follow-btn {
-  display: inline-flex; align-items: center; gap: .42rem;
-  padding: .42rem .92rem; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: .48rem;
+  padding: .44rem .98rem; border-radius: 999px; cursor: pointer;
   background: rgba(255, 255, 255, 0.08); border: 1px solid var(--line);
-  color: var(--ink); font: inherit; font-size: .84rem; font-weight: 600;
-  transition: background .18s ease, border-color .18s ease, color .18s ease, transform .18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow .18s ease;
+  color: var(--ink); font: inherit; font-size: .85rem; font-weight: 600;
+  transition: background .16s ease, border-color .16s ease, color .16s ease, transform .18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow .18s ease;
 }
 .person-follow-btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255,255,255,0.3); transform: translateY(-1px); }
-.person-follow-btn.following {
-  background: rgba(245, 179, 1, 0.16); border-color: var(--gold); color: var(--gold);
-  box-shadow: 0 4px 16px rgba(245, 179, 1, 0.22);
+.person-follow-btn .person-bell { transform-origin: top center; transition: transform .2s ease; }
+.person-follow-btn .person-bell-arc {
+  opacity: 0; transform-origin: center; transition: opacity .2s ease;
 }
-.person-follow-btn.following .person-bell { fill: var(--gold); }
+.person-follow-btn.following {
+  background: rgba(255, 255, 255, 0.16); border-color: rgba(245, 179, 1, 0.65); color: #ffffff;
+  box-shadow: 0 4px 16px rgba(245, 179, 1, 0.18);
+}
+.person-follow-btn.following .person-bell { color: var(--gold); }
+.person-follow-btn.following .person-bell-arc { opacity: 1; }
+.person-follow-btn.ringing .person-bell { animation: bellRing .48s cubic-bezier(0.22, 1, 0.36, 1); }
 .person-follow-btn:active { transform: scale(0.95); }
 .person-pills, .person-links { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
 .person-pill {
@@ -1447,7 +1464,7 @@ body.ww-active .ww-overlay {
 .person-sect-head h2, .person-filmo-head h2 { margin: 0 0 .9rem; font-size: 1.25rem; font-weight: 700; }
 
 /* Known For landscape row (pop-out hover cleanly without clipping) */
-.person-known-track { grid-auto-columns: clamp(210px, 22vw, 270px); gap: 16px; padding: 14px 10px 16px; }
+.person-known-track { grid-auto-columns: clamp(210px, 22vw, 270px); gap: 16px; padding: 14px 14px 16px; }
 .known-card {
   position: relative; display: flex; flex-direction: column; gap: .45rem;
   transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1459,7 +1476,7 @@ body.ww-active .ww-overlay {
   transition: border-color .22s ease, box-shadow .22s ease;
 }
 .known-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.known-card:hover { z-index: 2; transform: scale(1.065); }
+.known-card:hover { z-index: 2; transform: scale(1.055); }
 .known-card:hover .known-thumb { border-color: var(--gold); box-shadow: 0 14px 32px rgba(0,0,0,.65); }
 .known-meta b { display: block; font-size: .9rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .18s ease, transform .2s ease; transform-origin: left center; }
 .known-card:hover .known-meta b { color: var(--gold); }
@@ -1468,7 +1485,7 @@ body.ww-active .ww-overlay {
 .p-star { color: var(--gold); }
 
 /* Frequent Collaborators */
-.person-collab-track { grid-auto-columns: 112px; gap: 18px; padding: 14px 10px 16px; }
+.person-collab-track { grid-auto-columns: 112px; gap: 18px; padding: 14px 14px 16px; }
 .collab-card {
   position: relative; display: flex; flex-direction: column; align-items: center; text-align: center;
   transition: transform .22s cubic-bezier(0.22, 1, 0.36, 1);
@@ -1481,19 +1498,19 @@ body.ww-active .ww-overlay {
 }
 .collab-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .collab-photo span { font-weight: 700; color: var(--dim); font-size: 1.1rem; }
-.collab-card:hover .collab-photo { border-color: var(--gold); transform: scale(1.11); box-shadow: 0 12px 28px rgba(0,0,0,.6); }
+.collab-card:hover .collab-photo { border-color: var(--gold); transform: scale(1.1); box-shadow: 0 12px 28px rgba(0,0,0,.6); }
 .collab-card b { font-size: .84rem; font-weight: 600; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.collab-card:hover b { color: var(--gold); transform: scale(1.07); }
+.collab-card:hover b { color: var(--gold); transform: scale(1.06); }
 .collab-card small { font-size: .74rem; color: var(--dim); width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.collab-card:hover small { color: #d6d6e3; transform: scale(1.05); }
+.collab-card:hover small { color: #d6d6e3; transform: scale(1.04); }
 
 /* Center row arrows cleanly over thumbnails in Known For & Collaborators */
 .person-row-known .arrow {
-  top: 14px; bottom: 58px; width: 42px; min-width: 42px; z-index: 4;
+  top: 0; bottom: 50px; width: 48px; min-width: 48px; z-index: 5;
   font-size: 2rem; display: flex; align-items: center; justify-content: center;
 }
 .person-row-collab .arrow {
-  top: 14px; bottom: 56px; width: 42px; min-width: 42px; z-index: 4;
+  top: 0; bottom: 46px; width: 48px; min-width: 48px; z-index: 5;
   font-size: 2rem; display: flex; align-items: center; justify-content: center;
 }
 

@@ -6,6 +6,11 @@
     { id: 'crew', label: 'Crew', items: filmography.crew },
     { id: 'appearances', label: 'Appearances', items: filmography.appearances }
   ].filter(t => t.items && t.items.length);
+  const newestWork = [
+    ...(filmography.acting || []),
+    ...(filmography.production || []),
+    ...(filmography.crew || [])
+  ].filter(x => x && x.id).sort((a, b) => (b.release_date || '0').localeCompare(a.release_date || '0'))[0] || knownFor?.[0] || null;
 %>
 
 <main class="person-page" id="person-page">
@@ -34,9 +39,17 @@
           data-name="<%= person.name %>"
           data-photo="<%= person.photo || '' %>"
           data-href="<%= typeof personHref !== 'undefined' ? personHref : '' %>"
-          title="<%= (typeof isFollowed !== 'undefined' && isFollowed) ? 'Following — click to unfollow' : 'Follow to stay updated' %>"
+          data-latest-id="<%= newestWork?.id || '' %>"
+          data-latest-title="<%= newestWork?.title || '' %>"
+          data-latest-date="<%= newestWork?.release_date || newestWork?.release_year || '' %>"
+          title="<%= (typeof isFollowed !== 'undefined' && isFollowed) ? 'Following — click to unfollow' : 'Follow to get new release alerts' %>"
         >
-          <svg class="person-bell" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <svg class="person-bell" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path class="person-bell-arc" d="M3.2 5.4A9 9 0 0 0 2 10"/>
+            <path class="person-bell-arc" d="M20.8 5.4A9 9 0 0 1 22 10"/>
+            <path d="M6 8a6 6 0 0 1 12 0c0 6.5 2.5 8.5 2.5 8.5H3.5S6 14.5 6 8"/>
+            <path d="M10.3 20.5a1.94 1.94 0 0 0 3.4 0"/>
+          </svg>
           <span class="person-follow-label"><%= (typeof isFollowed !== 'undefined' && isFollowed) ? 'Following' : 'Follow' %></span>
         </button>
         <% } %>

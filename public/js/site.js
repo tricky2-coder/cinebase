@@ -8,10 +8,18 @@
     onScroll();
   }
 
-  // Row arrows (works in .row and Person page .row-body tracks)
+  // Row arrows (works in .row and Person page .row-body tracks, auto-hiding at start/end edges)
   document.querySelectorAll('.row-body').forEach(body => {
     const track = body.querySelector('.track');
     if (!track) return;
+    const syncArrows = () => {
+      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+      body.classList.toggle('at-start', track.scrollLeft <= 4);
+      body.classList.toggle('at-end', track.scrollLeft >= maxScroll - 4);
+    };
+    track.addEventListener('scroll', syncArrows, { passive: true });
+    window.addEventListener('resize', syncArrows);
+    requestAnimationFrame(syncArrows);
     body.querySelectorAll('.arrow').forEach(b => b.addEventListener('click', () =>
       track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: 'smooth' })));
   });
@@ -269,8 +277,9 @@
     }
 
     profilesData.forEach(p => {
-      const item = document.createElement('button');
-      item.type = 'button';
+      const item = document.createElement('div');
+      item.setAttribute('role', 'button');
+      item.tabIndex = 0;
       item.className = 'ww-profile-item' + (p.id === currentActiveId ? ' active' : '');
       item.dataset.id = p.id;
 
@@ -346,6 +355,12 @@
           }
         }
       });
+      item.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          item.click();
+        }
+      });
 
       wwGrid.appendChild(item);
     });
@@ -391,6 +406,7 @@
     clickedItem.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
     clickedItem.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.15)`;
 
+    if (wwModal) wwModal.classList.add('ww-pin-open');
     document.querySelectorAll('.ww-profile-item').forEach(el => {
       if (el !== clickedItem) el.classList.add('ww-dim-item');
     });
@@ -447,6 +463,7 @@
     if (wwSelectSub) wwSelectSub.classList.remove('ww-fade-element');
     if (wwMainActions) wwMainActions.classList.remove('ww-fade-element');
 
+    if (wwModal) wwModal.classList.remove('ww-pin-open');
     isHeroPinActive = false;
     isVerifyingPin = false;
     pendingPinProfile = null;
@@ -551,6 +568,7 @@
       wwPinPrompt.style.opacity = '1';
     }
     if (wwModal) wwModal.classList.remove('ww-modal-exiting');
+    if (wwModal) wwModal.classList.remove('ww-pin-open');
     isHeroPinActive = false;
     isVerifyingPin = false;
     pendingPinProfile = null;
@@ -599,6 +617,7 @@
         targetEl.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
         targetEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.25)`;
 
+        if (wwModal) wwModal.classList.add('ww-pin-open');
         document.querySelectorAll('.ww-profile-item').forEach(el => {
           if (el !== targetEl) el.classList.add('ww-dim-item');
         });
@@ -3007,10 +3026,29 @@
   if (personPageEl) {
     const followBtn = document.getElementById('person-follow-btn');
     if (followBtn) {
-      followBtn.addEventListener('click', async () => {
-        if (followBtn.disabled) return;
-        followBtn.disabled = true;
+      let followBusy = false;
+      const applyFollowState = (isNow, animate = false) => {
         const label = followBtn.querySelector('.person-follow-label');
+        followBtn.classList.toggle('following', isNow);
+        followBtn.setAttribute('aria-pressed', String(isNow));
+        if (label) label.textContent = isNow ? 'Following' : 'Follow';
+        followBtn.title = isNow ? 'Following — click to unfollow' : 'Follow to get new release alerts';
+        if (animate && isNow) {
+          followBtn.classList.remove('ringing');
+          void followBtn.offsetWidth;
+          followBtn.classList.add('ringing');
+        } else {
+          followBtn.classList.remove('ringing');
+        }
+      };
+
+      followBtn.addEventListener('click', async () => {
+        if (followBusy) return;
+        const prev = followBtn.classList.contains('following');
+        const next = !prev;
+        // Optimistic instant transition (zero Turso round-trip lag)
+        applyFollowState(next, true);
+        followBusy = true;
         try {
           const res = await fetch('/api/people/follow', {
             method: 'POST',
@@ -3020,21 +3058,23 @@
               person_id: followBtn.dataset.personId,
               name: followBtn.dataset.name,
               photo: followBtn.dataset.photo || null,
-              href: followBtn.dataset.href
+              href: followBtn.dataset.href,
+              latest_work_id: followBtn.dataset.latestId || null,
+              latest_work_title: followBtn.dataset.latestTitle || null,
+              latest_work_date: followBtn.dataset.latestDate || null
             })
           });
-          if (res.ok) {
+          if (!res.ok) {
+            applyFollowState(prev, false);
+          } else {
             const data = await res.json();
-            const isNow = Boolean(data.followed);
-            followBtn.classList.toggle('following', isNow);
-            followBtn.setAttribute('aria-pressed', String(isNow));
-            if (label) label.textContent = isNow ? 'Following' : 'Follow';
-            followBtn.title = isNow ? 'Following — click to unfollow' : 'Follow to stay updated';
+            if (Boolean(data.followed) !== next) applyFollowState(Boolean(data.followed), false);
           }
         } catch (err) {
           console.error('Failed to toggle follow:', err);
+          applyFollowState(prev, false);
         } finally {
-          followBtn.disabled = false;
+          followBusy = false;
         }
       });
     }
@@ -3078,14 +3118,14 @@
           tabIndicator.style.transition = 'none';
         } else {
           const dx = Math.abs(targetLeft - prevTabLeft);
-          let dur = 380;
-          let ease = 'cubic-bezier(0.34, 1.24, 0.64, 1)';
+          let dur = 410;
+          let ease = 'cubic-bezier(0.34, 1.36, 0.64, 1)';
           if (dx >= 290) {
-            dur = 470;
-            ease = 'cubic-bezier(0.34, 1.50, 0.64, 1)';
+            dur = 480;
+            ease = 'cubic-bezier(0.34, 1.52, 0.64, 1)';
           } else if (dx >= 140) {
-            dur = 420;
-            ease = 'cubic-bezier(0.34, 1.38, 0.64, 1)';
+            dur = 440;
+            ease = 'cubic-bezier(0.34, 1.44, 0.64, 1)';
           }
           tabIndicator.style.transition = `transform ${dur}ms ${ease}, width ${Math.round(dur * 0.78)}ms cubic-bezier(0.22, 1, 0.36, 1), height ${Math.round(dur * 0.7)}ms ease`;
         }

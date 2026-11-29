@@ -187,16 +187,40 @@ async function init() {
     );
 
     CREATE TABLE IF NOT EXISTS followed_people (
-      id          INTEGER PRIMARY KEY AUTOINCREMENT,
-      profile_id  INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      source      TEXT NOT NULL CHECK (source IN ('tmdb','anime')),
-      person_id   TEXT NOT NULL,
-      name        TEXT NOT NULL,
-      photo       TEXT,
-      href        TEXT NOT NULL,
-      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+      profile_id            INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      user_id               INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      source                TEXT NOT NULL CHECK (source IN ('tmdb','anime')),
+      person_id             TEXT NOT NULL,
+      name                  TEXT NOT NULL,
+      photo                 TEXT,
+      href                  TEXT NOT NULL,
+      notify_enabled        INTEGER NOT NULL DEFAULT 1,
+      last_known_work_id    TEXT,
+      last_known_work_title TEXT,
+      last_known_work_date  TEXT,
+      last_checked_at       TEXT,
+      created_at            TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(profile_id, source, person_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS person_notifications (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      profile_id   INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      source       TEXT NOT NULL CHECK (source IN ('tmdb','anime')),
+      person_id    TEXT NOT NULL,
+      person_name  TEXT NOT NULL,
+      person_photo TEXT,
+      media_type   TEXT NOT NULL,
+      media_id     TEXT NOT NULL,
+      work_title   TEXT NOT NULL,
+      poster_url   TEXT,
+      release_date TEXT,
+      href         TEXT NOT NULL,
+      is_read      INTEGER NOT NULL DEFAULT 0,
+      created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(profile_id, source, person_id, media_id)
     );
   `);
 
@@ -219,6 +243,19 @@ async function init() {
   if (!profileCols.includes('pin')) {
     await db.exec(`ALTER TABLE profiles ADD COLUMN pin TEXT DEFAULT NULL`).catch(ignoreRace(/duplicate column/i));
   }
+  const followCols = (await db.all(`PRAGMA table_info(followed_people)`)).map(c => c.name);
+  const followMigrations = {
+    notify_enabled: 'INTEGER NOT NULL DEFAULT 1',
+    last_known_work_id: 'TEXT',
+    last_known_work_title: 'TEXT',
+    last_known_work_date: 'TEXT',
+    last_checked_at: 'TEXT'
+  };
+  for (const [col, type] of Object.entries(followMigrations)) {
+    if (!followCols.includes(col)) {
+      await db.exec(`ALTER TABLE followed_people ADD COLUMN ${col} ${type}`).catch(ignoreRace(/duplicate column/i));
+    }
+  }
   await db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_titles_plex ON titles(plex_rating_key) WHERE plex_rating_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_titles_genre ON titles(genre);
@@ -229,6 +266,7 @@ async function init() {
     CREATE INDEX IF NOT EXISTS idx_watch_history_profile_updated ON watch_history(profile_id, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_watchlists_profile_id ON watchlists(profile_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_followed_people_profile ON followed_people(profile_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_person_notif_profile ON person_notifications(profile_id, is_read, id DESC);
   `);
 
   // One record per IMDb ID. Existing duplicates must be merged by hand before the index can be created.

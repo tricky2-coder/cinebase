@@ -3118,14 +3118,14 @@
           tabIndicator.style.transition = 'none';
         } else {
           const dx = Math.abs(targetLeft - prevTabLeft);
-          let dur = 410;
-          let ease = 'cubic-bezier(0.34, 1.36, 0.64, 1)';
+          let dur = 420;
+          let ease = 'cubic-bezier(0.34, 1.54, 0.64, 1)';
           if (dx >= 290) {
             dur = 480;
-            ease = 'cubic-bezier(0.34, 1.52, 0.64, 1)';
+            ease = 'cubic-bezier(0.34, 1.58, 0.64, 1)';
           } else if (dx >= 140) {
-            dur = 440;
-            ease = 'cubic-bezier(0.34, 1.44, 0.64, 1)';
+            dur = 450;
+            ease = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
           }
           tabIndicator.style.transition = `transform ${dur}ms ${ease}, width ${Math.round(dur * 0.78)}ms cubic-bezier(0.22, 1, 0.36, 1), height ${Math.round(dur * 0.7)}ms ease`;
         }

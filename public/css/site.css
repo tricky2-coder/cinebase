@@ -1426,10 +1426,10 @@ body.ww-active .ww-overlay {
   opacity: 0; transform-origin: center; transition: opacity .2s ease;
 }
 .person-follow-btn.following {
-  background: rgba(255, 255, 255, 0.16); border-color: rgba(245, 179, 1, 0.65); color: #ffffff;
-  box-shadow: 0 4px 16px rgba(245, 179, 1, 0.18);
+  background: rgba(124, 140, 255, 0.18); border-color: rgba(165, 180, 252, 0.55); color: #eef2ff;
+  box-shadow: 0 4px 16px rgba(99, 118, 255, 0.2);
 }
-.person-follow-btn.following .person-bell { color: var(--gold); }
+.person-follow-btn.following .person-bell { color: #c7d2fe; }
 .person-follow-btn.following .person-bell-arc { opacity: 1; }
 .person-follow-btn.ringing .person-bell { animation: bellRing .48s cubic-bezier(0.22, 1, 0.36, 1); }
 .person-follow-btn:active { transform: scale(0.95); }
@@ -1440,10 +1440,10 @@ body.ww-active .ww-overlay {
 }
 .person-ext-pill {
   padding: .3rem .8rem; border-radius: 999px; font-size: .78rem; font-weight: 600;
-  background: rgba(245, 179, 1, 0.1); border: 1px solid rgba(245, 179, 1, 0.32); color: var(--gold);
-  transition: background .15s, border-color .15s, transform .15s;
+  background: rgba(124, 140, 255, 0.13); border: 1px solid rgba(148, 163, 255, 0.3); color: #dce3ff;
+  transition: background .15s, border-color .15s, color .15s, transform .15s;
 }
-.person-ext-pill:hover { background: rgba(245, 179, 1, 0.2); border-color: var(--gold); transform: translateY(-1px); }
+.person-ext-pill:hover { background: rgba(124, 140, 255, 0.24); border-color: rgba(165, 180, 252, 0.6); color: #ffffff; transform: translateY(-1px); }
 .person-bio-wrap { margin-top: .5rem; }
 .person-bio { margin: 0; color: #d4d4de; font-size: .92rem; line-height: 1.65; }
 .person-bio p { margin: 0 0 .65rem; }
@@ -1562,8 +1562,8 @@ body.ww-active .ww-overlay {
 .filmo-sort-opt:hover { background: rgba(255,255,255,0.07); }
 
 .filmo-tabs {
-  position: relative; display: inline-flex; flex-wrap: wrap; gap: .45rem;
-  margin: .15rem 0 1.2rem; padding: 2px 0;
+  position: relative; display: inline-flex; flex-wrap: wrap; gap: .7rem;
+  margin: .3rem 0 1.35rem; padding: 2px 0;
   overflow: visible; max-width: 100%;
 }
 .filmo-tab-indicator {

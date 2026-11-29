@@ -1583,11 +1583,14 @@ body.ww-active .ww-overlay {
   position: relative; z-index: 1; flex: none;
   padding: .42rem .95rem; border-radius: 999px; border: 1px solid var(--line);
   background: rgba(255,255,255,0.04); color: var(--dim); font-size: .84rem; font-weight: 600;
-  cursor: pointer; transition: color .2s ease, border-color .2s ease, background .2s ease;
+  cursor: pointer; transition: color .1s ease, border-color .2s ease, background .2s ease;
 }
 .filmo-tab small { opacity: .75; margin-left: 3px; font-weight: 500; }
 .filmo-tab:hover { color: var(--ink); border-color: rgba(255,255,255,0.25); }
-.filmo-tab.on { background: transparent; border-color: transparent; color: var(--gold-ink); }
+.filmo-tab.on {
+  background: transparent; border-color: transparent; color: var(--gold-ink);
+  transition: color .14s ease .16s, border-color .2s ease, background .2s ease;
+}
 .filmo-tab.on small { opacity: .9; }
 
 .filmo-grid {

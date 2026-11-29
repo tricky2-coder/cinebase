@@ -419,7 +419,7 @@
     const heroH = Number(heroEl.dataset.baseH) || 144;
     const promptH = (wwPinPrompt && !wwPinPrompt.hidden && wwPinPrompt.offsetHeight) ? wwPinPrompt.offsetHeight : 205;
 
-    // Unified centered group across ALL mobile screens (pure GPU layout-viewport transform, zero scroll-loop)
+    // Unified centered group across ALL mobile screens (real top + scale, zero scroll-loop)
     const topSafe = 56;
     const availH = Math.max(160, vh - topSafe - 14);
     const heroScaleBase = 1.15;
@@ -441,21 +441,21 @@
     heroEl.dataset.itemCenterY = baseY;
     heroEl.style.zIndex = '9999';
     heroEl.style.transition = animatePrompt
-      ? 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)'
+      ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)'
       : 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1)';
     heroEl.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(${heroFinalScale})`;
 
     if (wwPinPrompt) {
       wwPinPrompt.style.transformOrigin = 'top center';
-      wwPinPrompt.style.top = '0px';
       wwPinPrompt.style.transition = animatePrompt
-        ? 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
+        ? 'top 0.32s cubic-bezier(0.22, 1, 0.36, 1), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease'
         : 'none';
-      wwPinPrompt.style.transform = `translate3d(-50%, ${Math.round(promptTop)}px, 0) scale(${unitScale})`;
+      wwPinPrompt.style.top = `${Math.round(promptTop)}px`;
+      wwPinPrompt.style.transform = `translateX(-50%) scale(${unitScale})`;
       if (!animatePrompt) {
         requestAnimationFrame(() => {
           if (wwPinPrompt) {
-            wwPinPrompt.style.transition = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+            wwPinPrompt.style.transition = 'top 0.32s cubic-bezier(0.22, 1, 0.36, 1), transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
           }
         });
       }
@@ -493,14 +493,16 @@
     if (window.innerWidth <= 680) {
       const vv = window.visualViewport;
       const vh = vv ? vv.height : window.innerHeight;
-      // Ignore caret/tap focus micro-shifts (< 20px) so clicking PIN box 2/3/4 never causes an oscillation loop
-      if (Math.abs(vh - lastPinVh) < 20) return;
+      // Only transition on genuine keyboard open/close (>= 48px height jump)
+      if (Math.abs(vh - lastPinVh) < 48) return;
     }
     if (pinResizeTimer) clearTimeout(pinResizeTimer);
     pinResizeTimer = setTimeout(() => {
       pinResizeTimer = 0;
-      if (isHeroPinActive && pendingPinHeroItem) layoutHeroPinGroup(pendingPinHeroItem, true);
-    }, 65);
+      if (!isHeroPinActive || !pendingPinHeroItem) return;
+      if (window.innerWidth <= 680 && wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
+      layoutHeroPinGroup(pendingPinHeroItem, true);
+    }, 140);
   }
 
   function bindPinViewport(on) {
@@ -1228,9 +1230,8 @@
   if (wwPinDigits && wwPinDigits.length) {
     wwPinDigits.forEach((digitInput, idx) => {
       digitInput.addEventListener('focus', () => {
-        if (window.innerWidth <= 680) {
-          if (wwModal && wwModal.scrollTop) wwModal.scrollTop = 0;
-          if (window.scrollY) window.scrollTo(0, 0);
+        if (window.innerWidth <= 680 && wwModal && wwModal.scrollTop) {
+          wwModal.scrollTop = 0;
         }
       });
 

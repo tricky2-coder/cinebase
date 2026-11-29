@@ -324,12 +324,17 @@ router.get('/browse', async (req, res) => {
   const sorts = { rating: 'rating DESC', new: 'id DESC', year: 'release_year DESC', title: 'title COLLATE NOCASE' };
   const sort = sorts[req.query.sort] ? req.query.sort : 'rating';
   const clause = where.length ? 'WHERE ' + where.join(' AND ') : '';
-  const total = (await db.get(`SELECT COUNT(*) c FROM titles ${clause}`, p)).c;
+  const [totalRow, genreRows, langRows] = await Promise.all([
+    db.get(`SELECT COUNT(*) c FROM titles ${clause}`, p),
+    db.all('SELECT DISTINCT genre FROM titles ORDER BY genre'),
+    db.all('SELECT DISTINCT language FROM titles ORDER BY language')
+  ]);
+  const total = totalRow.c;
   const pages = Math.max(1, Math.ceil(total / BROWSE_PAGE_SIZE));
   const page = Math.min(Math.max(1, parseInt(req.query.page, 10) || 1), pages);
-  const items = (await db.all(`SELECT ${CARD_COLS} FROM titles ${clause} ORDER BY ${sorts[sort]}, id LIMIT @lim OFFSET @off`, { ...p, lim: BROWSE_PAGE_SIZE, off: (page - 1) * BROWSE_PAGE_SIZE }));
-  const genres = (await db.all('SELECT DISTINCT genre FROM titles ORDER BY genre')).map(r => r.genre);
-  const languages = (await db.all('SELECT DISTINCT language FROM titles ORDER BY language')).map(r => r.language);
+  const items = await db.all(`SELECT ${CARD_COLS} FROM titles ${clause} ORDER BY ${sorts[sort]}, id LIMIT @lim OFFSET @off`, { ...p, lim: BROWSE_PAGE_SIZE, off: (page - 1) * BROWSE_PAGE_SIZE });
+  const genres = genreRows.map(r => r.genre);
+  const languages = langRows.map(r => r.language);
   const heading = q ? `Results for "${q}"` : req.query.type === 'Movie' ? 'Movies' : req.query.type === 'Series' ? 'Series' : req.query.genre || (req.query.source === 'plex' ? 'On Your Plex' : 'Your CineBase');
   const qs = new URLSearchParams(req.query);
   qs.delete('page');
@@ -511,12 +516,28 @@ function unwrapFlixSegment(body) {
   return { body: out, unwrapped: true };
 }
 
+function isSafeProxyUrl(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false;
+    if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(h)) return false;
+    const m172 = h.match(/^172\.(\d+)\./);
+    if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return false;
+    const m100 = h.match(/^100\.(\d+)\./);
+    if (m100 && Number(m100[1]) >= 64 && Number(m100[1]) <= 127) return false;
+    if (h === '::1' || /^(fe80:|fc00:|fd)/i.test(h)) return false;
+    return true;
+  } catch { return false; }
+}
+
 // Lightweight HLS / subtitle proxy to attach Referer headers, decrypt FlixCloud manifests, and bypass CORS
 router.get('/api/anime/proxy', async (req, res) => {
   const targetUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
   const referer = typeof req.query.referer === 'string' ? req.query.referer.trim() : '';
   const playlistKey = typeof req.query.key === 'string' ? req.query.key.trim() : '';
-  if (!/^https?:\/\//i.test(targetUrl)) {
+  if (!isSafeProxyUrl(targetUrl)) {
     return res.status(400).send('Invalid URL');
   }
 
@@ -529,9 +550,26 @@ router.get('/api/anime/proxy', async (req, res) => {
       try { headers['Origin'] = new URL(referer).origin; } catch {}
     }
 
-    const upstream = await fetch(targetUrl, { headers, signal: AbortSignal.timeout(15000) });
-    if (!upstream.ok) {
-      return res.status(upstream.status).send(`Upstream error ${upstream.status}`);
+    let curUrl = targetUrl;
+    let upstream = null;
+    for (let hop = 0; hop < 4; hop++) {
+      upstream = await fetch(curUrl, { headers, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const loc = upstream.headers.get('location');
+        if (!loc) break;
+        const nextUrl = new URL(loc, curUrl).href;
+        if (!isSafeProxyUrl(nextUrl)) return res.status(403).send('Blocked redirect target');
+        curUrl = nextUrl;
+        continue;
+      }
+      break;
+    }
+    if (!upstream || !upstream.ok) {
+      return res.status(upstream ? upstream.status : 502).send(`Upstream error ${upstream ? upstream.status : 502}`);
+    }
+    const contentLen = Number(upstream.headers.get('content-length') || 0);
+    if (contentLen > 50 * 1024 * 1024) {
+      return res.status(413).send('Payload too large');
     }
 
     const contentType = upstream.headers.get('content-type') || 'application/octet-stream';

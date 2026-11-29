@@ -1,12 +1,31 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const { rateLimit } = require('express-rate-limit');
 const db = require('../db');
 const tmdb = require('../services/tmdb');
 const anilist = require('../services/anilist');
-const { requireUser } = require('../middleware/auth');
+const { requireUser, safeNext } = require('../middleware/auth');
 
 const router = express.Router();
 router.use(requireUser);
+
+const safeInternalHref = v => (typeof v === 'string' && /^\/(?![\/\\])/.test(v.trim()) ? v.trim() : null);
+const safeMediaUrl = v => {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  if (!s) return null;
+  return (/^https?:\/\//i.test(s) || /^\/(?![\/\\])/.test(s)) ? s : null;
+};
+
+const pinLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 15,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: req => String(req.session?.user?.id || req.ip),
+  handler: (req, res) => res.status(429).json({ error: 'Too many incorrect PIN attempts. Try again in 10 minutes.' })
+});
 
 const AVATAR_PRESETS = [
   { id: 'alien', name: 'Alien', path: '/profiles/avatars/alien.svg' },
@@ -36,7 +55,7 @@ const AVATAR_PRESETS = [
 
 // "Who's Watching?" route
 router.get('/whos-watching', (req, res) => {
-  const dest = req.query.next || '/';
+  const dest = safeNext(req.query.next) || '/';
   const redirectUrl = `${dest}${dest.includes('?') ? '&' : '?'}whosWatching=1`;
   res.redirect(redirectUrl);
 });
@@ -107,7 +126,7 @@ router.post('/api/profiles', async (req, res) => {
 });
 
 // Switch active profile (with PIN validation if locked or when exiting kids)
-router.post('/api/profiles/:id/switch', async (req, res) => {
+router.post('/api/profiles/:id/switch', pinLimiter, async (req, res) => {
   try {
     const profile = await db.get('SELECT * FROM profiles WHERE id = ? AND user_id = ?', req.params.id, req.session.user.id);
     if (!profile) return res.status(404).json({ error: 'Profile not found' });
@@ -315,8 +334,10 @@ router.post('/api/watchlist', async (req, res) => {
   try {
     const profileId = req.session.activeProfileId;
     const { media_type, media_id, title, poster_url, release_year, rating, href } = req.body;
-    if (!media_type || !media_id || !title || !href) {
-      return res.status(400).json({ error: 'Missing required media fields' });
+    const cleanHref = safeInternalHref(href);
+    const cleanPoster = safeMediaUrl(poster_url);
+    if (!media_type || !media_id || !title || !cleanHref) {
+      return res.status(400).json({ error: 'Missing or invalid media fields' });
     }
     // Check if exists -> toggle delete/insert
     const exists = await db.get(
@@ -330,7 +351,7 @@ router.post('/api/watchlist', async (req, res) => {
     await db.run(
       `INSERT INTO watchlists (profile_id, user_id, media_type, media_id, title, poster_url, release_year, rating, href)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      profileId, req.session.user.id, media_type, String(media_id), title, poster_url, release_year, rating, href
+      profileId, req.session.user.id, media_type, String(media_id), String(title).slice(0, 240), cleanPoster, release_year, rating, cleanHref
     );
     res.json({ saved: true, inWatchlist: true });
   } catch (e) {
@@ -449,8 +470,8 @@ router.post('/api/people/follow', async (req, res) => {
     const source = req.body.source === 'anime' ? 'anime' : req.body.source === 'tmdb' ? 'tmdb' : null;
     const personId = String(req.body.person_id || '').trim();
     const name = String(req.body.name || '').trim();
-    const photo = req.body.photo ? String(req.body.photo).trim() : null;
-    const href = String(req.body.href || '').trim();
+    const photo = safeMediaUrl(req.body.photo);
+    const href = safeInternalHref(req.body.href);
     const latestId = req.body.latest_work_id ? String(req.body.latest_work_id).trim() : null;
     const latestTitle = req.body.latest_work_title ? String(req.body.latest_work_title).trim() : null;
     const latestDate = req.body.latest_work_date ? String(req.body.latest_work_date).trim() : null;
@@ -593,8 +614,10 @@ router.post('/api/history', async (req, res) => {
     const profileId = req.session.activeProfileId;
     if (!profileId) return res.status(401).json({ error: 'No active profile' });
     const { media_type, media_id, title, poster_url, href, season, episode, progress_seconds, duration_seconds } = req.body;
-    if (!media_type || !media_id || !title || !href) {
-      return res.status(400).json({ error: 'Missing required media fields' });
+    const cleanHref = safeInternalHref(href);
+    const cleanPoster = safeMediaUrl(poster_url) || '';
+    if (!media_type || !media_id || !title || !cleanHref) {
+      return res.status(400).json({ error: 'Missing or invalid media fields' });
     }
     const exists = await db.get(
       'SELECT id FROM watch_history WHERE profile_id = ? AND media_type = ? AND media_id = ?',
@@ -604,13 +627,13 @@ router.post('/api/history', async (req, res) => {
       await db.run(
         `UPDATE watch_history SET title = ?, poster_url = ?, href = ?, season = ?, episode = ?, progress_seconds = ?, duration_seconds = ?, updated_at = datetime('now')
          WHERE id = ?`,
-        title, poster_url || '', href, season || null, episode || null, progress_seconds || 0, duration_seconds || 0, exists.id
+        String(title).slice(0, 240), cleanPoster, cleanHref, season || null, episode || null, progress_seconds || 0, duration_seconds || 0, exists.id
       );
     } else {
       await db.run(
         `INSERT INTO watch_history (profile_id, user_id, media_type, media_id, title, poster_url, href, season, episode, progress_seconds, duration_seconds)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        profileId, req.session.user.id, media_type, String(media_id), title, poster_url || '', href, season || null, episode || null, progress_seconds || 0, duration_seconds || 0
+        profileId, req.session.user.id, media_type, String(media_id), String(title).slice(0, 240), cleanPoster, cleanHref, season || null, episode || null, progress_seconds || 0, duration_seconds || 0
       );
     }
     res.json({ success: true });

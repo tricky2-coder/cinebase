@@ -90,7 +90,7 @@ app.use(session({
 }));
 
 // Re-read the signed-in account on page/profile requests (skip redundant DB round-trips on high-frequency media/stream/proxy endpoints)
-const LIGHT_ENDPOINTS_RE = /^\/(?:api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|media\/plex-art|preview\/|episodes\/|suggest$)/;
+const LIGHT_ENDPOINTS_RE = /^\/(?:api\/anime\/proxy|api\/v1\/streams\/proxy|api\/anime\/watch|api\/media\/watch|media\/plex-art|preview\/|episodes\/|suggest$)/;
 app.use(async (req, res, next) => {
   if (req.session.user && !LIGHT_ENDPOINTS_RE.test(req.path)) {
     const [fresh, profilesList] = await Promise.all([
@@ -137,6 +137,9 @@ app.use((req, res, next) => {
 });
 
 app.use('/', require('./routes/auth'));
+// JSON API for the TV / mobile apps. Must come before the routers that redirect anonymous visitors to /login.
+app.use('/api/v1', require('./routes/api-v1'));
+app.use('/', require('./routes/pair'));
 app.use('/dashboard', requireAdmin, require('./routes/dashboard'));
 app.use('/titles', requireAdmin, require('./routes/titles'));
 app.use('/users', requireAdmin, require('./routes/users'));
@@ -146,6 +149,12 @@ app.use('/', requireUser, require('./routes/site')); // the movie site — any s
 
 app.use((req, res) => res.status(404).render('error', { title: 'Not found', message: 'Page not found.' }));
 app.use((err, req, res, next) => {
+  // App clients always get JSON (e.g. a malformed JSON body is rejected before reaching the /api/v1 router)
+  if (req.path.startsWith('/api/v1/')) {
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json' });
+    console.error('[CineBase API Error]', req.method, req.url, err);
+    return res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : 'server_error' });
+  }
   console.error('[CineBase 500 Error]', req.method, req.url, err);
   res.status(500).render('error', {
     title: 'Something Went Wrong',

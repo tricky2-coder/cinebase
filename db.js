@@ -46,6 +46,7 @@ function localBackend() {
     },
     async exec(sql) { conn.exec(sql); }
   };
+  api.runOnce = api.run; // local file: no network, nothing to retry
   return {
     ...api,
     kind: 'local',
@@ -85,6 +86,13 @@ function tursoBackend() {
         const rs = await target.execute(bind(sql, a));
         return { changes: rs.rowsAffected, lastInsertRowid: rs.lastInsertRowid == null ? null : Number(rs.lastInsertRowid) };
       });
+    },
+    // Writes whose effect must happen exactly once (compare-and-swap, consume-once). Not retried:
+    // a connection reset can arrive after the server already committed, and a blind retry would
+    // then match 0 rows and report failure for a write that succeeded.
+    async runOnce(sql, ...a) {
+      const rs = await target.execute(bind(sql, a));
+      return { changes: rs.rowsAffected, lastInsertRowid: rs.lastInsertRowid == null ? null : Number(rs.lastInsertRowid) };
     },
     async exec(sql) { return withTursoRetry(() => target.executeMultiple(sql)); }
   });
@@ -222,6 +230,36 @@ async function init() {
       created_at   TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE(profile_id, source, person_id, media_id)
     );
+
+    -- TV / app sign-in by code: the device shows user_code (and a QR), a signed-in browser approves it at /pair
+    CREATE TABLE IF NOT EXISTS device_auth_codes (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      device_code_hash TEXT NOT NULL UNIQUE,          -- sha256 of the secret the device polls with
+      user_code        TEXT NOT NULL,                  -- 6 chars, stored without the dash (e.g. K7M9XP)
+      device_name      TEXT,
+      platform         TEXT,
+      status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','denied','consumed')),
+      user_id          INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      expires_at       INTEGER NOT NULL,               -- epoch ms
+      last_polled_at   INTEGER,                        -- epoch ms, enforces the poll interval
+      created_at       TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- One row per signed-in app/device. Holds the (hashed) rotating refresh token.
+    CREATE TABLE IF NOT EXISTS api_tokens (
+      id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id            INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      active_profile_id  INTEGER REFERENCES profiles(id) ON DELETE SET NULL,
+      refresh_token_hash TEXT NOT NULL,
+      prev_refresh_token_hash TEXT,                    -- the token before the last rotation (reuse detection)
+      rotated_at         INTEGER,                      -- epoch ms of the last rotation
+      device_name        TEXT,
+      platform           TEXT,
+      expires_at         INTEGER NOT NULL,             -- epoch ms (sliding 90 days)
+      last_used_at       INTEGER,
+      created_at         TEXT NOT NULL DEFAULT (datetime('now')),
+      revoked_at         INTEGER
+    );
   `);
 
   // Media / integration columns — added via migration so existing databases upgrade in place
@@ -256,6 +294,12 @@ async function init() {
       await db.exec(`ALTER TABLE followed_people ADD COLUMN ${col} ${type}`).catch(ignoreRace(/duplicate column/i));
     }
   }
+  const tokenCols = (await db.all('PRAGMA table_info(api_tokens)')).map(c => c.name);
+  for (const [col, type] of Object.entries({ prev_refresh_token_hash: 'TEXT', rotated_at: 'INTEGER' })) {
+    if (!tokenCols.includes(col)) {
+      await db.exec(`ALTER TABLE api_tokens ADD COLUMN ${col} ${type}`).catch(ignoreRace(/duplicate column/i));
+    }
+  }
   await db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_titles_plex ON titles(plex_rating_key) WHERE plex_rating_key IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_titles_genre ON titles(genre);
@@ -267,6 +311,9 @@ async function init() {
     CREATE INDEX IF NOT EXISTS idx_watchlists_profile_id ON watchlists(profile_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_followed_people_profile ON followed_people(profile_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_person_notif_profile ON person_notifications(profile_id, is_read, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_device_codes_user_code ON device_auth_codes(user_code, status);
+    CREATE INDEX IF NOT EXISTS idx_device_codes_expires ON device_auth_codes(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
   `);
 
   // One record per IMDb ID. Existing duplicates must be merged by hand before the index can be created.

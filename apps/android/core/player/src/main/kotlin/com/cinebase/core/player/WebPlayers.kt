@@ -1,0 +1,286 @@
+package com.cinebase.core.player
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.ByteArrayInputStream
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** What the sniffer captured from an embed page. */
+data class SniffResult(
+    val url: String,
+    val isHls: Boolean,
+    val headers: Map<String, String>,
+    val subtitles: List<String>,
+)
+
+private fun emptyResponse() = WebResourceResponse(
+    "text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)),
+)
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun WebView.applyPlayerSettings(userAgent: String, loadImages: Boolean) {
+    settings.apply {
+        javaScriptEnabled = true
+        domStorageEnabled = true
+        mediaPlaybackRequiresUserGesture = false
+        userAgentString = userAgent
+        loadsImagesAutomatically = loadImages
+        blockNetworkImage = !loadImages
+        // Pop-ups go to onCreateWindow, which refuses them
+        setSupportMultipleWindows(true)
+        javaScriptCanOpenWindowsAutomatically = false
+        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        cacheMode = WebSettings.LOAD_DEFAULT
+    }
+    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    webChromeClient = object : WebChromeClient() {
+        override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean = false
+    }
+}
+
+/**
+ * Ad redirects replace the whole page. Allow the embed's own host (and server-side redirects,
+ * e.g. to its CDN); refuse any other top-level navigation. Sub-frames are left alone.
+ */
+private fun isBlockedNavigation(request: WebResourceRequest, pageHost: String): Boolean {
+    if (!request.isForMainFrame || request.isRedirect) return false
+    val host = request.url.host ?: return true
+    return host != pageHost && !host.endsWith(".$pageHost")
+}
+
+/**
+ * Stage A (plan.md §3.3): load an embed page in a hidden WebView and capture the first HLS/MP4
+ * request it makes, with the headers the stream host expects, so ExoPlayer can play it natively.
+ *
+ * Create with an Activity context and keep [view] attached (full size, alpha 0, behind an
+ * opaque loading screen): some players don't start in a detached or 1-pixel WebView.
+ * Call [sniff] on the main thread; [destroy] when done.
+ */
+class MediaSniffer(context: Context) {
+    val view: WebView = WebView(context)
+    private val userAgent: String = UserAgents.browser(view.settings.userAgentString)
+
+    init {
+        view.applyPlayerSettings(userAgent, loadImages = false)
+        view.alpha = 0f
+        view.isFocusable = false
+        view.isFocusableInTouchMode = false
+    }
+
+    /** @return the stream, or null if none was seen within [timeoutMs] (then use Stage B). */
+    suspend fun sniff(pageUrl: String, timeoutMs: Long = 5_000): SniffResult? {
+        val pageHost = pageUrl.toHttpUrlOrNull()?.host ?: return null
+        val pageOrigin = pageUrl.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}/" } ?: return null
+        val found = CompletableDeferred<SniffResult>()
+        val subtitles = CopyOnWriteArrayList<String>()
+
+        view.webViewClient = object : WebViewClient() {
+            // Runs on a WebView background thread
+            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val url = request.url.toString()
+                if (AdBlocklist.isBlocked(request.url.host)) return emptyResponse()
+                if (SniffRules.isSubtitle(url)) {
+                    subtitles += url
+                    return null
+                }
+                if (!found.isCompleted && SniffRules.isMedia(url)) {
+                    val headers = LinkedHashMap<String, String>()
+                    request.requestHeaders?.forEach { (name, value) ->
+                        if (name.lowercase() in SniffRules.FORWARDED_HEADERS && !name.equals("User-Agent", ignoreCase = true)) headers[name] = value
+                    }
+                    if (headers.keys.none { it.equals("Referer", ignoreCase = true) }) headers["Referer"] = pageOrigin
+                    CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }?.let { headers["Cookie"] = it }
+                    found.complete(SniffResult(url, SniffRules.isHls(url), headers, subtitles.toList()))
+                    // Don't let the page use the stream URL itself: some hosts hand out one-time links
+                    return emptyResponse()
+                }
+                return null
+            }
+
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean =
+                isBlockedNavigation(request, pageHost)
+
+            override fun onPageFinished(v: WebView, url: String?) {
+                v.evaluateJavascript(MUTE_JS, null)
+            }
+        }
+        view.loadUrl(pageUrl)
+        return try {
+            withTimeoutOrNull(timeoutMs) { found.await() }?.let { it.copy(subtitles = it.subtitles.ifEmpty { subtitles.toList() }) }
+        } finally {
+            view.stopLoading()
+            view.loadUrl("about:blank")
+        }
+    }
+
+    /** Headers + UA to replay when ExoPlayer fetches a sniffed stream. */
+    fun toStream(result: SniffResult): ResolvedStream = ResolvedStream(
+        url = result.url,
+        isHls = result.isHls,
+        headers = result.headers,
+        userAgent = userAgent,
+        subtitles = result.subtitles.map { SubtitleTrack(it, label = null, isDefault = false) },
+    )
+
+    fun destroy() {
+        view.stopLoading()
+        view.destroy()
+    }
+
+    private companion object {
+        const val MUTE_JS = "document.querySelectorAll('video,audio').forEach(function(m){m.muted=true;});"
+    }
+}
+
+/**
+ * Stage B (plan.md §3.3): the embed page itself, full screen, with pop-ups refused, off-site
+ * redirects blocked and known ad hosts answered with nothing. Remote keys: the WebView turns the
+ * D-pad into arrow keys (which most embed players use for seeking); play/pause/fast-forward/rewind
+ * media keys are mapped by [handleMediaKey]. Progress comes from the embed's own player events
+ * (Vidy / P-Stream post them to the page) or, failing that, from polling a <video> element.
+ */
+@SuppressLint("JavascriptInterface", "AddJavascriptInterface")
+class ShieldedWebPlayer(context: Context, private val listener: Listener) {
+
+    interface Listener {
+        fun onProgress(positionSeconds: Double, durationSeconds: Double)
+        fun onEnded()
+    }
+
+    val view: WebView = WebView(context)
+    private val main = Handler(Looper.getMainLooper())
+    private var pageHost: String = ""
+    private var destroyed = false
+
+    private val poll = object : Runnable {
+        override fun run() {
+            if (destroyed) return
+            view.evaluateJavascript(POLL_JS) { result -> parsePoll(result) }
+            main.postDelayed(this, 5_000)
+        }
+    }
+
+    init {
+        view.applyPlayerSettings(UserAgents.browser(view.settings.userAgentString), loadImages = true)
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
+        // Only primitives cross this bridge, and it only reports playback time
+        view.addJavascriptInterface(Bridge(), "CineBridge")
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (AdBlocklist.isBlocked(request.url.host)) emptyResponse() else null
+
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean =
+                isBlockedNavigation(request, pageHost)
+
+            override fun onPageFinished(v: WebView, url: String?) {
+                v.evaluateJavascript(BRIDGE_JS, null)
+            }
+        }
+        view.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN && keyCode in MEDIA_KEYS) {
+                handleMediaKey(keyCode)
+                true
+            } else false
+        }
+    }
+
+    fun load(url: String) {
+        pageHost = url.toHttpUrlOrNull()?.host ?: ""
+        view.loadUrl(url)
+        main.removeCallbacks(poll)
+        main.postDelayed(poll, 5_000)
+    }
+
+    /** Play/pause and ±10 s for remote media keys. Falls back to keyboard keys for players in iframes. */
+    fun handleMediaKey(keyCode: Int) {
+        val (script, fallbackKey) = when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE ->
+                "(function(){var v=document.querySelector('video');if(!v)return 'none';if(v.paused)v.play();else v.pause();return 'ok';})()" to KeyEvent.KEYCODE_SPACE
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD ->
+                "(function(){var v=document.querySelector('video');if(!v)return 'none';v.currentTime=Math.min(v.duration||1e9,v.currentTime+10);return 'ok';})()" to KeyEvent.KEYCODE_DPAD_RIGHT
+            KeyEvent.KEYCODE_MEDIA_REWIND ->
+                "(function(){var v=document.querySelector('video');if(!v)return 'none';v.currentTime=Math.max(0,v.currentTime-10);return 'ok';})()" to KeyEvent.KEYCODE_DPAD_LEFT
+            else -> return
+        }
+        view.evaluateJavascript(script) { result ->
+            if (result == null || result.contains("none")) {
+                view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, fallbackKey))
+                view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, fallbackKey))
+            }
+        }
+    }
+
+    fun destroy() {
+        destroyed = true
+        main.removeCallbacks(poll)
+        view.stopLoading()
+        view.removeJavascriptInterface("CineBridge")
+        view.destroy()
+    }
+
+    private fun parsePoll(result: String?) {
+        // evaluateJavascript returns a JSON string literal, e.g. "\"12.5,1440,false\""
+        val parts = result?.trim('"')?.split(',') ?: return
+        if (parts.size < 3) return
+        val position = parts[0].toDoubleOrNull() ?: return
+        val duration = parts[1].toDoubleOrNull() ?: return
+        if (position >= 0 && duration > 0 && duration.isFinite()) listener.onProgress(position, duration)
+        if (parts[2] == "true") listener.onEnded()
+    }
+
+    private inner class Bridge {
+        // Called on the WebView's JavaBridge thread
+        @JavascriptInterface
+        fun onPlayerEvent(event: String?, time: Double, duration: Double) {
+            main.post {
+                if (destroyed) return@post
+                if (time >= 0 && duration > 0 && duration.isFinite()) listener.onProgress(time, duration)
+                if (event == "ended" || event == "complete") listener.onEnded()
+            }
+        }
+    }
+
+    private companion object {
+        val MEDIA_KEYS = setOf(
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND,
+        )
+
+        // Vidy / P-Stream post { type: 'PLAYER_EVENT', data: { event, currentTime, duration } } or
+        // { type: 'pstream', event, time, duration } to their parent; as the top page, that is us.
+        // Only three numbers/strings are forwarded, never the whole message.
+        const val BRIDGE_JS = """
+(function(){
+  if (window.__cineBridge) return; window.__cineBridge = true;
+  window.addEventListener('message', function(e){
+    try {
+      var d = e.data; if (typeof d === 'string') d = JSON.parse(d);
+      if (!d || typeof d !== 'object' || d.type === 'MEDIA_DATA') return;
+      var s = (d.data && typeof d.data === 'object') ? d.data : d;
+      var ev = s.event || d.event; if (typeof ev !== 'string') return;
+      var t = s.currentTime != null ? s.currentTime : (d.currentTime != null ? d.currentTime : d.time);
+      var dur = s.duration != null ? s.duration : d.duration;
+      CineBridge.onPlayerEvent(String(ev), Number(t) >= 0 ? Number(t) : -1, Number(dur) > 0 ? Number(dur) : -1);
+    } catch (x) {}
+  });
+})();"""
+
+        const val POLL_JS =
+            "(function(){var v=document.querySelector('video');if(!v)return '';return v.currentTime+','+v.duration+','+v.ended;})()"
+    }
+}

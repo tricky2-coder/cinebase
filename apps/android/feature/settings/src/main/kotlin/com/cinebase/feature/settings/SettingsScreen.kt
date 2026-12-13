@@ -1,0 +1,90 @@
+package com.cinebase.feature.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.ListItem
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.cinebase.core.data.AppPreferences
+import com.cinebase.core.data.PreferredServer
+import com.cinebase.core.data.SessionRepository
+import com.cinebase.core.model.Profile
+import com.cinebase.core.model.User
+import com.cinebase.core.ui.CineColors
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(
+    user: User,
+    profile: Profile,
+    prefs: AppPreferences,
+    session: SessionRepository,
+    serverUrl: String,
+    appVersion: String,
+) {
+    val server by prefs.preferredServer.collectAsStateWithLifecycle()
+    val autoNext by prefs.autoNext.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var confirmSignOut by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().background(CineColors.Background).padding(horizontal = 48.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 16.dp))
+        Column(Modifier.width(640.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ListItem(
+                selected = false,
+                onClick = { session.showProfilePicker() },
+                headlineContent = { Text("Switch profile") },
+                supportingContent = { Text("Watching as ${profile.name}${if (profile.isKids) " (Kids)" else ""}") },
+            )
+            ListItem(
+                selected = false,
+                onClick = {
+                    val all = PreferredServer.entries
+                    prefs.setPreferredServer(all[(all.indexOf(server) + 1) % all.size])
+                },
+                headlineContent = { Text("Default server") },
+                supportingContent = { Text("Tried first when you press Play. Press to change.") },
+                trailingContent = { Text(server.label) },
+            )
+            ListItem(
+                selected = false,
+                onClick = { prefs.setAutoNext(!autoNext) },
+                headlineContent = { Text("Play next episode automatically") },
+                trailingContent = { Text(if (autoNext) "On" else "Off") },
+            )
+            // Kids profiles can't sign the device out (a parent would have to pair it again)
+            if (!profile.isKids) {
+                ListItem(
+                    selected = false,
+                    onClick = {
+                        if (confirmSignOut) scope.launch { session.signOut() } else confirmSignOut = true
+                    },
+                    headlineContent = { Text(if (confirmSignOut) "Press again to sign out" else "Sign out of this TV") },
+                    supportingContent = { Text("Signed in as ${user.name.ifBlank { user.username }}") },
+                )
+            }
+        }
+        Text(
+            "Server: $serverUrl · Version $appVersion",
+            color = CineColors.Muted,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(top = 24.dp),
+        )
+    }
+}

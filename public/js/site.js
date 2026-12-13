@@ -781,7 +781,8 @@
 
       const res = await fetch(`/api/profiles/${id}/switch`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({})
       });
 
       if (res.ok) {
@@ -815,10 +816,15 @@
           }, 350);
         }
       } else {
+        const errData = await res.json().catch(() => ({}));
         isSwitchingProfile = false;
         resetProfileSelectionAnimations();
+        if (errData.pinRequired && targetProfile && targetEl) {
+          startHeroPinChallenge(targetProfile, targetEl, !targetProfile.has_pin);
+          return;
+        }
         if (wwSelectSub) {
-          wwSelectSub.textContent = 'Could not switch profile right now. Please try again.';
+          wwSelectSub.textContent = errData.error || 'Could not switch profile right now. Please try again.';
           wwSelectSub.style.display = 'block';
         }
       }

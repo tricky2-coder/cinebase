@@ -116,11 +116,12 @@ router.post('/api/profiles/:id/switch', pinLimiter, async (req, res) => {
       userId: req.session.user.id,
       currentProfile: req.session.activeProfile,
       targetId: req.params.id,
-      pin: req.body.pin,
-      authProfileId: req.body.authProfileId
+      pin: req.body?.pin,
+      authProfileId: req.body?.authProfileId
     });
     req.session.activeProfileId = profile.id;
     req.session.activeProfile = profile;
+    await new Promise((resolve, reject) => req.session.save(err => (err ? reject(err) : resolve())));
     res.json({ success: true, profile });
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message, ...e.extra });

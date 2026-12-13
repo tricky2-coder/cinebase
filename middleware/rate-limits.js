@@ -12,11 +12,13 @@ const accountOrIp = req => {
 
 const json429 = msg => (req, res) => res.status(429).json({ error: msg });
 
-// Wrong PIN attempts on profile switch (web + app share one counter per account)
+// Wrong PIN attempts on profile switch (web + app share one counter per account).
+// Skip requests without a PIN so unlocked profile switches are never blocked.
 const pinLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   limit: 15,
   skipSuccessfulRequests: true,
+  skip: req => !String(req.body?.pin ?? '').trim(),
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   keyGenerator: accountOrIp,

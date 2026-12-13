@@ -166,6 +166,7 @@ router.post('/profiles/:id/switch', noStore, requireApiUser, pinLimiter, h(async
   if (via === 'session') {
     req.session.activeProfileId = profile.id;
     req.session.activeProfile = profile;
+    await new Promise((resolve, reject) => req.session.save(err => (err ? reject(err) : resolve())));
     return res.json({ success: true, profile });
   }
   await tokens.setTokenProfile(tokenId, profile.id);

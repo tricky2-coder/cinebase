@@ -42,21 +42,30 @@ async function verifyProfileSwitch({ userId, currentProfile, targetId, pin, auth
     if (!inputPin) throw fail(403, 'PIN required', { pinRequired: true });
     if (!(await bcrypt.compare(inputPin, profile.pin))) throw fail(401, 'Incorrect PIN', { incorrectPin: true });
   } else if (isExitingKids) {
-    if (!inputPin) throw fail(403, 'Adult PIN required to exit Kids profile', { pinRequired: true });
     // Only an *adult* profile's PIN unlocks: a Kids profile may have its own PIN, and that must
     // not be accepted as the way out of Kids mode.
-    let adultWithPin = null;
+    let adultCandidates = [];
     if (authProfileId) {
-      adultWithPin = await db.get('SELECT * FROM profiles WHERE id = ? AND user_id = ? AND is_kids = 0 AND pin IS NOT NULL', authProfileId, userId);
+      const specific = await db.get('SELECT * FROM profiles WHERE id = ? AND user_id = ? AND is_kids = 0 AND pin IS NOT NULL', authProfileId, userId);
+      if (specific) adultCandidates = [specific];
     }
-    if (!adultWithPin) {
-      adultWithPin = await db.get('SELECT * FROM profiles WHERE user_id = ? AND is_kids = 0 AND pin IS NOT NULL LIMIT 1', userId);
+    if (!adultCandidates.length) {
+      adultCandidates = await db.all('SELECT * FROM profiles WHERE user_id = ? AND is_kids = 0 AND pin IS NOT NULL', userId);
     }
-    // Kids profiles can only be created while a PIN-locked adult exists; if that no longer holds,
-    // refuse rather than let any PIN through.
-    if (!adultWithPin) throw fail(403, 'No adult profile has a PIN. Sign in again on the website to leave Kids mode.');
-    if (!(await bcrypt.compare(inputPin, adultWithPin.pin))) {
-      throw fail(401, 'Incorrect PIN', { incorrectPin: true });
+    // Only require an adult PIN when at least one adult profile actually has a PIN;
+    // otherwise allow exiting so the account is never permanently locked in Kids mode.
+    if (adultCandidates.length > 0) {
+      if (!inputPin) throw fail(403, 'Adult PIN required to exit Kids profile', { pinRequired: true });
+      let matched = false;
+      for (const adult of adultCandidates) {
+        if (await bcrypt.compare(inputPin, adult.pin)) {
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        throw fail(401, 'Incorrect PIN', { incorrectPin: true });
+      }
     }
   }
 

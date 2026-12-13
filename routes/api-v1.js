@@ -153,7 +153,10 @@ router.post('/profiles/:id/switch', noStore, requireApiUser, pinLimiter, h(async
   let currentId;
   if (via === 'bearer') {
     session = await tokens.getTokenSession(tokenId);
-    if (!session || session.revoked_at || session.user_id !== userId) return res.status(401).json({ error: 'invalid_token' });
+    if (!session || session.revoked_at || session.user_id !== userId) {
+      res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
+      return res.status(401).json({ error: 'invalid_token' });
+    }
     currentId = session.active_profile_id;
   } else {
     currentId = req.session.activeProfileId;
@@ -171,7 +174,10 @@ router.post('/profiles/:id/switch', noStore, requireApiUser, pinLimiter, h(async
   }
   await tokens.setTokenProfile(tokenId, profile.id);
   const user = await db.get('SELECT id, role FROM users WHERE id = ?', userId);
-  if (!user) return res.status(401).json({ error: 'invalid_token' });
+  if (!user) {
+    res.set('WWW-Authenticate', 'Bearer error="invalid_token"');
+    return res.status(401).json({ error: 'invalid_token' });
+  }
   const { accessToken, expiresIn } = tokens.signAccessToken({ userId, profileId: profile.id, role: user.role, isKids: profile.is_kids, tokenId });
   res.json({ success: true, profile, accessToken, expiresIn });
 }));

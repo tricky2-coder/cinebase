@@ -76,6 +76,7 @@ fun ProfilesScreen(
                         pinTitle = if (profile.hasPin) "Enter ${profile.name}'s PIN" else "Enter an adult profile's PIN to leave Kids"
                     }
                     e.body.incorrectPin -> message = "Incorrect PIN. Try again."
+                    e.status == 401 -> session.signOut()
                     e.status == 429 -> { message = "Too many incorrect PINs. Try again in 10 minutes."; pinFor = null }
                     else -> message = e.userMessage()
                 }
@@ -119,6 +120,7 @@ fun ProfilesScreen(
                     }
                 }
                 LaunchedEffect(state.profiles) { runCatching { initial.requestFocus() } }
+                OutlinedButton(onClick = { scope.launch { session.signOut() } }) { Text("Sign out") }
             }
         }
     }

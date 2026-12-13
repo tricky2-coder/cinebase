@@ -11,6 +11,8 @@ import kotlinx.serialization.serializer
 import okhttp3.Authenticator
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Cookie
+import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -45,8 +47,34 @@ class ApiClient(
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val refreshLock = Any()
 
+    private val ownCookies = LinkedHashMap<String, Cookie>()
+
+    private val ownCookieJar = object : CookieJar {
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            if (!isOwnServer(url)) return
+            synchronized(ownCookies) {
+                val now = System.currentTimeMillis()
+                cookies.forEach { c ->
+                    val key = "${c.domain}|${c.path}|${c.name}"
+                    if (c.expiresAt <= now) ownCookies.remove(key) else ownCookies[key] = c
+                }
+            }
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            if (!isOwnServer(url)) return emptyList()
+            synchronized(ownCookies) {
+                val now = System.currentTimeMillis()
+                val valid = ownCookies.values.filter { it.expiresAt > now && it.matches(url) }
+                ownCookies.entries.removeIf { it.value.expiresAt <= now }
+                return valid
+            }
+        }
+    }
+
     /** Client without the authenticator, used for the auth endpoints so a 401 there never recurses. */
     private val plainClient: OkHttpClient = baseClient.newBuilder()
+        .cookieJar(ownCookieJar)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
@@ -74,7 +102,16 @@ class ApiClient(
     fun resolve(pathOrUrl: String?): String? {
         if (pathOrUrl.isNullOrBlank()) return null
         if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) return pathOrUrl
-        return baseUrl.resolve(pathOrUrl)?.toString()
+        val resolved = baseUrl.resolve(pathOrUrl) ?: return null
+        if (baseUrl.querySize == 0) return resolved.toString()
+        val b = resolved.newBuilder()
+        for (i in 0 until baseUrl.querySize) {
+            val name = baseUrl.queryParameterName(i)
+            if (resolved.queryParameter(name) == null) {
+                b.addQueryParameter(name, baseUrl.queryParameterValue(i))
+            }
+        }
+        return b.build().toString()
     }
 
     suspend inline fun <reified T> get(path: String, query: Map<String, String?> = emptyMap(), auth: Boolean = true): T =
@@ -104,10 +141,18 @@ class ApiClient(
     /** Returns the parsed body plus its raw JSON (for the offline cache). */
     suspend fun <T> sendRaw(request: Request, s: KSerializer<T>, auth: Boolean): Pair<T, String> {
         val client = if (auth) authedClient else plainClient
-        val response = client.newCall(request).await()
+        val response = try {
+            client.newCall(request).await()
+        } catch (e: Exception) {
+            System.err.println("CineBaseApi FAIL ${request.method} ${request.url}: ${e::class.simpleName}: ${e.message}")
+            throw e
+        }
         response.use { r ->
             val text = r.body?.string().orEmpty()
-            if (!r.isSuccessful) throw ApiException(r.code, parseError(text))
+            if (!r.isSuccessful) {
+                System.err.println("CineBaseApi HTTP ${r.code} ${request.method} ${request.url}: ${text.take(200)}")
+                throw ApiException(r.code, parseError(text))
+            }
             return CineJson.decodeFromString(s, text.ifBlank { "{}" }) to text
         }
     }

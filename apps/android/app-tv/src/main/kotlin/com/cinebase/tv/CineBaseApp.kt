@@ -86,6 +86,7 @@ class CineBaseApp : Application(), ImageLoaderFactory {
 
     /** Coil tuned for TV sticks: 25% of the app's memory for decoded bitmaps, 250 MB on disk, SVG avatars. */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .okHttpClient { container.apiClient.mediaHttpClient }
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(250L * 1024 * 1024).build() }
         .components { add(SvgDecoder.Factory()) }

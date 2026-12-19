@@ -7,6 +7,8 @@ const vidsrc = require('../services/vidsrc');
 const anilist = require('../services/anilist');
 const anivexa = require('../services/anivexa');
 const mediaStreams = require('../services/media-streams');
+const jellyfin = require('../services/jellyfin');
+const providerResolver = require('../services/provider-resolver');
 
 const router = express.Router();
 const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key';
@@ -435,7 +437,7 @@ router.get('/episodes/anime/:id/:chunk', async (req, res) => {
   catch (e) { res.status(e.status === 404 ? 404 : 502).json([]); }
 });
 
-// Direct Movie/Series stream sources via P-Stream + Consumet auto-switching
+// Direct Movie/Series stream sources via hybrid resolver (optional Go sidecar -> Node Stremio + Jellyfin)
 router.get('/api/media/watch', async (req, res) => {
   const title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
   const year = typeof req.query.year === 'string' ? req.query.year.trim() : '';
@@ -443,9 +445,10 @@ router.get('/api/media/watch', async (req, res) => {
   const type = req.query.type === 'Series' || req.query.type === 'tv' ? 'Series' : 'Movie';
   const season = parseInt(req.query.season, 10) || 1;
   const episode = parseInt(req.query.episode, 10) || 1;
+  const preferredQuality = typeof req.query.quality === 'string' ? req.query.quality.trim() : '';
   if (!title) return res.status(400).json({ error: 'Title is required' });
   try {
-    const data = await mediaStreams.getMediaStreams({ title, year, tmdbId, type, season, episode });
+    const data = await providerResolver.getMediaStreams({ title, year, tmdbId, type, season, episode, preferredQuality });
     res.set('Cache-Control', 'private, max-age=300');
     res.json(data);
   } catch (e) {
@@ -454,7 +457,7 @@ router.get('/api/media/watch', async (req, res) => {
   }
 });
 
-// Anime stream sources: Consumet (Server 1), P-Stream (Server 2), & Anivexa-API (Servers 3-12)
+// Anime stream sources via hybrid resolver (optional Go sidecar -> Node Anivexa + ANIME_API_URL)
 router.get('/api/anime/watch/:anilistId/:ep', async (req, res) => {
   const { anilistId, ep } = req.params;
   if (!/^\d+$/.test(anilistId) || !/^\d+$/.test(ep)) {
@@ -462,6 +465,7 @@ router.get('/api/anime/watch/:anilistId/:ep', async (req, res) => {
   }
   const audio = req.query.audio === 'dub' ? 'dub' : 'sub';
   const provider = typeof req.query.provider === 'string' ? req.query.provider : null;
+  const preferredQuality = typeof req.query.quality === 'string' ? req.query.quality.trim() : '';
   let title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
   let year = typeof req.query.year === 'string' ? req.query.year.trim() : '';
   const tmdbId = typeof req.query.tmdbId === 'string' ? req.query.tmdbId.trim() : '';
@@ -473,12 +477,120 @@ router.get('/api/anime/watch/:anilistId/:ep', async (req, res) => {
     } catch {}
   }
   try {
-    const data = await anivexa.getWatchSources(anilistId, ep, audio, provider, { title, year, tmdbId });
+    const data = await providerResolver.getAnimeSources(anilistId, ep, audio, provider, { title, year, tmdbId, preferredQuality });
     res.set('Cache-Control', 'private, max-age=300');
     res.json(data);
   } catch (e) {
     console.error('Anime watch error:', e.message);
     res.status(502).json({ error: 'This server is unavailable right now. Please try another server.' });
+  }
+});
+
+// Skip Intro / Outro / Recap timestamps (AniSkip, AnimeSkip, IntroDB — or optional Go sidecar)
+router.get('/api/skip', async (req, res) => {
+  const mediaType = typeof req.query.type === 'string' ? req.query.type.trim().toLowerCase() : 'anime';
+  const anilistId = typeof req.query.anilistId === 'string' && /^\d+$/.test(req.query.anilistId) ? req.query.anilistId : '';
+  const malId = typeof req.query.malId === 'string' && /^\d+$/.test(req.query.malId) ? req.query.malId : '';
+  const tmdbId = typeof req.query.tmdbId === 'string' && /^\d+$/.test(req.query.tmdbId) ? req.query.tmdbId : '';
+  const imdbId = typeof req.query.imdbId === 'string' && /^tt\d+$/i.test(req.query.imdbId) ? req.query.imdbId : '';
+  const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 140) : '';
+  const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+  const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+  const duration = Number(req.query.duration) || 0;
+  try {
+    const data = await providerResolver.getSkipMarkers({ mediaType, anilistId, malId, tmdbId, imdbId, title, season, episode, duration });
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.json(data);
+  } catch (e) {
+    console.error('Skip markers error:', e.message);
+    res.json({ markers: [] });
+  }
+});
+
+// Admin-only provider health & circuit-breaker diagnostics
+router.get('/api/providers/health', async (req, res) => {
+  if (!req.session?.user || req.session.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  try {
+    const data = await providerResolver.getProviderHealth();
+    res.set('Cache-Control', 'no-store');
+    res.json(data);
+  } catch (e) {
+    res.status(502).json({ error: e.message || 'Health check failed' });
+  }
+});
+
+// Dedicated server-side Jellyfin HLS proxy so JELLYFIN_API_KEY never leaves the server
+router.get('/api/jellyfin/stream/:itemId', async (req, res) => {
+  if (!jellyfin.enabled()) return res.status(404).send('Jellyfin not configured');
+  const itemId = String(req.params.itemId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,64}$/.test(itemId)) return res.status(400).send('Invalid item ID');
+  const target = jellyfin.streamUrl(itemId);
+  if (!target) return res.status(404).send('Stream unavailable');
+  try {
+    const up = await fetch(target, { headers: jellyfin.headers(), signal: AbortSignal.timeout(8500) });
+    if (!up.ok) return res.status(up.status).send('Upstream error');
+    const text = await up.text();
+    const baseDir = target.slice(0, target.lastIndexOf('/') + 1);
+    const jfBase = jellyfin.baseUrl();
+    const rewritten = text.split('\n').map(line => {
+      const t = line.trim();
+      if (!t || t.startsWith('#')) return line;
+      try {
+        const abs = new URL(t, baseDir);
+        if (!abs.href.startsWith(jfBase)) return line;
+        const rel = abs.href.slice(jfBase.length);
+        return `/api/jellyfin/asset?p=${encodeURIComponent(rel)}`;
+      } catch { return line; }
+    }).join('\n');
+    res.set('Content-Type', 'application/vnd.apple.mpegurl');
+    res.set('Cache-Control', 'private, no-store');
+    res.send(rewritten);
+  } catch (e) {
+    res.status(502).send('Jellyfin stream error');
+  }
+});
+
+router.get('/api/jellyfin/asset', async (req, res) => {
+  if (!jellyfin.enabled()) return res.status(404).send('Jellyfin not configured');
+  const rel = typeof req.query.p === 'string' ? req.query.p : '';
+  if (!rel.startsWith('/') || rel.includes('..') || rel.startsWith('//')) return res.status(400).send('Invalid path');
+  const jfBase = jellyfin.baseUrl();
+  let target;
+  try {
+    const u = new URL(jfBase + rel);
+    if (u.origin !== new URL(jfBase).origin) return res.status(400).send('Invalid origin');
+    target = u.href;
+  } catch { return res.status(400).send('Invalid URL'); }
+  try {
+    const up = await fetch(target, { headers: jellyfin.headers(), redirect: 'manual', signal: AbortSignal.timeout(15000) });
+    if (up.status >= 300 && up.status < 400) return res.status(400).send('Unexpected redirect');
+    if (!up.ok) return res.status(up.status).send('Upstream error');
+    const cl = Number(up.headers.get('content-length') || 0);
+    if (cl > 50 * 1024 * 1024) return res.status(413).send('Asset too large');
+    const ct = up.headers.get('content-type') || 'application/octet-stream';
+    if (ct.includes('mpegurl') || target.includes('.m3u8')) {
+      const text = await up.text();
+      const baseDir = target.slice(0, target.lastIndexOf('/') + 1);
+      const rewritten = text.split('\n').map(line => {
+        const t = line.trim();
+        if (!t || t.startsWith('#')) return line;
+        try {
+          const abs = new URL(t, baseDir);
+          if (!abs.href.startsWith(jfBase)) return line;
+          return `/api/jellyfin/asset?p=${encodeURIComponent(abs.href.slice(jfBase.length))}`;
+        } catch { return line; }
+      }).join('\n');
+      res.set('Content-Type', 'application/vnd.apple.mpegurl');
+      return res.send(rewritten);
+    }
+    const buf = Buffer.from(await up.arrayBuffer());
+    res.set('Content-Type', ct);
+    res.set('Cache-Control', 'private, max-age=300');
+    res.send(buf);
+  } catch {
+    res.status(502).send('Jellyfin asset error');
   }
 });
 

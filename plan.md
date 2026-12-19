@@ -172,3 +172,41 @@ apps/tv-android/
 ---
 
 *Please review this plan and confirm if you'd like me to proceed with **Phase 1 (Backend `/api/v1/*` + QR Auth)** first, or if you'd like any adjustments to the architecture or scope.*
+
+---
+
+## 7. Hybrid Provider Resolver, Skip Markers & `movy.sx`-Style Player UI (Web + TV/Mobile Ready)
+
+Inspired by the clean, MIT-licensed architecture patterns in `Dhairya3391/kari` (excluding any anti-bot/CAPTCHA bypass scrapers), CineBase uses a **hybrid resolver**: Option A runs directly inside Node.js/Express (zero extra hosting, works on Vercel/local dev), and Option B is an **optional, always-on Go sidecar** (`services/provider-sidecar/`) sharing the exact same JSON contract.
+
+### 7.1 Locked Decisions
+1. **Default Player (Web):** Keep **`Vidy (Default)`** as the fallback-safe default for now while upgrading **`Artplayer (Auto)`** and **Anime Servers 2–11** with the `movy.sx`-style UI, Skip Intro/Outro/Recap, and ranked direct streams. Designed so switching the default to `Artplayer (Auto)` later is a single-line config toggle.
+2. **Skip Intro / Outro / Recap UX:** Floating **"Skip Intro / Skip Outro / Skip Recap"** pill + seekbar colored segment markers, plus an optional **Auto-skip** toggle (`localStorage`, **OFF** by default).
+3. **Stream Ranking & Grace Window:** Replace `Promise.any` with parallel fan-out + a short grace window (`~1000ms` after the first healthy response). Rank streams by:
+   - Saved quality (`cinebase.quality`) or **`1080p -> 720p -> 4K -> highest`**
+   - Audio language preference (anime `sub` keeps original Japanese audio; `dub` prefers English)
+   - Soft-subtitle availability bonus
+   - Provider health score (EWMA latency + failure rate + cooldown circuit breaker)
+4. **Scope & Placement:** All 3 phases live in this repo on `redirect-fix`:
+   - **Option A (Node.js):** `services/provider-health.js`, `services/stream-ranker.js`, `services/skip-markers.js`, `services/jellyfin.js`, `services/provider-resolver.js` + upgraded `services/media-streams.js` & `services/anivexa.js`
+   - **Player UI:** `movy.sx`-style `Artplayer` overlay (floating center Play/Pause + `-10s` / `+10s`, Skip Intro pill & seekbar markers, zero sticky mobile tap highlight, preserving the `de0e6ce` mobile fullscreen auto-hide fix)
+   - **Option B (Optional Go Sidecar):** `services/provider-sidecar/` (stdlib Go HTTP server exposing `/v1/streams`, `/v1/skip`, `/v1/health`, protected by `X-CineBase-Key`, with `Dockerfile` + Render config), wired with automatic timeout fallback to Option A when `PROVIDER_SERVICE_URL` is configured.
+
+### 7.2 Shared Sidecar / Node API Contract
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/media/watch` | Movies/Series ranked direct streams (Go sidecar if `PROVIDER_SERVICE_URL` healthy -> Node Stremio + optional Jellyfin fallback) |
+| `GET /api/anime/watch/:anilistId/:ep` | Anime ranked direct streams (Go sidecar if configured -> Node Anivexa + `ANIME_API_URL` fallback) |
+| `GET /api/skip` | Intro/outro/recap timestamps from **AniSkip**, **AnimeSkip** (optional key), and **IntroDB**, TTL-cached |
+| `GET /api/providers/health` | Per-provider latency, success/failure counts, and circuit-breaker cooldown status |
+
+### 7.3 New Optional Environment Variables
+| Variable | Purpose |
+| --- | --- |
+| `STREAM_API_URL` | Comma-separated Stremio-compatible addons (existing) |
+| `ANIVEXA_URL` / `ANIME_API_URL` | Anime HLS API instances (existing) |
+| `JELLYFIN_URL` / `JELLYFIN_API_KEY` | Optional self-hosted Jellyfin direct stream provider |
+| `PROVIDER_SERVICE_URL` / `PROVIDER_SERVICE_KEY` | Optional always-on Go sidecar base URL & shared `X-CineBase-Key` secret |
+| `ANIME_SKIP_CLIENT_ID` | Optional AnimeSkip GraphQL client ID (AniSkip & IntroDB require no key) |
+
+> **Security Scope:** Both Option A and Option B strictly integrate legitimate, configured, self-hosted, or public community APIs (Stremio addons, Jellyfin, Plex, Anivexa, AniSkip, AnimeSkip, IntroDB). No CAPTCHA/anti-bot bypass or sealed-gate scrapers are included.

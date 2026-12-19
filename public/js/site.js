@@ -2400,6 +2400,198 @@
           artPlayerEl.removeEventListener('touchend', onTouchInteract);
         }
       });
+
+      // movy.sx-style floating center controls (-10s / Play-Pause / +10s) with zero sticky touch highlight
+      const AUTO_SKIP_KEY = 'cinebase.autoSkip';
+      let autoSkip = false;
+      try { autoSkip = localStorage.getItem(AUTO_SKIP_KEY) === 'true'; } catch {}
+      let skipMarkers = [];
+      let skippedSet = new Set();
+      let activeSkipMarker = null;
+      let skipFetchAbort = null;
+      let skipBtn = null;
+      let centerEl = null;
+
+      if (artPlayerEl) {
+        artPlayerEl.classList.add('cb-art-enhanced');
+        centerEl = document.createElement('div');
+        centerEl.className = 'cb-art-center';
+
+        const mkBtn = (cls, label, svg) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `cb-art-btn ${cls}`;
+          b.setAttribute('aria-label', label);
+          b.innerHTML = svg;
+          return b;
+        };
+
+        const PLAY_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86a1 1 0 0 0-1.5.86z"/></svg>';
+        const PAUSE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/></svg>';
+        const REW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg>';
+        const FWD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" font-size="7.5" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg>';
+
+        const rewBtn = mkBtn('', 'Rewind 10 seconds', REW_SVG);
+        const playBtn = mkBtn('cb-art-btn-main', 'Play or pause', art.playing ? PAUSE_SVG : PLAY_SVG);
+        const fwdBtn = mkBtn('', 'Forward 10 seconds', FWD_SVG);
+
+        const syncPlayIcon = () => {
+          playBtn.innerHTML = art.playing ? PAUSE_SVG : PLAY_SVG;
+        };
+
+        const seekBy = (delta, ev) => {
+          ev.stopPropagation();
+          ev.currentTarget.blur();
+          const dur = Number(art.duration) || 0;
+          const next = Math.max(0, Math.min(dur > 0 ? dur : Infinity, (Number(art.currentTime) || 0) + delta));
+          art.currentTime = next;
+          if (art.notice) art.notice.show = delta < 0 ? `${delta}s` : `+${delta}s`;
+          scheduleTouchClear();
+          scheduleAutoHide(CONTROL_HIDE_MS);
+        };
+
+        rewBtn.addEventListener('click', ev => seekBy(-10, ev));
+        fwdBtn.addEventListener('click', ev => seekBy(10, ev));
+        playBtn.addEventListener('click', ev => {
+          ev.stopPropagation();
+          ev.currentTarget.blur();
+          if (art.playing) art.pause();
+          else art.play();
+          scheduleTouchClear();
+          scheduleAutoHide(CONTROL_HIDE_MS);
+        });
+
+        centerEl.append(rewBtn, playBtn, fwdBtn);
+        artPlayerEl.append(centerEl);
+
+        art.on('video:playing', syncPlayIcon);
+        art.on('video:pause', syncPlayIcon);
+        art.on('video:ended', syncPlayIcon);
+        art.on('ready', syncPlayIcon);
+
+        // Floating Skip Intro / Outro / Recap button
+        skipBtn = document.createElement('button');
+        skipBtn.type = 'button';
+        skipBtn.className = 'cb-skip-btn';
+        skipBtn.hidden = true;
+        skipBtn.addEventListener('click', ev => {
+          ev.stopPropagation();
+          ev.currentTarget.blur();
+          if (!activeSkipMarker) return;
+          const m = activeSkipMarker;
+          skippedSet.add(`${m.type}:${m.start}`);
+          art.currentTime = m.end;
+          skipBtn.hidden = true;
+          activeSkipMarker = null;
+          if (art.notice) art.notice.show = m.label.replace('Skip ', 'Skipped ');
+          scheduleTouchClear();
+          scheduleAutoHide(CONTROL_HIDE_MS);
+        });
+        artPlayerEl.append(skipBtn);
+      }
+
+      // Optional Auto-skip setting (OFF by default)
+      function addAutoSkipSetting() {
+        try {
+          if (!art.setting || typeof art.setting.add !== 'function') return;
+          art.setting.add({
+            name: 'auto-skip-intros',
+            html: 'Auto-skip Intros',
+            tooltip: autoSkip ? 'On' : 'Off',
+            switch: autoSkip,
+            onSwitch(item) {
+              const next = !item.switch;
+              autoSkip = next;
+              try { localStorage.setItem(AUTO_SKIP_KEY, next ? 'true' : 'false'); } catch {}
+              item.tooltip = next ? 'On' : 'Off';
+              return next;
+            }
+          });
+        } catch {}
+      }
+
+      function renderSkipMarkers() {
+        const dur = Number(art.duration) || 0;
+        const bar = artPlayerEl?.querySelector('.art-control-progress-inner');
+        if (!bar || !dur) return;
+        bar.querySelectorAll('.cb-skip-marker').forEach(n => n.remove());
+        for (const m of skipMarkers) {
+          const leftPct = Math.max(0, Math.min(100, (m.start / dur) * 100));
+          const widthPct = Math.max(0.5, Math.min(100 - leftPct, ((m.end - m.start) / dur) * 100));
+          const el = document.createElement('span');
+          el.className = 'cb-skip-marker';
+          el.dataset.type = m.type;
+          el.style.left = `${leftPct}%`;
+          el.style.width = `${widthPct}%`;
+          bar.append(el);
+        }
+      }
+
+      async function loadSkipMarkers() {
+        if (!cfg.isSeries && !cfg.anime) return;
+        try {
+          if (skipFetchAbort) skipFetchAbort.abort();
+          skipFetchAbort = new AbortController();
+          const qs = new URLSearchParams({
+            type: cfg.anime ? 'anime' : 'series',
+            title: cfg.title || '',
+            season: String(state.s || 1),
+            episode: String(state.e || 1)
+          });
+          if (cfg.anime && cfg.id) qs.set('anilistId', String(cfg.id));
+          if (cfg.tmdbId) qs.set('tmdbId', String(cfg.tmdbId));
+          else if (!cfg.anime && cfg.id) qs.set('tmdbId', String(cfg.id));
+          const dur = Number(art.duration) || 0;
+          if (dur > 0) qs.set('duration', String(Math.floor(dur)));
+          const res = await fetch(`/api/skip?${qs.toString()}`, { signal: skipFetchAbort.signal });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (Array.isArray(data?.markers)) {
+            skipMarkers = data.markers;
+            skippedSet = new Set();
+            renderSkipMarkers();
+          }
+        } catch {}
+      }
+
+      art.on('ready', () => {
+        addAutoSkipSetting();
+        loadSkipMarkers();
+      });
+      art.on('video:loadedmetadata', renderSkipMarkers);
+
+      art.on('video:timeupdate', () => {
+        if (!skipMarkers.length || !skipBtn) return;
+        const cur = Number(art.currentTime) || 0;
+        const match = skipMarkers.find(m => cur >= m.start && cur < m.end - 0.5);
+        if (!match) {
+          if (activeSkipMarker) {
+            activeSkipMarker = null;
+            skipBtn.hidden = true;
+          }
+          return;
+        }
+        const key = `${match.type}:${match.start}`;
+        if (autoSkip && !skippedSet.has(key) && art.playing) {
+          skippedSet.add(key);
+          art.currentTime = match.end;
+          skipBtn.hidden = true;
+          activeSkipMarker = null;
+          if (art.notice) art.notice.show = match.label.replace('Skip ', 'Skipped ');
+          return;
+        }
+        if (activeSkipMarker !== match) {
+          activeSkipMarker = match;
+          skipBtn.textContent = `${match.label} ›`;
+          skipBtn.hidden = false;
+        }
+      });
+
+      art.on('destroy', () => {
+        if (skipFetchAbort) try { skipFetchAbort.abort(); } catch {}
+        if (centerEl) centerEl.remove();
+        if (skipBtn) skipBtn.remove();
+      });
     }
 
     function destroyMediaArtplayer() {
@@ -2457,6 +2649,10 @@
           season: String(state.s || 1),
           episode: String(state.e || 1)
         });
+        try {
+          const savedQ = localStorage.getItem(QUALITY_KEY);
+          if (savedQ) qs.set('quality', savedQ);
+        } catch {}
         const res = await fetch(`/api/media/watch?${qs.toString()}`, { signal: mediaAbort.signal });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !Array.isArray(data.sources) || !data.sources.length) {
@@ -2700,6 +2896,10 @@
         if (cfg.year) qs.set('year', String(cfg.year));
         if (cfg.tmdbId) qs.set('tmdbId', String(cfg.tmdbId));
         if (animeProvider && animeProvider !== 'vidy') qs.set('provider', animeProvider);
+        try {
+          const savedQ = localStorage.getItem(QUALITY_KEY);
+          if (savedQ) qs.set('quality', savedQ);
+        } catch {}
         const res = await fetch(`/api/anime/watch/${encodeURIComponent(cfg.id)}/${encodeURIComponent(epNum)}?${qs.toString()}`, {
           signal: animeAbort.signal
         });

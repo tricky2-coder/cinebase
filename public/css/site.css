@@ -475,6 +475,112 @@ select { color-scheme: dark; accent-color: var(--gold); }
 .anime-audio-switch .ep-step.on { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
 .anime-server-select { max-width: 120px; }
 .anime-artplayer { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* movy.sx-style first-party Artplayer overlay (no sticky mobile tap highlight) */
+.art-video-player,
+.art-video-player button,
+.art-video-player [role="button"],
+.art-video-player .art-control,
+.art-video-player .art-layer {
+  -webkit-tap-highlight-color: transparent;
+}
+.art-video-player button:focus:not(:focus-visible),
+.art-video-player .art-control:focus:not(:focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+.art-video-player.cb-art-enhanced .art-state { display: none !important; }
+.cb-art-center {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(24px, 7vw, 60px);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity .18s ease, transform .18s ease;
+}
+.art-video-player.art-control-show .cb-art-center {
+  opacity: 1;
+  transform: scale(1);
+}
+.art-video-player.art-loading-show .cb-art-center { opacity: 0; }
+.cb-art-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  width: clamp(46px, 9vw, 56px);
+  height: clamp(46px, 9vw, 56px);
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: rgba(12, 12, 16, 0.52);
+  color: #fff;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform .12s ease, background .15s ease;
+}
+.cb-art-btn-main {
+  width: clamp(58px, 12vw, 72px);
+  height: clamp(58px, 12vw, 72px);
+  background: rgba(12, 12, 16, 0.62);
+}
+.cb-art-btn svg { width: 52%; height: 52%; display: block; pointer-events: none; }
+.cb-art-btn-main svg { width: 46%; height: 46%; }
+.cb-art-btn:active { transform: scale(0.9); }
+@media (hover: hover) and (pointer: fine) {
+  .cb-art-btn:hover { background: rgba(255, 255, 255, 0.22); transform: scale(1.06); }
+}
+.art-video-player:not(.art-control-show) .cb-art-center .cb-art-btn { pointer-events: none; }
+/* Floating Skip Intro / Outro / Recap pill */
+.cb-skip-btn {
+  position: absolute;
+  right: clamp(12px, 3vw, 24px);
+  bottom: clamp(66px, 12vw, 84px);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  padding: .5rem 1.05rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0b0b0e;
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 700;
+  letter-spacing: .01em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform .12s ease, opacity .18s ease;
+}
+.cb-skip-btn[hidden] { display: none; }
+.cb-skip-btn:active { transform: scale(0.94); }
+@media (hover: hover) and (pointer: fine) {
+  .cb-skip-btn:hover { background: #fff; transform: translateY(-1px); }
+}
+/* Seekbar skip segment markers */
+.cb-skip-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.72;
+}
+.cb-skip-marker[data-type="intro"] { background: #f5b301; }
+.cb-skip-marker[data-type="recap"] { background: #38bdf8; }
+.cb-skip-marker[data-type="outro"] { background: #34d399; }
 .anime-player-msg {
   position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: .8rem;
   padding: 1.5rem; text-align: center; background: rgba(11, 11, 14, 0.9); color: var(--ink); z-index: 5;

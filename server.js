@@ -90,7 +90,7 @@ app.use(session({
 }));
 
 // Re-read the signed-in account on page/profile requests (skip redundant DB round-trips on high-frequency media/stream/proxy endpoints)
-const LIGHT_ENDPOINTS_RE = /^\/(?:api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|media\/plex-art|preview\/|episodes\/|suggest$)/;
+const LIGHT_ENDPOINTS_RE = /^\/(?:api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/skip$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$)/;
 app.use(async (req, res, next) => {
   if (req.session.user && !LIGHT_ENDPOINTS_RE.test(req.path)) {
     const [fresh, profilesList] = await Promise.all([

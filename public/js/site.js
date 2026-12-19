@@ -2142,10 +2142,12 @@
 
     function syncFullscreenBtn() {
       const fsEl = document.getElementById('p-fullscreen');
-      if (!fsEl) return;
       const isFs = Boolean(getActiveFullscreenEl());
-      fsEl.textContent = isFs ? '⛶ Exit' : '⛶ Fullscreen';
-      fsEl.classList.toggle('active', isFs);
+      if (fsEl) {
+        fsEl.textContent = isFs ? '⛶ Exit' : '⛶ Fullscreen';
+        fsEl.classList.toggle('active', isFs);
+      }
+      player.dispatchEvent(new CustomEvent('cinebase:fschange', { detail: { isFs } }));
     }
 
     async function togglePlayerFullscreen() {
@@ -2167,16 +2169,20 @@
         syncFullscreenBtn();
         return;
       }
+      // For iframe players (Vidy, P-Stream, etc.), fullscreen the iframe directly so
+      // wrapper padding / container events don't interfere with the iframe's own controls.
+      const mf = mainIframe();
+      const target = (mf && !mf.hidden) ? mf : player;
       try {
-        if (player.requestFullscreen) {
-          await player.requestFullscreen();
+        if (target.requestFullscreen) {
+          await target.requestFullscreen();
           if (window.matchMedia?.('(pointer: coarse)').matches) {
             screen.orientation?.lock?.('landscape').catch(() => {});
           }
           return;
         }
-        if (player.webkitRequestFullscreen) {
-          player.webkitRequestFullscreen();
+        if (target.webkitRequestFullscreen) {
+          target.webkitRequestFullscreen();
           return;
         }
       } catch {}
@@ -2285,6 +2291,113 @@
         syncHistoryToServer(dur, dur);
         if (cfg.isSeries && autoNext && typeof window._cinebaseStepNext === 'function') {
           window._cinebaseStepNext();
+        }
+      });
+
+      // Mobile fix: Artplayer v5 leaves controls.isHover=true and .art-hover stuck after
+      // synthetic mouse events from touch taps, and video:resize / video:seeked re-show
+      // controls/mask while playing — causing fullscreen controls to stay stuck on screen.
+      const CONTROL_HIDE_MS = 3000;
+      const isTouchUI = () => Boolean(window.matchMedia?.('(hover: none), (pointer: coarse)').matches);
+      let hideTimer = null;
+      let hoverClearTimer = null;
+
+      function clearTouchHover() {
+        if (!isTouchUI()) return;
+        if (art.controls) art.controls.isHover = false;
+        const el = art.template?.$player;
+        if (el) el.classList.remove('art-hover');
+      }
+
+      function scheduleTouchClear() {
+        clearTimeout(hoverClearTimer);
+        if (!isTouchUI()) return;
+        hoverClearTimer = setTimeout(clearTouchHover, 60);
+      }
+
+      function canAutoHide() {
+        return Boolean(
+          art.playing &&
+          art.controls?.show &&
+          !art.setting?.show &&
+          !art.isInput &&
+          !art.isLock
+        );
+      }
+
+      function scheduleAutoHide(delay = CONTROL_HIDE_MS) {
+        clearTimeout(hideTimer);
+        if (!isTouchUI() || !art.playing || !art.controls?.show) return;
+        hideTimer = setTimeout(() => {
+          if (art.isDestroy) return;
+          clearTouchHover();
+          if (canAutoHide()) {
+            art.controls.show = false;
+            if (art.mask?.show) art.mask.show = false;
+          }
+        }, delay);
+      }
+
+      art.on('control', show => {
+        if (!isTouchUI()) return;
+        if (show) {
+          scheduleTouchClear();
+          scheduleAutoHide(CONTROL_HIDE_MS);
+        } else {
+          clearTimeout(hideTimer);
+          clearTouchHover();
+        }
+      });
+      art.on('video:playing', () => {
+        if (!isTouchUI()) return;
+        scheduleTouchClear();
+        if (art.mask?.show) art.mask.show = false;
+        scheduleAutoHide(CONTROL_HIDE_MS);
+      });
+      art.on('video:seeked', () => {
+        if (!isTouchUI() || !art.playing) return;
+        scheduleTouchClear();
+        if (art.mask?.show) art.mask.show = false;
+        scheduleAutoHide(CONTROL_HIDE_MS);
+      });
+      art.on('video:pause', () => {
+        clearTimeout(hideTimer);
+      });
+      art.on('setting', show => {
+        if (!isTouchUI()) return;
+        if (show) clearTimeout(hideTimer);
+        else scheduleAutoHide(CONTROL_HIDE_MS);
+      });
+      const onMobileLayoutChange = () => {
+        if (!isTouchUI()) return;
+        scheduleTouchClear();
+        if (art.playing) {
+          if (art.mask?.show) art.mask.show = false;
+          scheduleAutoHide(2500);
+        }
+      };
+      art.on('resize', onMobileLayoutChange);
+      art.on('fullscreenWeb', onMobileLayoutChange);
+      player.addEventListener('cinebase:fschange', onMobileLayoutChange);
+
+      const artPlayerEl = art.template?.$player;
+      const onTouchInteract = () => {
+        if (!isTouchUI()) return;
+        scheduleTouchClear();
+        if (art.playing && art.controls?.show) {
+          scheduleAutoHide(CONTROL_HIDE_MS);
+        }
+      };
+      if (artPlayerEl) {
+        artPlayerEl.addEventListener('touchend', onTouchInteract, { passive: true });
+      }
+
+      art.on('destroy', () => {
+        clearTimeout(hideTimer);
+        clearTimeout(hoverClearTimer);
+        player.removeEventListener('cinebase:fschange', onMobileLayoutChange);
+        if (artPlayerEl) {
+          artPlayerEl.removeEventListener('touchend', onTouchInteract);
         }
       });
     }

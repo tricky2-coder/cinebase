@@ -2220,6 +2220,34 @@
       return urls;
     }
 
+    function createArtSeekControls() {
+      const REW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" font-size="8" font-weight="700" font-family="Inter,system-ui,sans-serif" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg>';
+      const FWD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" font-size="8" font-weight="700" font-family="Inter,system-ui,sans-serif" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg>';
+      return [
+        {
+          name: 'cb-rewind',
+          position: 'left',
+          index: 12,
+          tooltip: 'Rewind 10s',
+          html: `<button type="button" class="cb-bar-seek-btn" aria-label="Rewind 10 seconds">${REW_SVG}</button>`,
+          click: function () {
+            this.currentTime = Math.max(0, (Number(this.currentTime) || 0) - 10);
+          }
+        },
+        {
+          name: 'cb-forward',
+          position: 'left',
+          index: 13,
+          tooltip: 'Forward 10s',
+          html: `<button type="button" class="cb-bar-seek-btn" aria-label="Forward 10 seconds">${FWD_SVG}</button>`,
+          click: function () {
+            const dur = Number(this.duration) || 0;
+            this.currentTime = Math.min(dur > 0 ? dur : Infinity, (Number(this.currentTime) || 0) + 10);
+          }
+        }
+      ];
+    }
+
     function buildArtBaseOptions({ container, primary, sources, startUrl, candidateUrls, defaultSub, onFatalError, extra }) {
       const isCompact = window.innerWidth <= 560;
       const opts = {
@@ -2237,7 +2265,7 @@
         fullscreenWeb: false, // Single clean fullscreen control (cinebase-fullscreen)
         miniProgressBar: true,
         playsInline: true,
-        controls: [createArtWrapperFullscreenControl()],
+        controls: [...createArtSeekControls(), createArtWrapperFullscreenControl()],
         quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
         customType: {
           m3u8: createHlsM3u8Handler(candidateUrls, onFatalError)
@@ -2429,99 +2457,37 @@
       if (artPlayerEl) {
         artPlayerEl.classList.add('cb-art-enhanced');
 
-        // Soft top/bottom/center gradient scrim for crisp readability on bright frames
+        // Soft top/bottom clear-center gradient scrim (cinejoy.pk style)
         scrimEl = document.createElement('div');
         scrimEl.className = 'cb-art-scrim';
         artPlayerEl.append(scrimEl);
 
-        // Top cinema info bar (Title + Episode badge + Quality badge)
+        // Minimal top bar: back button (exits fullscreen) + centered title
         topEl = document.createElement('div');
         topEl.className = 'cb-art-top';
-        const metaWrap = document.createElement('div');
-        metaWrap.className = 'cb-art-meta';
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'cb-art-title';
-        titleSpan.textContent = cfg.title || document.querySelector('.d-info h1')?.childNodes?.[0]?.textContent?.trim() || 'Playing';
-        metaWrap.append(titleSpan);
-        if (cfg.isSeries) {
-          const epSpan = document.createElement('span');
-          epSpan.className = 'cb-art-ep';
-          epSpan.textContent = cfg.anime ? `Ep ${state.e || 1}` : `S${state.s || 1} · E${state.e || 1}`;
-          metaWrap.append(epSpan);
-        }
-        topEl.append(metaWrap);
-        if (qualityLabel && !/^auto$/i.test(String(qualityLabel))) {
-          const qBadge = document.createElement('span');
-          qBadge.className = 'cb-art-badge';
-          qBadge.textContent = String(qualityLabel);
-          topEl.append(qBadge);
-        }
-        artPlayerEl.append(topEl);
-
-        centerEl = document.createElement('div');
-        centerEl.className = 'cb-art-center';
-
-        const mkBtn = (cls, label, html) => {
-          const b = document.createElement('button');
-          b.type = 'button';
-          b.className = `cb-art-btn ${cls}`;
-          b.setAttribute('aria-label', label);
-          b.innerHTML = html;
-          return b;
-        };
-
-        const PLAY_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 4.8a1.2 1.2 0 0 1 1.82-1.02l11.2 7.2a1.2 1.2 0 0 1 0 2.04l-11.2 7.2A1.2 1.2 0 0 1 7.5 19.2V4.8z"/></svg>';
-        const PAUSE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.4" height="16" rx="1.4"/><rect x="13.6" y="4" width="4.4" height="16" rx="1.4"/></svg>';
-        const REW_HTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 12a8 8 0 1 0 2.34-5.66L4.2 8.7"/><path d="M4.2 4.2v4.5h4.5"/></svg><span class="cb-art-seek-num">10</span>';
-        const FWD_HTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19.8 12a8 8 0 1 1-2.34-5.66L19.8 8.7"/><path d="M19.8 4.2v4.5h-4.5"/></svg><span class="cb-art-seek-num">10</span>';
-        const SKIP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5a1 1 0 0 1 1.56-.83l8.5 6a1 1 0 0 1 0 1.66l-8.5 6A1 1 0 0 1 5 17.5v-12zM17 5h2v14h-2V5z"/></svg>';
-
-        const rewBtn = mkBtn('', 'Rewind 10 seconds', REW_HTML);
-        const playBtn = mkBtn(`cb-art-btn-main ${art.playing ? '' : 'is-paused'}`, 'Play or pause', art.playing ? PAUSE_SVG : PLAY_SVG);
-        const fwdBtn = mkBtn('', 'Forward 10 seconds', FWD_HTML);
-
-        const syncPlayIcon = () => {
-          const playing = Boolean(art.playing);
-          playBtn.innerHTML = playing ? PAUSE_SVG : PLAY_SVG;
-          playBtn.classList.toggle('is-paused', !playing);
-        };
-
-        const triggerKick = (btn, cls) => {
-          btn.classList.remove(cls);
-          void btn.offsetWidth;
-          btn.classList.add(cls);
-        };
-
-        const seekBy = (delta, ev, btn, kickCls) => {
+        const backBtn = document.createElement('button');
+        backBtn.type = 'button';
+        backBtn.className = 'cb-art-back';
+        backBtn.setAttribute('aria-label', 'Back');
+        backBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>';
+        backBtn.addEventListener('click', ev => {
           ev.stopPropagation();
           ev.currentTarget.blur();
-          triggerKick(btn, kickCls);
-          const dur = Number(art.duration) || 0;
-          const next = Math.max(0, Math.min(dur > 0 ? dur : Infinity, (Number(art.currentTime) || 0) + delta));
-          art.currentTime = next;
-          scheduleTouchClear();
-          scheduleAutoHide(CONTROL_HIDE_MS);
-        };
-
-        rewBtn.addEventListener('click', ev => seekBy(-10, ev, rewBtn, 'kick-left'));
-        fwdBtn.addEventListener('click', ev => seekBy(10, ev, fwdBtn, 'kick-right'));
-        playBtn.addEventListener('click', ev => {
-          ev.stopPropagation();
-          ev.currentTarget.blur();
-          if (art.playing) art.pause();
-          else art.play();
-          scheduleTouchClear();
-          scheduleAutoHide(CONTROL_HIDE_MS);
+          if (getActiveFullscreenEl()) togglePlayerFullscreen();
+          else history.back();
         });
 
-        centerEl.append(rewBtn, playBtn, fwdBtn);
-        artPlayerEl.append(centerEl);
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'cb-art-title';
+        const rawTitle = cfg.title || document.querySelector('.d-info h1')?.childNodes?.[0]?.textContent?.trim() || 'Playing';
+        titleSpan.textContent = cfg.isSeries
+          ? `${rawTitle} · ${cfg.anime ? `Ep ${state.e || 1}` : `S${state.s || 1} E${state.e || 1}`}`
+          : rawTitle;
+        const spacer = document.createElement('span');
+        topEl.append(backBtn, titleSpan, spacer);
+        artPlayerEl.append(topEl);
 
-        art.on('video:play', syncPlayIcon);
-        art.on('video:playing', syncPlayIcon);
-        art.on('video:pause', syncPlayIcon);
-        art.on('video:ended', syncPlayIcon);
-        art.on('ready', syncPlayIcon);
+        const SKIP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5a1 1 0 0 1 1.56-.83l8.5 6a1 1 0 0 1 0 1.66l-8.5 6A1 1 0 0 1 5 17.5v-12zM17 5h2v14h-2V5z"/></svg>';
 
         // Floating Skip Intro / Outro / Recap button
         skipBtn = document.createElement('button');
@@ -2570,7 +2536,7 @@
         let lastTapSide = '';
         const onDoubleTapSeek = (ev) => {
           if (!isTouchUI() || art.isLock || art.setting?.show) return;
-          if (ev.target.closest?.('.art-bottom, .cb-art-center, .cb-skip-btn, .art-settings')) return;
+          if (ev.target.closest?.('.art-bottom, .cb-skip-btn, .art-settings, .cb-art-back')) return;
           const touch = ev.changedTouches?.[0];
           if (!touch) return;
           const rect = artPlayerEl.getBoundingClientRect();

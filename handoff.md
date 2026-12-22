@@ -89,6 +89,7 @@
 - **Look:**
   - Styles load in this order: `site.css`, `anime.css`, `cinejoy.css` (tokens, themes, header, slideshow, cards), `pages.css` (title, player, lists), `christmas.css` (only while Christmas mode is on).
   - Scripts: `boot.js` applies the saved theme before first paint, `cinejoy.js` runs the artwork background and header, `cards.js` the slideshow and the Continue Watching pop-up, `browse.js` the filters, `pages.js` title pages, player page, lists and history editing, `party.js` watch parties, `site.js` the player engines.
+  - Page changes cross-fade and the menu pill glides to the new item (`@view-transition`). The browser takes its picture at the first paint, so `_head.ejs` holds that back until `#cj-menu-end` is there (`rel="expect"`) and `boot.js` places the pill on `pagereveal`. Anything wider than the screen makes phones cancel the animation.
   - A theme sets `--hue`, `--cj-accent` and `--cj-bg`. Midnight shows the artwork's own colours; the other four recolour it.
   - Christmas mode: admins switch it for the whole site in `/settings` (`app_settings` table); each viewer can turn the effects off for their device.
 - **Watch party (`routes/party.js`, `services/party.js`, `public/js/party.js`):**

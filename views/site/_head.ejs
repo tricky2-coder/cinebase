@@ -8,6 +8,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#050506">
   <script src="/js/boot.js?v=<%= v %>"></script>
+  <link rel="expect" href="#cj-menu-end" blocking="render"><%# first paint waits for the menus, or their pill cannot glide over from the last page %>
   <link rel="preconnect" href="https://image.tmdb.org">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -166,3 +167,4 @@
   <button type="button" id="btn-settings-phone" class="<%= isSettings ? 'on' : '' %>" aria-label="Settings" aria-expanded="false"><%- gear %></button>
   </div>
 </nav>
+<i id="cj-menu-end" hidden></i>

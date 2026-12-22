@@ -194,10 +194,10 @@ html[data-cj-motion="reduce"]::view-transition-group(*), html[data-cj-motion="re
 /* One pill that slides between the items */
 .cj-nav-ind {
   position: absolute; left: var(--p); top: var(--p); width: 0; height: 40px; border-radius: 999px; pointer-events: none; opacity: 0;
-  background: var(--cj-cta-bg); view-transition-name: nav-pill;
+  background: var(--cj-cta-bg);
   box-shadow: 0 2px 8px rgb(0 0 0 / .35), 0 0 16px 1px color-mix(in srgb, var(--cj-cta-bg) 28%, transparent);
 }
-.is-placed > .cj-nav-ind { opacity: 1; }
+.is-placed > .cj-nav-ind { opacity: 1; view-transition-name: nav-pill; }
 .cj-nav-ind { transition: left .32s var(--move), top .32s var(--move); }
 .is-live > .cj-nav-ind { transition: left .32s var(--move), top .32s var(--move), transform .42s cubic-bezier(.34, 1.2, .64, 1), width .42s cubic-bezier(.34, 1.2, .64, 1); }
 
@@ -380,8 +380,8 @@ html[data-cj-theme]:not([data-cj-theme="default"]) .row-head .drop-btn { color: 
 .row-body:has(> .track > .card-p) > .arrow { top: calc(16px + var(--card-w) * .75); } /* the middle of the poster, not of poster plus text */
 :is(.person-row-known, .person-row-collab) .arrow { top: calc(50% - 22px); }
 .arrow.l, .arrow.r { background: var(--menu-bg); }
-.arrow.l { left: calc(var(--pad) / 2 - 18px); }
-.arrow.r { right: calc(var(--pad) / 2 - 18px); }
+.arrow.l { left: max(0px, var(--pad) / 2 - 18px); }
+.arrow.r { right: max(0px, var(--pad) / 2 - 18px); } /* never past the edge: a page wider than the screen loses its page animation */
 .arrow:hover { filter: brightness(1.35); transform: scale(1.08); }
 .row-body:hover .arrow, .arrow:focus-visible { opacity: 1; }
 .at-start > .arrow.l, .at-end > .arrow.r { opacity: 0 !important; pointer-events: none; }

@@ -732,12 +732,12 @@ body[data-an-lang="jp"] .an-lang-thumb { transform: translateX(100%); }
   }
   .an-tl-connector { display: none; }
   .an-tl-item.is-airing-next .an-tl-time-box {
-    padding-top: 22px;
+    padding-top: 28px;
   }
   .an-tl-next-badge {
     left: 28px;
     bottom: auto;
-    top: -4px;
+    top: 0;
     transform: none;
     box-shadow: 0 0 14px var(--cj-glow-a, rgba(149, 255, 80, 0.4));
   }

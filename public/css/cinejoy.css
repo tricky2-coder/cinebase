@@ -725,7 +725,7 @@ html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
 .cj-top10-track {
   grid-auto-columns: clamp(232px, 21.5vw, 278px) !important;
   gap: 20px !important;
-  padding-left: calc(var(--pad) + 12px) !important;
+  padding-left: calc(var(--pad) + 28px) !important;
 }
 .cj-top10-card {
   position: relative;
@@ -734,7 +734,8 @@ html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
   align-items: end;
 }
 .cj-top10-num {
-  min-width: 62px;
+  min-width: 66px;
+  padding-left: 6px;
   text-align: right;
   font-family: 'Montserrat', 'Inter', sans-serif;
   font-weight: 900;
@@ -743,7 +744,7 @@ html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
   color: rgba(5, 5, 8, 0.9);
   -webkit-text-stroke: 2.5px rgba(255, 255, 255, 0.65);
   text-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
-  margin-right: -8px;
+  margin-right: -4px;
   padding-bottom: 4px;
   z-index: 1;
   user-select: none;
@@ -1111,8 +1112,8 @@ html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px 10px;
   }
-  .cj-top10-track { grid-auto-columns: clamp(190px, 58vw, 224px) !important; }
-  .cj-top10-num { min-width: 44px; font-size: 3.8rem; }
+  .cj-top10-track { grid-auto-columns: clamp(190px, 58vw, 224px) !important; padding-left: 24px !important; }
+  .cj-top10-num { min-width: 46px; font-size: 3.8rem; }
 
   .cj-search-bar input {
     height: 48px;

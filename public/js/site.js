@@ -2220,8 +2220,8 @@
       return urls;
     }
 
-    const CB_REW_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H13"/><text x="4.5" y="21.5" font-size="9.5" font-weight="700" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
-    const CB_FWD_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H11"/><text x="11.5" y="21.5" font-size="9.5" font-weight="700" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
+    const CB_REW_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13L4 8l5-5"/><path d="M4 8h11a5 5 0 0 1 5 5v0a5 5 0 0 1-5 5h-.5"/><text x="2.5" y="21.5" font-size="8.6" font-weight="800" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
+    const CB_FWD_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 13l5-5-5-5"/><path d="M20 8H9a5 5 0 0 0-5 5v0a5 5 0 0 0 5 5h.5"/><text x="12" y="21.5" font-size="8.6" font-weight="800" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
 
     function createArtSeekControls() {
       return [
@@ -2566,11 +2566,35 @@
           ic.innerHTML = SKIP_ICON;
           skipContent.append(s, ic.firstChild);
         };
+        let skipRafId = null;
         skipBtn.setSkipProgress = (pct) => {
-          const clamped = Math.max(0, Math.min(100, pct));
-          skipFill.style.width = `${clamped}%`;
-          skipBtn.classList.toggle('is-full', clamped >= 98);
+          const ratio = Math.max(0, Math.min(1, pct / 100));
+          skipFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+          skipBtn.classList.toggle('is-full', ratio >= 0.98);
         };
+        skipBtn.startSmoothFill = () => {
+          if (skipRafId) return;
+          const tick = () => {
+            if (!activeSkipMarker || !art.playing || art.isDestroy) {
+              skipRafId = null;
+              return;
+            }
+            const cur = Number(art.currentTime) || 0;
+            const segDur = Math.max(0.1, activeSkipMarker.end - activeSkipMarker.start);
+            skipBtn.setSkipProgress(((cur - activeSkipMarker.start) / segDur) * 100);
+            skipRafId = requestAnimationFrame(tick);
+          };
+          skipRafId = requestAnimationFrame(tick);
+        };
+        skipBtn.stopSmoothFill = () => {
+          if (skipRafId) {
+            cancelAnimationFrame(skipRafId);
+            skipRafId = null;
+          }
+        };
+        art.on('video:playing', () => { if (activeSkipMarker) skipBtn.startSmoothFill(); });
+        art.on('video:pause', () => skipBtn.stopSmoothFill());
+        art.on('destroy', () => skipBtn.stopSmoothFill());
         skipBtn.addEventListener('click', ev => {
           ev.stopPropagation();
           ev.currentTarget.blur();
@@ -2720,6 +2744,7 @@
           if (activeSkipMarker) {
             activeSkipMarker = null;
             skipBtn.hidden = true;
+            if (skipBtn.stopSmoothFill) skipBtn.stopSmoothFill();
           }
           return;
         }
@@ -2729,6 +2754,7 @@
           art.currentTime = match.end;
           skipBtn.hidden = true;
           activeSkipMarker = null;
+          if (skipBtn.stopSmoothFill) skipBtn.stopSmoothFill();
           if (art.notice) art.notice.show = match.label.replace('Skip ', 'Skipped ');
           return;
         }
@@ -2736,6 +2762,7 @@
           activeSkipMarker = match;
           skipBtn.setSkipLabel(match.label);
           skipBtn.hidden = false;
+          if (art.playing && skipBtn.startSmoothFill) skipBtn.startSmoothFill();
         }
         const segDur = Math.max(0.1, match.end - match.start);
         skipBtn.setSkipProgress(((cur - match.start) / segDur) * 100);

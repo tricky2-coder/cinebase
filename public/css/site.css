@@ -970,30 +970,39 @@ select { color-scheme: dark; accent-color: var(--gold); }
   justify-content: center;
 }
 
-/* Give Artplayer hover tooltips breathing room (fixes img 4 Pause/arrow overlap) */
-.art-video-player.cb-art-enhanced .hint--top::after,
-.art-video-player.cb-art-enhanced .hint--top::before {
-  margin-bottom: 8px;
+/* Give Artplayer hover tooltips crisp clearance (fixes img 3 Pause/arrow overlap) */
+.art-video-player.cb-art-enhanced [class*="hint--"]::after,
+.art-video-player.cb-art-enhanced [class*="hint--"]::before {
+  transition: opacity .15s ease, transform .15s ease !important;
 }
-.art-video-player.cb-art-enhanced .hint--top-left::after,
-.art-video-player.cb-art-enhanced .hint--top-left::before,
-.art-video-player.cb-art-enhanced .hint--top-right::after,
-.art-video-player.cb-art-enhanced .hint--top-right::before {
-  margin-bottom: 8px;
+.art-video-player.cb-art-enhanced .hint--top:hover::after,
+.art-video-player.cb-art-enhanced .hint--top-left:hover::after,
+.art-video-player.cb-art-enhanced .hint--top-right:hover::after {
+  transform: translateY(-14px) !important;
+}
+.art-video-player.cb-art-enhanced .hint--top:hover::before,
+.art-video-player.cb-art-enhanced .hint--top-left:hover::before,
+.art-video-player.cb-art-enhanced .hint--top-right:hover::before {
+  transform: translateY(-14px) !important;
 }
 
-/* Floating Skip Intro / Outro / Recap pill with Netflix-style progress fill */
+/* Crisp inline spacing for Artplayer speaker/volume icon */
+.art-video-player.cb-art-enhanced .art-control-volume svg {
+  fill: currentColor !important;
+}
+
+/* Floating Skip Intro / Outro / Recap pill with smooth 60fps Netflix-style fill */
 .cb-skip-btn {
   position: absolute;
   right: clamp(14px, 3vw, 32px);
-  bottom: clamp(78px, 13vw, 96px);
+  bottom: clamp(82px, 13vw, 100px);
   z-index: 65;
   overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: .45rem;
-  padding: .52rem 1.12rem;
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  padding: .54rem 1.15rem;
+  border: 1px solid rgba(255, 255, 255, 0.24);
   border-radius: 999px;
   background: rgba(16, 16, 22, 0.78);
   color: #fff;
@@ -1006,16 +1015,18 @@ select { color-scheme: dark; accent-color: var(--gold); }
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
-  transition: transform .12s ease, background .15s ease, color .15s ease;
+  transition: transform .12s ease, border-color .15s ease;
 }
 .cb-skip-btn[hidden] { display: none; }
 .cb-skip-fill {
   position: absolute;
   inset: 0;
-  width: 0%;
+  width: 100%;
   background: #fff;
   z-index: 0;
-  transition: width .22s linear;
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
   pointer-events: none;
 }
 .cb-skip-content {

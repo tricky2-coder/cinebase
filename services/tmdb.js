@@ -80,7 +80,7 @@ const PROVIDERS = [
   { id: '350', name: 'Apple TV+', logo: ICON('Purple211/v4/a2/74/61/a274610a-1537-0429-df1b-afacfad5a478/tvCalistoga-0-0-1x_U007epad-0-1-0-sRGB-85-220.png') },
   { id: '15', name: 'Hulu', logo: ICON('Purple211/v4/a8/77/99/a87799ae-08bd-7e07-5fa8-9d85ee57a436/HuluAppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png') },
   { id: '1899', name: 'HBO Max', logo: ICON('Purple211/v4/9f/06/36/9f0636f9-2a00-d362-c93b-7bd6429f32d5/AppIcon-0-0-1x_U007epad-0-1-85-220.png') },
-  { id: '531', name: 'Paramount+', logo: ICON('Purple211/v4/f9/55/54/f9555407-af3e-ee36-4be4-dee2100b3929/P_U002bAppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png') },
+  { id: '2303', name: 'Paramount+', logo: ICON('Purple211/v4/f9/55/54/f9555407-af3e-ee36-4be4-dee2100b3929/P_U002bAppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png') },
   { id: '386', name: 'Peacock', logo: ICON('Purple211/v4/3d/3f/b8/3d3fb81a-4088-0d6e-6986-05ec11838a59/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png') },
   { id: 'anime', name: 'Crunchyroll', logo: ICON('Purple211/v4/8c/1a/2c/8c1a2c0c-e2d3-b1f4-125d-9130f284825c/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png'), href: '/anime' },
   { id: '43', name: 'Starz', logo: ICON('Purple221/v4/a7/f6/2a/a7f62aa5-8823-f6cd-a047-109aa168d2a8/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png') },

@@ -3075,7 +3075,7 @@
         const lastPing = Number(sessionStorage.getItem('cinebase.kariWake') || 0);
         if (Date.now() - lastPing > 5 * 60 * 1000) {
           sessionStorage.setItem('cinebase.kariWake', String(Date.now()));
-          fetch(`${KARI_API_URL}/api/health`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
+          fetch(`${KARI_API_URL}/api/health`, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
         }
       } catch {}
     }

@@ -57,7 +57,7 @@ const HOME_ROWS = {
 const HOME_ORDER = ['movies', 'shows', 'prov:movie', 'prov:tv', 'cinema', 'anime', 'hidden', 'top-movies', 'top-shows', 'true-story',
   'action', 'hindi', 'whodunit', 'comedy', 'scifi', 'horror', 'korean', 'heist', 'romance', 'crime', 'time-travel', 'thriller',
   'anime-movies', 'documentaries', 'family'];
-const PROVIDER_ROW = ['8', '15', '337', '9', '1899', '350', '531', '386'];
+const PROVIDER_ROW = ['8', '15', '337', '9', '1899', '350', '2303', '386'];
 
 // What the "Movies on Netflix" switcher needs for one row
 function providerRow(media, id = '8') {

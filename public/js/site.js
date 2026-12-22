@@ -1630,60 +1630,27 @@
   // Note: Do NOT attach a blocking `beforeunload` handler (`e.returnValue = ''`), as it triggers
   // Chrome's "Leave site? Changes you made may not be saved." dialog when users close or refresh the tab.
 
-  // Video Player Ad Shield & Anti-Sandbox Protection:
-  // - Vidy (vidy.st) detects HTML `sandbox` (`frameElement`, `document.domain`, PDF `<object>`) and halts playback,
-  //   so Vidy must NEVER have `sandbox`; its top-window redirects are shielded silently via Navigation API + window.open.
-  // - Non-Vidy embeds (Server 1 P-Stream, VidRock, VidSrc, etc.) receive `sandbox` without `allow-popups` or
-  //   `allow-top-navigation*` when Show Ads is off, blocking ad popups, popunders, and external redirects inside the frame.
-  const AD_SANDBOX_FLAGS = 'allow-scripts allow-same-origin allow-forms allow-presentation';
-
-  function isVidyUrl(rawUrl) {
-    if (!rawUrl || rawUrl === 'about:blank') return false;
-    try {
-      const host = new URL(rawUrl, window.location.href).hostname.toLowerCase();
-      return host === 'vidy.st' || host.endsWith('.vidy.st');
-    } catch {
-      return String(rawUrl).toLowerCase().includes('vidy.st');
-    }
-  }
-
-  function applyAdSandbox(iframeEl, targetUrl) {
+  // Ad & Redirect Shield ("Turn off ads" switch — ON by default):
+  // Third-party player mirrors (Vidy, P-Stream, VidRock, VidSrc, VidLink, VidFast, VidNest, 2Embed)
+  // detect HTML `sandbox` and refuse to play or lose fullscreen/controls.
+  // So we keep HTML `sandbox` off all embeds and block popups/redirects silently via
+  // the Navigation API + window.open trap above when "Turn off ads" is ON.
+  function applyAdSandbox(iframeEl) {
     if (!iframeEl) return iframeEl;
-    const srcStr = String(targetUrl || iframeEl.getAttribute('src') || iframeEl.src || '').trim();
-    const showAds = localStorage.getItem('cinebase.showAds') === 'true';
-    const wantSandbox = Boolean(srcStr && srcStr !== 'about:blank' && !showAds && !isVidyUrl(srcStr));
-    const curSandbox = iframeEl.getAttribute('sandbox');
-    const matches = wantSandbox ? curSandbox === AD_SANDBOX_FLAGS : curSandbox === null;
-    if (matches) return iframeEl;
-
-    // Recreate the iframe node when sandbox policy changes so browsers apply/clear flags cleanly on navigation
-    if (iframeEl.parentNode) {
-      const fresh = iframeEl.cloneNode(false);
-      if (wantSandbox) fresh.setAttribute('sandbox', AD_SANDBOX_FLAGS);
-      else fresh.removeAttribute('sandbox');
-      fresh.removeAttribute('src');
-      iframeEl.parentNode.replaceChild(fresh, iframeEl);
-      return fresh;
+    if (iframeEl.hasAttribute('sandbox')) {
+      iframeEl.removeAttribute('sandbox');
     }
-
-    if (wantSandbox) iframeEl.setAttribute('sandbox', AD_SANDBOX_FLAGS);
-    else iframeEl.removeAttribute('sandbox');
     return iframeEl;
   }
 
   const adsToggle = document.getElementById('toggle-show-ads');
   if (adsToggle) {
-    adsToggle.checked = localStorage.getItem('cinebase.showAds') === 'true';
+    // Switch checked = "Turn off ads" ON (cinebase.showAds !== 'true')
+    adsToggle.checked = localStorage.getItem('cinebase.showAds') !== 'true';
     adsToggle.addEventListener('change', () => {
-      localStorage.setItem('cinebase.showAds', adsToggle.checked ? 'true' : 'false');
+      localStorage.setItem('cinebase.showAds', adsToggle.checked ? 'false' : 'true');
       const activeIframe = document.querySelector('#player iframe');
-      if (activeIframe) {
-        const currentSrc = activeIframe.getAttribute('src') || activeIframe.src;
-        const updated = applyAdSandbox(activeIframe, currentSrc);
-        if (updated && currentSrc && currentSrc !== 'about:blank' && updated !== activeIframe) {
-          updated.src = currentSrc;
-        }
-      }
+      if (activeIframe) applyAdSandbox(activeIframe);
     });
   }
 

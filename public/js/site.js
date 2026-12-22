@@ -2736,6 +2736,94 @@
         if (centerEl) centerEl.remove();
         if (skipBtn) skipBtn.remove();
       });
+
+      // Desktop seekbar hover frame preview (rounded card above the 20:22 timestamp pill).
+      // Uses a lightweight hidden <video> + <canvas> on hover when direct CORS allows it.
+      if (artPlayerEl && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches) {
+        const previewBox = document.createElement('div');
+        previewBox.className = 'cb-seek-preview';
+        const previewCanvas = document.createElement('canvas');
+        previewCanvas.width = 168;
+        previewCanvas.height = 94;
+        previewBox.append(previewCanvas);
+        const ctx2d = previewCanvas.getContext('2d');
+        artPlayerEl.append(previewBox);
+
+        let ghostVideo = null;
+        let ghostReady = false;
+        let ghostBlocked = false;
+        let seekDebounce = null;
+        let lastTargetSec = -1;
+
+        const initGhost = () => {
+          if (ghostVideo || ghostBlocked) return;
+          const mainVideo = art.template?.$video;
+          const srcUrl = art.option?.url || '';
+          if (!mainVideo || !srcUrl || art.option?.type === 'm3u8') {
+            ghostBlocked = true;
+            return;
+          }
+          ghostVideo = document.createElement('video');
+          ghostVideo.crossOrigin = 'anonymous';
+          ghostVideo.muted = true;
+          ghostVideo.preload = 'metadata';
+          ghostVideo.src = srcUrl;
+          ghostVideo.addEventListener('loadedmetadata', () => { ghostReady = true; });
+          ghostVideo.addEventListener('error', () => { ghostBlocked = true; previewBox.classList.remove('show'); });
+          ghostVideo.addEventListener('seeked', () => {
+            if (!ctx2d || !ghostVideo) return;
+            try {
+              ctx2d.drawImage(ghostVideo, 0, 0, previewCanvas.width, previewCanvas.height);
+              previewBox.classList.add('show');
+            } catch {
+              ghostBlocked = true;
+              previewBox.classList.remove('show');
+            }
+          });
+        };
+
+        const progressEl = artPlayerEl.querySelector('.art-control-progress');
+        const onProgMove = (ev) => {
+          const dur = Number(art.duration) || 0;
+          if (!progressEl || !dur || ghostBlocked) return;
+          const rect = progressEl.getBoundingClientRect();
+          if (!rect.width) return;
+          const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          const half = 84;
+          const clampedX = Math.max(half + 12, Math.min(artPlayerEl.clientWidth - half - 12, ev.clientX - artPlayerEl.getBoundingClientRect().left));
+          previewBox.style.left = `${clampedX}px`;
+          const targetSec = Math.floor(ratio * dur);
+          if (Math.abs(targetSec - lastTargetSec) < 2) return;
+          lastTargetSec = targetSec;
+          initGhost();
+          clearTimeout(seekDebounce);
+          seekDebounce = setTimeout(() => {
+            if (ghostReady && ghostVideo && !ghostBlocked) {
+              try { ghostVideo.currentTime = targetSec; } catch {}
+            }
+          }, 120);
+        };
+        const onProgLeave = () => {
+          clearTimeout(seekDebounce);
+          previewBox.classList.remove('show');
+        };
+        if (progressEl) {
+          progressEl.addEventListener('mousemove', onProgMove);
+          progressEl.addEventListener('mouseleave', onProgLeave);
+        }
+        art.on('destroy', () => {
+          clearTimeout(seekDebounce);
+          if (progressEl) {
+            progressEl.removeEventListener('mousemove', onProgMove);
+            progressEl.removeEventListener('mouseleave', onProgLeave);
+          }
+          if (ghostVideo) {
+            ghostVideo.src = '';
+            ghostVideo = null;
+          }
+          previewBox.remove();
+        });
+      }
     }
 
     function destroyMediaArtplayer() {

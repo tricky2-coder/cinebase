@@ -735,6 +735,45 @@ select { color-scheme: dark; accent-color: var(--gold); }
   background: #f5b301 !important;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
 }
+/* Rounded dark timestamp pill & hover frame preview above seekbar (cinejoy.pk style) */
+.art-video-player.cb-art-enhanced .art-progress-tip {
+  border-radius: 999px !important;
+  background: rgba(10, 10, 14, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #fff !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 12px !important;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  margin-bottom: 10px !important;
+}
+.cb-seek-preview {
+  position: absolute;
+  bottom: 58px;
+  left: 0;
+  z-index: 68;
+  width: 168px;
+  height: 94px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0a0a0e;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%) translateY(4px);
+  transition: opacity .14s ease, transform .14s ease;
+}
+.cb-seek-preview.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.cb-seek-preview canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
 .art-video-player.cb-art-enhanced .art-settings {
   border-radius: 14px !important;
   background: rgba(14, 14, 18, 0.94) !important;

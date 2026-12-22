@@ -4,7 +4,7 @@
     <h1>Let&rsquo;s find a movie night pick</h1>
     <form class="cj-search-bar" action="/search" method="GET" role="search">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input type="search" name="q" value="<%= q %>" placeholder="Search movies, series, anime…" aria-label="Search" autofocus autocomplete="off">
+      <input type="search" name="q" value="<%= q %>" placeholder="Search movies, shows, anime…" aria-label="Search" autofocus autocomplete="off">
       <button type="submit" class="cj-search-submit">Search</button>
     </form>
   </section>
@@ -14,7 +14,10 @@
     <section>
       <div class="row-head" style="padding: 0; margin-bottom: 1rem;">
         <h2>Trending Today</h2>
-        <a href="/surprise">Surprise me ›</a>
+        <a href="/surprise" class="sbtn sbtn-glass" style="height:36px;padding:0 14px;font-size:0.84rem;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
+          Surprise me
+        </a>
       </div>
       <div class="cj-grid-5">
         <% trending.forEach(c => { %><%- include('_card', { c }) %><% }) %>

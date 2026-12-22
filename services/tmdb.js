@@ -52,22 +52,22 @@ async function search(query, year) {
 const LANGS = { en: 'English', hi: 'Hindi', mr: 'Marathi', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali', ko: 'Korean', ja: 'Japanese', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', zh: 'Chinese' };
 const GENRE_MAP = { 'Science Fiction': 'Sci-Fi', 'Sci-Fi & Fantasy': 'Sci-Fi', 'Action & Adventure': 'Action', 'War & Politics': 'Drama' };
 
-// Streaming provider catalogue for Cinejoy-style "Browse by Provider" carousel & filters
+// Streaming provider catalogue using the official 512px app icons from the TV app (Providers.kt)
 const PROVIDERS = [
-  { id: '8', name: 'Netflix', short: 'N', bg: '#09090b', fg: '#e50914', accent: '#e50914' },
-  { id: '9', name: 'Prime Video', short: 'prime', bg: '#00a8e1', fg: '#ffffff', accent: '#00a8e1' },
-  { id: '337', name: 'Disney+', short: 'D+', bg: '#061a44', fg: '#68b5ff', accent: '#1f6feb' },
-  { id: '350', name: 'Apple TV+', short: 'tv+', bg: '#111114', fg: '#ffffff', accent: '#d4d4d8' },
-  { id: '15', name: 'Hulu', short: 'hulu', bg: '#0c1f16', fg: '#1ce783', accent: '#1ce783' },
-  { id: '1899', name: 'Max', short: 'MAX', bg: '#0d1547', fg: '#818cf8', accent: '#4f46e5' },
-  { id: '531', name: 'Paramount+', short: 'P+', bg: '#0064ff', fg: '#ffffff', accent: '#3b82f6' },
-  { id: '386', name: 'Peacock', short: 'peacock', bg: '#121216', fg: '#facc15', accent: '#eab308' },
-  { id: 'anime', name: 'Crunchyroll', short: 'CR', bg: '#f47521', fg: '#ffffff', accent: '#f47521', href: '/anime' },
-  { id: '43', name: 'Starz', short: 'STARZ', bg: '#0b1014', fg: '#e4e4e7', accent: '#a1a1aa' },
-  { id: '526', name: 'AMC+', short: 'AMC+', bg: '#18181b', fg: '#f97316', accent: '#f97316' },
-  { id: '11', name: 'MUBI', short: 'MUBI', bg: '#0a0a23', fg: '#ffffff', accent: '#818cf8' },
-  { id: '99', name: 'Shudder', short: 'SHUD', bg: '#1a0505', fg: '#ef4444', accent: '#dc2626' },
-  { id: '73', name: 'Tubi', short: 'tubi', bg: '#20083a', fg: '#e879f9', accent: '#c026d3' }
+  { id: '8', name: 'Netflix', short: 'N', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e0/ae/ba/e0aebafc-ce8d-c03a-24e2-4170b869db28/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.png/512x512bb.jpg', bg: '#09090b', fg: '#e50914' },
+  { id: '9', name: 'Prime Video', short: 'prime', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/72/40/2a/72402a2e-2d1c-3fdc-8df0-cf763901294a/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/512x512bb.jpg', bg: '#00a8e1', fg: '#ffffff' },
+  { id: '337', name: 'Disney+', short: 'D+', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0f/82/9c/0f829cae-8083-b346-c954-33ccde053237/AppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png/512x512bb.jpg', bg: '#061a44', fg: '#68b5ff' },
+  { id: '350', name: 'Apple TV+', short: 'tv+', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/74/61/a274610a-1537-0429-df1b-afacfad5a478/tvCalistoga-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg', bg: '#111114', fg: '#ffffff' },
+  { id: '15', name: 'Hulu', short: 'hulu', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a8/77/99/a87799ae-08bd-7e07-5fa8-9d85ee57a436/HuluAppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg', bg: '#0c1f16', fg: '#1ce783' },
+  { id: '1899', name: 'HBO Max', short: 'MAX', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/9f/06/36/9f0636f9-2a00-d362-c93b-7bd6429f32d5/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg', bg: '#0d1547', fg: '#818cf8' },
+  { id: '531', name: 'Paramount+', short: 'P+', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f9/55/54/f9555407-af3e-ee36-4be4-dee2100b3929/P_U002bAppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg', bg: '#0064ff', fg: '#ffffff' },
+  { id: '386', name: 'Peacock', short: 'peacock', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/3d/3f/b8/3d3fb81a-4088-0d6e-6986-05ec11838a59/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg', bg: '#121216', fg: '#facc15' },
+  { id: 'anime', name: 'Crunchyroll', short: 'CR', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8c/1a/2c/8c1a2c0c-e2d3-b1f4-125d-9130f284825c/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg', bg: '#f47521', fg: '#ffffff', href: '/anime' },
+  { id: '43', name: 'Starz', short: 'STARZ', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/a7/f6/2a/a7f62aa5-8823-f6cd-a047-109aa168d2a8/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg', bg: '#0b1014', fg: '#e4e4e7' },
+  { id: '526', name: 'AMC+', short: 'AMC+', bg: '#18181b', fg: '#f97316' },
+  { id: '11', name: 'MUBI', short: 'MUBI', bg: '#0a0a23', fg: '#ffffff' },
+  { id: '99', name: 'Shudder', short: 'SHUD', bg: '#1a0505', fg: '#ef4444' },
+  { id: '73', name: 'Tubi', short: 'tubi', bg: '#20083a', fg: '#e879f9' }
 ];
 
 // Full TMDB record, shared by the admin auto-fill, the enrich job and the public title pages

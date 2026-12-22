@@ -46,34 +46,38 @@
 <div class="rows an-rows">
   <%- include('_anime_subnav') %>
 
-  <!-- 1. Netflix-style Top 10 Anime Row with giant outlined rank numerals -->
+  <!-- 1. Netflix-style Top 10 Anime Row (unified with Home Top 10) -->
   <% if ((hub.trending?.day || []).length) { %>
-  <section class="row an-top10-row">
+  <section class="row">
     <div class="row-head">
       <h2>Top 10 in Anime Today</h2>
       <a href="/anime/browse?sort=trending">See all ›</a>
     </div>
     <div class="row-body">
       <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
-      <div class="track an-top10-track">
+      <div class="track cj-top10-track">
         <% hub.trending.day.slice(0, 10).forEach((c, idx) => { %>
-        <a class="an-top10-card card-p" href="<%= c.href %>"
+        <a class="cj-top10-card card-p" href="<%= c.href %>"
            data-pv-title="<%= c.title_en %>"
            data-pv-meta="<%= [c.release_year, c.format_label, c.rating ? `★ ${c.rating}` : null].filter(Boolean).join(' · ') %>"
            data-pv-media="anime"
            data-pv-id="<%= c.anilist_id %>"
            <% if (c.trailer_key) { %>data-pv-yt="<%= c.trailer_key %>"<% } %>
            <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
-          <span class="an-top10-num" aria-hidden="true"><%= idx + 1 %></span>
-          <div class="poster an-top10-poster">
+          <span class="cj-top10-num" aria-hidden="true"><%= idx + 1 %></span>
+          <div class="poster cj-top10-poster">
             <% if (c.poster_url) { %>
               <img src="<%= c.poster_url %>" alt="<%= c.title_en %>" loading="lazy" decoding="async">
             <% } else { %>
               <div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title_en %></span></div>
             <% } %>
-            <% if (c.rating) { %><span class="p-rate">★ <%= c.rating %></span><% } %>
+            <div class="cj-card-overlay" aria-hidden="true">
+              <span class="cj-play-circle"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg></span>
+              <span class="cj-ov-title" data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"><%= c.title_en %></span>
+              <span class="cj-ov-meta"><%= c.release_year %><% if (c.rating) { %> · <span class="cj-ov-star">★ <%= c.rating %></span><% } %></span>
+            </div>
           </div>
-          <div class="p-meta an-top10-meta">
+          <div class="p-meta cj-top10-meta">
             <b data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"><%= c.title_en %></b>
             <small><%= [c.format_label, c.episodes_aired ? `EP ${c.episodes_aired}` : c.release_year].filter(Boolean).join(' · ') %></small>
           </div>

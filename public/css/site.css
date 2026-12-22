@@ -168,8 +168,8 @@ select { color-scheme: dark; accent-color: var(--gold); }
   left: 3px; bottom: 3px; background-color: #ffffff; border-radius: 50%;
   transition: .25s;
 }
-.s-ad-switch input:checked + .s-ad-slider { background-color: #e50914; }
-.s-ad-switch input:checked + .s-ad-slider:before { transform: translateX(18px); }
+.s-ad-switch input:checked + .s-ad-slider { background-color: var(--cj-accent, var(--gold)); }
+.s-ad-switch input:checked + .s-ad-slider:before { transform: translateX(18px); background-color: #050505; }
 
 .s-settings-admin-link { color: var(--gold); }
 .s-settings-logout-form { margin: 2px 0 0; }

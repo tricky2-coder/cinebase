@@ -61,7 +61,13 @@
       <div class="track cj-providers-track">
         <% providers.forEach(p => { %>
         <a href="<%= p.href || `/discover?type=movie&provider=${p.id}` %>" class="cj-prov-tile" <%= p.href === '/anime' ? 'data-anime-enter' : '' %>>
-          <span class="cj-prov-icon" style="--p-bg: <%= p.bg %>; --p-fg: <%= p.fg %>;"><%= p.short %></span>
+          <span class="cj-prov-icon <%= p.logo ? 'has-logo' : '' %>" style="--p-bg: <%= p.bg %>; --p-fg: <%= p.fg %>;">
+            <% if (p.logo) { %>
+              <img src="<%= p.logo %>" alt="<%= p.name %>" loading="lazy" decoding="async">
+            <% } else { %>
+              <%= p.short %>
+            <% } %>
+          </span>
           <span class="cj-prov-name"><%= p.name %></span>
         </a>
         <% }) %>

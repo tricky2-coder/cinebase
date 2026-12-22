@@ -18,7 +18,7 @@ const ANIME_SORTS = { popular: 'Most popular', trending: 'Trending now', rating:
 // What /discover?type= can show. Anime comes from AniList (played via Vidy's /anime/{anilistId}/{episode}).
 const DISCOVER_TYPES = {
   movie: { media: 'movie', label: 'Movies' },
-  tv: { media: 'tv', label: 'Series' },
+  tv: { media: 'tv', label: 'Shows' },
   anime: { anilist: 'series', label: 'Anime' },
   'anime-movie': { anilist: 'MOVIE', label: 'Anime Movies' }
 };

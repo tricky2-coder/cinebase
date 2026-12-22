@@ -23,7 +23,10 @@
       </p>
       <div class="cta">
         <% if (typeof animeHref !== 'undefined' && animeHref) { %><a class="sbtn sbtn-play" href="<%= animeHref %>">▶ Watch as anime</a><% } %>
-        <% if (player) { %><a class="sbtn <%= typeof animeHref !== 'undefined' && animeHref ? 'sbtn-glass' : 'sbtn-play' %>" href="#watch">▶ Watch</a><% } %>
+        <% if (player) { %><a class="sbtn <%= typeof animeHref !== 'undefined' && animeHref ? 'sbtn-glass' : 'sbtn-play' %>" href="#watch">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+          Play
+        </a><% } %>
         <% if (user) { %>
         <button type="button" class="sbtn sbtn-glass btn-watchlist-toggle" id="btn-watchlist-toggle"
           data-media-type="<%= (item.type === 'Movie' ? 'movie' : (item.type === 'Series' && (item.genre === 'Anime' || item.anilist_id) ? 'anime' : 'series')) %>"

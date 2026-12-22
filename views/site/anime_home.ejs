@@ -101,6 +101,7 @@
         </div>
         <div class="an-cards-grid" data-an-grid>
           <% (hub.latest || []).forEach(c => { %><%- include('_anime_card', { c }) %><% }) %>
+          <p class="an-grid-empty" data-an-empty hidden>No currently airing titles in this category right now.</p>
         </div>
         <% if ((hub.latest || []).length > 12) { %>
         <div class="an-expand-row">

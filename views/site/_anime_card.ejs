@@ -1,7 +1,9 @@
 <%
   const isMovie = c.format === 'MOVIE';
-  const epAired = c.episodes_aired != null ? c.episodes_aired : (c.is_upcoming ? 0 : null);
+  const isSoon = Boolean(c.is_upcoming);
+  const epAired = isSoon ? null : (c.episodes_aired != null ? c.episodes_aired : null);
   const epTotal = c.episodes_total != null ? c.episodes_total : '?';
+  const showNextPill = Boolean(c.is_airing && c.next_ep && (!epAired || epAired < 1000));
   const metaParts = [c.format_label || 'TV'];
   if (c.duration) metaParts.push(`${c.duration}m`);
   else if (c.release_year) metaParts.push(c.release_year);
@@ -24,25 +26,33 @@
       <span class="an-pipe">|</span>
       <span class="an-tag"><%= isMovie ? 'MOV' : (c.format_label || 'TV') %></span>
     </div>
-    <% } else if (c.is_upcoming) { %>
+    <% } else if (isSoon) { %>
     <div class="an-pill-top">
       <span class="an-tag an-tag-lime">SOON</span>
+    </div>
+    <% } else { %>
+    <div class="an-pill-top">
+      <span class="an-tag"><%= isMovie ? 'MOV' : (c.format_label || 'TV') %></span>
     </div>
     <% } %>
 
     <div class="an-pill-bot">
-      <span class="an-ep-seg" title="Available episodes">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11h10"/></svg>
-        <b><%= epAired != null ? epAired : (isMovie ? 1 : '?') %></b>
-      </span>
-      <span class="an-ep-slash">/</span>
-      <span class="an-ep-seg" title="Total episodes">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-        <b><%= epTotal %></b>
-      </span>
-      <% if (c.is_airing && c.next_ep) { %>
+      <% if (isSoon) { %>
+        <span class="an-ep-seg an-ep-live" title="Upcoming release"><%= c.release_year || 'TBA' %></span>
+      <% } else { %>
+        <span class="an-ep-seg" title="Available episodes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 15h4M13 15h4M7 11h10"/></svg>
+          <b><%= epAired != null ? epAired : (isMovie ? 1 : '?') %></b>
+        </span>
         <span class="an-ep-slash">/</span>
-        <span class="an-ep-seg an-ep-live" title="Next episode">EP <%= c.next_ep %></span>
+        <span class="an-ep-seg" title="Total episodes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <b><%= epTotal %></b>
+        </span>
+        <% if (showNextPill) { %>
+          <span class="an-ep-slash">/</span>
+          <span class="an-ep-seg an-ep-live" title="Next episode">EP <%= c.next_ep %></span>
+        <% } %>
       <% } %>
     </div>
   </div>

@@ -229,6 +229,7 @@
 
     const render = () => {
       const match = getMatching();
+      const emptyMsg = grid.querySelector('[data-an-empty]');
       const pageSize = expanded ? match.length : baseSize;
       const pages = Math.max(1, Math.ceil(match.length / Math.max(1, pageSize)));
       if (page >= pages) page = 0;
@@ -236,6 +237,7 @@
       const end = start + pageSize;
       const visible = new Set(match.slice(start, end));
       allCards.forEach(c => { c.hidden = !visible.has(c); });
+      if (emptyMsg) emptyMsg.hidden = match.length > 0;
       if (prevBtn) prevBtn.disabled = expanded || pages <= 1 || page <= 0;
       if (nextBtn) nextBtn.disabled = expanded || pages <= 1 || page >= pages - 1;
       if (expandBtn) {

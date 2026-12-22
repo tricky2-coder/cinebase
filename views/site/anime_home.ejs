@@ -57,15 +57,15 @@
       <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
       <div class="track cj-top10-track">
         <% hub.trending.day.slice(0, 10).forEach((c, idx) => { %>
-        <a class="cj-top10-card card-p" href="<%= c.href %>"
+        <a class="cj-top10-card card-p <%= idx + 1 >= 10 ? 'is-rank-10' : '' %>" href="<%= c.href %>"
            data-pv-title="<%= c.title_en %>"
            data-pv-meta="<%= [c.release_year, c.format_label, c.rating ? `★ ${c.rating}` : null].filter(Boolean).join(' · ') %>"
            data-pv-media="anime"
            data-pv-id="<%= c.anilist_id %>"
            <% if (c.trailer_key) { %>data-pv-yt="<%= c.trailer_key %>"<% } %>
            <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
-          <svg class="cj-top10-svg" viewBox="0 0 <%= idx + 1 >= 10 ? 150 : 96 %> 160" aria-hidden="true">
-            <text x="100%" y="142" text-anchor="end" class="cj-top10-glyph"><%= idx + 1 %></text>
+          <svg class="cj-top10-svg" viewBox="0 0 <%= idx + 1 >= 10 ? 156 : 92 %> 170" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+            <text x="<%= idx + 1 >= 10 ? 150 : 88 %>" y="158" text-anchor="end" class="cj-top10-glyph"><%= idx + 1 %></text>
           </svg>
           <div class="poster cj-top10-poster">
             <% if (c.poster_url) { %>

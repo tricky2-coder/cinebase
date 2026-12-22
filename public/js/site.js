@@ -1877,9 +1877,21 @@
         const bg = mk('img', 'pv-bg');
         bg.alt = '';
         bg.decoding = 'async';
-        bg.addEventListener('load', () => bg.classList.add('on'));
+        const classifyImg = () => {
+          const isPortrait = bg.naturalHeight > bg.naturalWidth * 1.05;
+          bg.classList.toggle('is-portrait', isPortrait);
+          bg.classList.toggle('is-landscape', !isPortrait);
+          if (isPortrait && !media.querySelector('.pv-bg-fill')) {
+            const fill = mk('img', 'pv-bg-fill');
+            fill.alt = '';
+            fill.src = imgUrl;
+            media.prepend(fill);
+          }
+          bg.classList.add('on');
+        };
+        bg.addEventListener('load', classifyImg);
         bg.src = imgUrl;
-        if (bg.complete) bg.classList.add('on');
+        if (bg.complete && bg.naturalWidth > 0) classifyImg();
         media.append(bg);
       }
 

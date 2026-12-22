@@ -2626,6 +2626,138 @@
       if (mediaMsg) mediaMsg.hidden = true;
     }
 
+    const KARI_API_URL = (player.dataset.kariUrl || '').trim().replace(/\/+$/, '');
+    const kariDirectCache = new Map();
+
+    function absolutizeKariProxy(proxyUrl, base) {
+      const raw = String(proxyUrl || '').trim();
+      if (!raw) return '';
+      if (/^https?:\/\//i.test(raw)) return raw;
+      return `${base}${raw.startsWith('/') ? '' : '/'}${raw}`;
+    }
+
+    function pickKariMatch(results, { tmdbId, anilistId, title, year }) {
+      if (!Array.isArray(results) || !results.length) return null;
+      if (anilistId) {
+        const byAni = results.find(r => Number(r.anilistId) === Number(anilistId));
+        if (byAni) return byAni;
+      }
+      if (tmdbId && /^\d+$/.test(String(tmdbId))) {
+        const byTmdb = results.find(r => Number(r.tmdbId) === Number(tmdbId));
+        if (byTmdb) return byTmdb;
+      }
+      const clean = String(title || '').trim().toLowerCase();
+      return results.find(r => String(r.title || '').trim().toLowerCase() === clean && (!year || !r.year || String(r.year) === String(year)))
+        || results.find(r => String(r.title || '').trim().toLowerCase() === clean)
+        || results[0];
+    }
+
+    // Call Kari REST API directly from the browser to bypass Vercel's 10s serverless timeout.
+    async function fetchKariDirect({ mode, title, year, tmdbId, anilistId, season, episode, audio, signal }) {
+      if (!KARI_API_URL || !title) return null;
+      const isAnime = mode === 'anime';
+      const isSeries = mode === 'tv' || mode === 'series' || isAnime;
+      const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season || 1}:${episode || 1}:${audio || 'sub'}`;
+      if (kariDirectCache.has(cacheKey)) return kariDirectCache.get(cacheKey);
+
+      const getJson = async (path, params) => {
+        const qs = new URLSearchParams();
+        for (const [k, v] of Object.entries(params || {})) {
+          if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
+        }
+        const res = await fetch(`${KARI_API_URL}${path}?${qs.toString()}`, {
+          headers: { Accept: 'application/json' },
+          signal
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json?.error || `Kari HTTP ${res.status}`);
+        return json;
+      };
+
+      const search = await getJson('/api/search', { q: title, mode });
+      const match = pickKariMatch(search?.results, { tmdbId, anilistId, title, year });
+      if (!match || !match.id || !match.provider) throw new Error('Kari: no match');
+
+      let epId = match.id;
+      let epSeason = Number(season) || 1;
+      let epNum = Number(episode) || 1;
+      if (isSeries) {
+        const epData = await getJson('/api/episodes', {
+          id: match.id,
+          provider: match.provider,
+          mode,
+          title: match.title || title,
+          tmdbId: match.tmdbId || tmdbId,
+          anilistId: match.anilistId || anilistId,
+          audio: isAnime ? audio : undefined
+        });
+        const list = Array.isArray(epData?.episodes) ? epData.episodes : [];
+        if (list.length) {
+          const picked = list.find(e => Number(e.episode) === epNum && (isAnime || !e.season || Number(e.season) === epSeason))
+            || list.find(e => Number(e.episode) === epNum)
+            || list[0];
+          if (picked?.id) {
+            epId = picked.id;
+            epSeason = Number(picked.season) || epSeason;
+            epNum = Number(picked.episode) || epNum;
+          }
+        }
+      }
+
+      const streamData = await getJson('/api/stream', {
+        id: epId,
+        mediaId: match.id,
+        provider: match.provider,
+        mode,
+        title: match.title || title,
+        season: isSeries ? epSeason : undefined,
+        episode: isSeries ? epNum : undefined,
+        tmdbId: match.tmdbId || tmdbId,
+        anilistId: match.anilistId || anilistId,
+        audio: isAnime ? audio : undefined
+      });
+
+      const subs = [];
+      const pushSub = (sub) => {
+        if (!sub) return;
+        const u = absolutizeKariProxy(sub.proxyUrl, KARI_API_URL) || sub.url;
+        if (!u || subs.some(x => x.url === u)) return;
+        const lang = sub.label || sub.lang || 'English';
+        subs.push({ url: u, lang, default: Boolean(sub.default || /eng/i.test(lang)) });
+      };
+      (Array.isArray(streamData?.subtitles) ? streamData.subtitles : []).forEach(pushSub);
+
+      const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
+      const sources = rawSources
+        .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
+        .map(s => {
+          const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
+          const proxied = absolutizeKariProxy(s.proxyUrl, KARI_API_URL);
+          if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
+          return {
+            url: proxied || s.url,
+            directUrl: hasHeaders ? '' : (s.url || ''),
+            hasReferer: hasHeaders,
+            isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
+            quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
+            label: s.resolverDisplayName || s.resolver || s.quality || 'Kari'
+          };
+        });
+      if (!sources.length) throw new Error('Kari: no playable HLS/MP4 sources');
+
+      const out = {
+        engine: 'kari',
+        provider: streamData?.sources?.[0]?.resolver || 'kari',
+        providerLabel: streamData?.sources?.[0]?.resolverDisplayName || 'Kari (Artplayer)',
+        sources,
+        subtitles: subs,
+        skipTimes: Array.isArray(streamData?.skipTimes) ? streamData.skipTimes : [],
+        via: 'kari-direct'
+      };
+      kariDirectCache.set(cacheKey, out);
+      return out;
+    }
+
     async function loadMediaArtplayer() {
       if (!mediaMount) return;
       if (mediaAbort) mediaAbort.abort();
@@ -2641,22 +2773,42 @@
       showMediaMsg('Finding the best server...', false);
 
       try {
-        const qs = new URLSearchParams({
-          title: cfg.title || '',
-          year: String(cfg.year || ''),
-          tmdbId: String(cfg.tmdbId || cfg.id || ''),
-          type: cfg.isSeries ? 'Series' : 'Movie',
-          season: String(state.s || 1),
-          episode: String(state.e || 1)
-        });
-        try {
-          const savedQ = localStorage.getItem(QUALITY_KEY);
-          if (savedQ) qs.set('quality', savedQ);
-        } catch {}
-        const res = await fetch(`/api/media/watch?${qs.toString()}`, { signal: mediaAbort.signal });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !Array.isArray(data.sources) || !data.sources.length) {
-          throw new Error(data.error || 'No direct stream available');
+        let data = null;
+        if (KARI_API_URL) {
+          try {
+            showMediaMsg('Searching Kari servers...', false);
+            data = await fetchKariDirect({
+              mode: cfg.isSeries ? 'tv' : 'movies',
+              title: cfg.title || '',
+              year: String(cfg.year || ''),
+              tmdbId: String(cfg.tmdbId || cfg.id || ''),
+              season: state.s || 1,
+              episode: state.e || 1,
+              signal: mediaAbort.signal
+            });
+          } catch (kariErr) {
+            if (kariErr && kariErr.name === 'AbortError') throw kariErr;
+          }
+        }
+        if (!data) {
+          const qs = new URLSearchParams({
+            title: cfg.title || '',
+            year: String(cfg.year || ''),
+            tmdbId: String(cfg.tmdbId || cfg.id || ''),
+            type: cfg.isSeries ? 'Series' : 'Movie',
+            season: String(state.s || 1),
+            episode: String(state.e || 1)
+          });
+          try {
+            const savedQ = localStorage.getItem(QUALITY_KEY);
+            if (savedQ) qs.set('quality', savedQ);
+          } catch {}
+          const res = await fetch(`/api/media/watch?${qs.toString()}`, { signal: mediaAbort.signal });
+          data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'No direct stream available');
+        }
+        if (!Array.isArray(data?.sources) || !data.sources.length) {
+          throw new Error(data?.error || 'No direct stream available');
         }
         if (typeof window.Artplayer === 'undefined') {
           throw new Error('Artplayer failed to load');
@@ -2891,21 +3043,42 @@
       showAnimeMsg('Finding the best server...', false);
 
       try {
-        const qs = new URLSearchParams({ audio: animeAudio });
-        if (cfg.title) qs.set('title', cfg.title);
-        if (cfg.year) qs.set('year', String(cfg.year));
-        if (cfg.tmdbId) qs.set('tmdbId', String(cfg.tmdbId));
-        if (animeProvider && animeProvider !== 'vidy') qs.set('provider', animeProvider);
-        try {
-          const savedQ = localStorage.getItem(QUALITY_KEY);
-          if (savedQ) qs.set('quality', savedQ);
-        } catch {}
-        const res = await fetch(`/api/anime/watch/${encodeURIComponent(cfg.id)}/${encodeURIComponent(epNum)}?${qs.toString()}`, {
-          signal: animeAbort.signal
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !Array.isArray(data.sources) || !data.sources.length) {
-          throw new Error(data.error || 'No stream sources available for this episode.');
+        let data = null;
+        if (KARI_API_URL && (!animeProvider || animeProvider === 'auto')) {
+          try {
+            showAnimeMsg('Searching Kari anime servers...', false);
+            data = await fetchKariDirect({
+              mode: 'anime',
+              title: cfg.title || '',
+              year: String(cfg.year || ''),
+              tmdbId: String(cfg.tmdbId || ''),
+              anilistId: String(cfg.id || ''),
+              episode: epNum,
+              audio: animeAudio,
+              signal: animeAbort.signal
+            });
+          } catch (kariErr) {
+            if (kariErr && kariErr.name === 'AbortError') throw kariErr;
+          }
+        }
+        if (!data) {
+          const qs = new URLSearchParams({ audio: animeAudio });
+          if (cfg.title) qs.set('title', cfg.title);
+          if (cfg.year) qs.set('year', String(cfg.year));
+          if (cfg.tmdbId) qs.set('tmdbId', String(cfg.tmdbId));
+          if (animeProvider && animeProvider !== 'vidy') qs.set('provider', animeProvider);
+          try {
+            const savedQ = localStorage.getItem(QUALITY_KEY);
+            if (savedQ) qs.set('quality', savedQ);
+          } catch {}
+          const res = await fetch(`/api/anime/watch/${encodeURIComponent(cfg.id)}/${encodeURIComponent(epNum)}?${qs.toString()}`, {
+            signal: animeAbort.signal
+          });
+          data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.error || 'No stream sources available for this episode.');
+        }
+        if (!Array.isArray(data?.sources) || !data.sources.length) {
+          throw new Error(data?.error || 'No stream sources available for this episode.');
         }
 
         if (animeServerSel && Array.isArray(data.providers)) {

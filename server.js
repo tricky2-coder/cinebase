@@ -68,6 +68,7 @@ app.use((req, res, next) => {
   res.locals.showWhosWatching = false;
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
+  res.locals.kariApiUrl = (process.env.KARI_API_URL || '').trim().replace(/\/+$/, '');
   res.locals.q = '';
   res.locals.query = {};
   next();
@@ -129,6 +130,7 @@ app.use((req, res, next) => {
   res.locals.showWhosWatching = !!(req.session.justLoggedIn || req.query.whosWatching);
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
+  res.locals.kariApiUrl = (process.env.KARI_API_URL || '').trim().replace(/\/+$/, '');
   res.locals.q = '';
   res.locals.query = req.query || {};
   delete req.session.justLoggedIn;

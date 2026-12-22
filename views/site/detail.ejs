@@ -114,7 +114,7 @@
     </div>
     <% } %>
   </div>
-  <div class="player" <% if (player) { %>id="player" data-cfg="<%= JSON.stringify(player.cfg) %>"<% } %>>
+  <div class="player" <% if (player) { %>id="player" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>"<% } %><% } %>>
     <% if (player) { %>
       <% if (player.cfg.anime) { %>
         <div class="anime-artplayer" id="anime-artplayer" hidden></div>

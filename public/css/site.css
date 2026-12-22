@@ -995,7 +995,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
 .cb-skip-btn {
   position: absolute;
   right: clamp(14px, 3vw, 32px);
-  bottom: clamp(82px, 13vw, 100px);
+  bottom: clamp(18px, 3.5vw, 28px);
   z-index: 65;
   overflow: hidden;
   display: inline-flex;
@@ -1015,7 +1015,10 @@ select { color-scheme: dark; accent-color: var(--gold); }
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
-  transition: transform .12s ease, border-color .15s ease;
+  transition: bottom .22s ease, transform .12s ease, border-color .15s ease;
+}
+.art-video-player.art-control-show .cb-skip-btn {
+  bottom: clamp(82px, 13vw, 100px);
 }
 .cb-skip-btn[hidden] { display: none; }
 .cb-skip-fill {

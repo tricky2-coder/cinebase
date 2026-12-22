@@ -2264,7 +2264,7 @@
         aspectRatio: true,
         fullscreen: false, // Use #player wrapper fullscreen so auto-next keeps fullscreen
         fullscreenWeb: false, // Single clean fullscreen control (cinebase-fullscreen)
-        miniProgressBar: true,
+        miniProgressBar: false,
         playsInline: true,
         controls: [...createArtSeekControls(), createArtWrapperFullscreenControl()],
         quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],

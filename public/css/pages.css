@@ -237,6 +237,44 @@ body:has(> .watch) > :is(.cj-hdr, .s-foot, .cj-top-btn, .cj-ambient, .cj-dock-na
   .w-btn, .w-select { height: 36px; min-width: 36px; }
 }
 
+/* ---------- Watch party ---------- */
+body:has(> .watch) .cj-toast { bottom: 84px; } /* above the player's own controls */
+.wp-chip.on { gap: 7px; padding: 0 15px 0 13px; background: var(--cj-cta-bg); color: var(--cj-cta-ink); }
+.wp-chip span:empty { display: none; }
+.wp-note { position: absolute; z-index: 4; left: 50%; top: 18px; display: flex; align-items: center; gap: 14px; translate: -50% 0; width: max-content; max-width: calc(100% - 32px); padding: 11px 20px; border: 1px solid rgb(255 255 255 / .14); border-radius: 22px; background: rgb(18 18 22 / .9); color: #fff; font: 600 14px/20px 'Inter', system-ui, sans-serif; text-align: center; pointer-events: none; animation: dropIn .2s var(--ease); }
+.wp-note .pill { flex: none; pointer-events: auto; }
+.wp-invite { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; background: radial-gradient(90% 90% at 50% 40%, color-mix(in srgb, var(--tint) 26%, #111115), #08080a); text-align: center; overflow: auto; }
+.wp-invite h2 { margin: 20px 0 8px; font: 700 clamp(22px, 3vw, 32px)/1.2 'Inter', system-ui, sans-serif; letter-spacing: -.02em; }
+.wp-invite p { max-width: 440px; margin: 0 0 24px; color: var(--cj-muted); font-size: 16px; line-height: 24px; }
+.wp-invite-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.wp-faces { display: flex; padding-left: 12px; }
+.wp-faces .wp-face { width: 60px; height: 60px; margin-left: -12px; border: 3px solid #121216; font-size: 22px; }
+.wp-face { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: #3a3a42; color: #fff; font: 700 15px/1 'Inter', system-ui, sans-serif; text-transform: uppercase; overflow: hidden; }
+.wp-face img { width: 100%; height: 100%; object-fit: cover; }
+.wp-text { margin: 0 0 6px; color: var(--cj-muted); font-size: 15px; line-height: 22px; }
+.wp-main { width: 100%; height: 48px; justify-content: center; font-size: 15px; }
+.wp-dialog .wp-small { margin: 0; }
+.wp-link { display: flex; gap: 8px; }
+.wp-link .cb-input { flex: 1; min-width: 0; font-size: 14px; text-overflow: ellipsis; }
+.wp-link .pill { flex: none; height: 46px; min-width: 104px; justify-content: center; }
+.wp-people { display: grid; gap: 4px; max-height: 260px; margin: 6px 0; padding: 0; list-style: none; overflow-y: auto; scrollbar-width: thin; }
+.wp-people li { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.wp-people b { flex: 1; min-width: 0; font: 600 15px/20px 'Inter', system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-people li > span:last-child { display: flex; align-items: center; gap: 7px; color: var(--cj-muted); font-size: 13px; }
+.wp-people li > span:last-child::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #46c46a; }
+.wp-people .wp-off::before { background: #e8a33d !important; }
+.wp-warn:empty { display: none; }
+.wp-warn { display: grid; gap: 12px; justify-items: start; padding: 14px 16px; border-radius: 16px; background: rgb(255 255 255 / .07); }
+.wp-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.wp-pills:empty { display: none; }
+.wp-warn p { margin: 0; font-size: 14px; line-height: 20px; }
+.wp-acts { justify-content: flex-start; }
+@media (max-width: 860px) { .wp-chip:not(.on) { display: none; } } /* it is in the menu too */
+@media (max-width: 860px) and (orientation: portrait) { /* the invitation takes the place of the episodes */
+  .watch .player:has(.wp-invite) { flex: 1; aspect-ratio: auto; }
+  .watch .player:has(.wp-invite) ~ .w-eps { display: none; }
+}
+
 /* ---------- Continue Watching ---------- */
 .row-body:has(> .track > .cw-item) > .arrow { top: calc(16px + var(--card-w) * .75); }
 .cw-item { position: relative; min-width: 0; scroll-snap-align: start; }

@@ -21,6 +21,7 @@
       <% } else if (player.options.length > 1) { %>
       <label class="w-select"><%- icon('server', 17) %><select id="p-mirror" aria-label="Server"><% player.options.forEach(o => { %><option value="<%= o.domain %>"><%= o.label %></option><% }) %></select><%- icon('chevron', 15) %></label>
       <% } %>
+      <button type="button" class="w-btn wp-chip" id="wp-chip" aria-label="Watch party" title="Watch party"><%- icon('party', 20) %><span></span></button>
       <span class="drop" data-drop>
         <button type="button" class="w-btn" aria-haspopup="menu" aria-expanded="false" aria-label="More options" title="More options"><%- icon('dots', 22) %></button>
         <span class="drop-menu w-menu" role="menu" hidden>

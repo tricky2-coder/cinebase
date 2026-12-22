@@ -40,6 +40,7 @@
 - `watch_history`: Per-profile resume progress (`profile_id`, `media_type`, `media_id`, `season`, `episode`, `progress_seconds`, `duration_seconds`, `updated_at`)
 - `lists` / `list_items`: Lists people make on Discover (`profile_id`, `name`, `description`, `is_public`; items hold `media_type`, `media_id`, `title`, `poster_url`, `href`, `position`)
 - `ready_lists`: What each ready-made list held when it was last put together (cache for `services/lists.js`)
+- `parties` / `party_members`: Watch parties: where each one is, and who is in it (`code`, `path`, `season`, `episode`, `pos`, `playing`, `at`, `rev`; times in milliseconds)
 - `followed_people`: Per-profile actor/staff follows (`profile_id`, `source` `'tmdb'|'anime'`, `person_id`, `name`, `photo`, `href`, `notify_enabled`, `last_known_work_id`, `last_known_work_title`, `last_known_work_date`, `last_checked_at`)
 - `person_notifications`: New release alerts for followed cast/crew (`profile_id`, `source`, `person_id`, `person_name`, `media_type`, `media_id`, `work_title`, `poster_url`, `release_date`, `href`, `is_read`)
 
@@ -87,14 +88,20 @@
   - Avoided `content-visibility: auto` on `.row` / `.person-sect` so pill glows, hover pop-outs, and tab overshoot animations are never clipped.
 - **Look:**
   - Styles load in this order: `site.css`, `anime.css`, `cinejoy.css` (tokens, themes, header, slideshow, cards), `pages.css` (title, player, lists), `christmas.css` (only while Christmas mode is on).
-  - Scripts: `boot.js` applies the saved theme before first paint, `cinejoy.js` runs the artwork background and header, `cards.js` the slideshow and the Continue Watching pop-up, `browse.js` the filters, `pages.js` title pages, player page, lists and history editing, `site.js` the player engines.
+  - Scripts: `boot.js` applies the saved theme before first paint, `cinejoy.js` runs the artwork background and header, `cards.js` the slideshow and the Continue Watching pop-up, `browse.js` the filters, `pages.js` title pages, player page, lists and history editing, `party.js` watch parties, `site.js` the player engines.
   - A theme sets `--hue`, `--cj-accent` and `--cj-bg`. Midnight shows the artwork's own colours; the other four recolour it.
   - Christmas mode: admins switch it for the whole site in `/settings` (`app_settings` table); each viewer can turn the effects off for their device.
-- **Watch Party** only shares the page link. Playback is not synced.
+- **Watch party (`routes/party.js`, `services/party.js`, `public/js/party.js`):**
+  - Serverless hosting has no lasting connections, so a party is one row in `parties` that every viewer reads every 2 seconds through `POST /api/party/:code/sync`. The same call carries what the viewer did. An action holds the whole state (position, playing), so the last one wins.
+  - `/party/:code` is the invite link; `/watch/...?party=<code>` joins and `?party=new` starts one. Unused parties are deleted after a day.
+  - Only two players take commands: P-Stream (`postMessage` with `{ type: 'pstream', command, value }`, see e.pee.st/docs) and our Artplayer. Vidy and the others do not, so joining moves the viewer to Server 1 for that visit. `window.cbPlayer` in `site.js` is the only connection between the player and `party.js`.
+  - `engaged` in `party.js` means the player has caught up with the party. Only then does a change in it count as the viewer's doing; players start, pause and jump by themselves while loading.
+  - After an episode change the clock waits (`at` is empty) until everyone has loaded, at most 12 seconds once somebody has.
+  - P-Stream checks that a person is watching and sometimes refuses to start. Never retry that automatically: the viewer gets "Try again" and "Use Artplayer".
 - **Mobile UI:**
   - Who's Watching & PIN lock uses `interactive-widget=resizes-content`, frozen `.ww-container` (`lockPinContainer`), debounced `resize` (`>= 48px`), `preventScroll` focus, and post-PIN full-screen center completion animation.
   - Known For / Collaborators carousels hide left/right edge arrows dynamically (`at-start` / `at-end`).
-- **Verification:** `scripts/verify-prod.js` runs 29 end-to-end HTTP/auth/DB/player/SSR assertions (`Passed: 29 Failed: 0`). Note that `npm start` / `verify-prod.js` expects `.env` loaded (`--env-file-if-exists=.env`).
+- **Verification:** `scripts/verify-prod.js` runs 32 end-to-end HTTP/auth/DB/player/SSR assertions (`Passed: 32 Failed: 0`). Note that `npm start` / `verify-prod.js` expects `.env` loaded (`--env-file-if-exists=.env`).
 
 ---
 

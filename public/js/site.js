@@ -590,7 +590,7 @@
         }
 
         setTimeout(() => {
-          window.location.href = '/';
+          window.location.href = afterProfile();
         }, 500);
       } else {
         isVerifyingPin = false;
@@ -619,6 +619,11 @@
         wwPinError.style.display = 'block';
       }
     }
+  }
+
+  // Home, except for somebody who signed in to follow an invitation to a watch party
+  function afterProfile() {
+    return /[?&]party=\w/.test(location.search) ? location.pathname + location.search.replace(/[?&]whosWatching=1/, '') : '/';
   }
 
   function resetProfileSelectionAnimations() {
@@ -724,7 +729,7 @@
 
         if (!isAlreadyActive || window.location.pathname !== '/') {
           setTimeout(() => {
-            window.location.href = '/';
+            window.location.href = afterProfile();
           }, 500);
         } else {
           // Same profile clicked while already on home page: modal smoothly fades out
@@ -1366,7 +1371,7 @@
             await switchPromise;
 
             setTimeout(() => {
-              window.location.href = '/';
+              window.location.href = afterProfile();
             }, 500);
             return;
           }
@@ -1641,53 +1646,6 @@
     });
   }
 
-  // Watch Party Modal
-  const wpBtn = document.getElementById('btn-watch-party');
-  const wpModal = document.getElementById('watchparty-modal');
-  const wpClose = document.getElementById('btn-close-watchparty');
-  const wpRoomLink = document.getElementById('wp-room-link');
-  const wpCopyBtn = document.getElementById('btn-wp-copy');
-  const wpCopiedMsg = document.getElementById('wp-copied-msg');
-
-  if (wpBtn && wpModal) {
-    wpBtn.addEventListener('click', () => {
-      if (settingsMenu) {
-        settingsMenu.hidden = true;
-        settingsBtn?.setAttribute('aria-expanded', 'false');
-      }
-      if (wpRoomLink) wpRoomLink.value = location.origin + location.pathname;
-      if (wpCopiedMsg) wpCopiedMsg.hidden = true;
-      wpModal.hidden = false;
-      document.body.style.overflow = 'hidden';
-    });
-  }
-
-  if (wpClose && wpModal) {
-    wpClose.addEventListener('click', () => {
-      wpModal.hidden = true;
-      document.body.style.overflow = '';
-    });
-  }
-
-  if (wpCopyBtn && wpRoomLink) {
-    wpCopyBtn.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(wpRoomLink.value);
-        if (wpCopiedMsg) {
-          wpCopiedMsg.hidden = false;
-          setTimeout(() => { if (wpCopiedMsg) wpCopiedMsg.hidden = true; }, 3000);
-        }
-      } catch (err) {
-        wpRoomLink.select();
-        document.execCommand('copy');
-        if (wpCopiedMsg) {
-          wpCopiedMsg.hidden = false;
-          setTimeout(() => { if (wpCopiedMsg) wpCopiedMsg.hidden = true; }, 3000);
-        }
-      }
-    });
-  }
-
   // Vidy player: dedicated engine for movies, series, and anime + quick season/episode navigation
   const player = document.getElementById('player');
   if (player) {
@@ -1722,9 +1680,50 @@
     const state = { s: 1, e: 1 };
     let pendingNav = null; // { s, e, deadline } to guard against stale messages during episode change
 
+    // What the watch party (party.js) needs. Only two players can be told what to do: P-Stream, which takes
+    // commands from the page it is in, and our own Artplayer. The others only accept a starting time.
+    let pstreamOrigin = null;
+    const partyPlayer = window.cbPlayer = {
+      cfg, state,
+      on: null,       // (event, time, duration) for: load, ready, play, pause, seeked, time, ended, episode, switch, error
+      startAt: null,  // () => second to start at, or null for this viewer's own place
+      inParty: false,
+      autoNext: () => autoNext,
+      resume: () => resumeAt() || 0,
+      server: () => (isAnimePlayer ? animeProvider : mirror?.value || cfg.domain),
+      kind() {
+        if (pipWin) return ''; // the pop-out window is out of reach
+        const s = this.server();
+        if (s === 'pstream' || s === 'embed.pstream.cfd') return 'pstream';
+        return isAnimePlayer ? (s === 'vidy' ? '' : 'art') : (s === 'artplayer' ? 'art' : '');
+      },
+      // For this visit only: the viewer's own choice of server stays saved
+      setServer(v) {
+        if (isAnimePlayer) { animeProvider = v; if (animeServerSel) animeServerSel.value = v; } else if (mirror) mirror.value = v;
+      },
+      hasServer: v => Boolean([...((isAnimePlayer ? animeServerSel : mirror)?.options || [])].some(o => o.value === v)),
+      load: () => load(true),
+      play: null,     // (season, episode), for series
+      send(command, value) {
+        if (this.kind() === 'pstream') {
+          if (pstreamOrigin) mainIframe()?.contentWindow?.postMessage({ type: 'pstream', command, value }, pstreamOrigin);
+          return;
+        }
+        const art = artInstance || mediaArtInstance;
+        if (!art) return;
+        if (command === 'play') Promise.resolve(art.play()).catch(() => {});
+        else if (command === 'pause') art.pause();
+        else if (command === 'seek') art.currentTime = value;
+      }
+    };
+    const tellParty = (event, time, duration) => partyPlayer.on?.(event, Number(time) || 0, Number(duration) || 0);
+    let loaded = false; // false while the invitation to a party is still on screen
+
     // Watch position per movie / episode (reported by Vidy events)
     const posKey = (s = state.s, e = state.e) => `cinebase.pos.${cfg.key}` + (cfg.isSeries ? `.${s}.${e}` : '');
     const resumeAt = () => {
+      const together = partyPlayer.startAt?.();
+      if (together != null) return together > 1 ? Math.floor(together) : null;
       try {
         const key = posKey();
         const p = JSON.parse(localStorage.getItem(key) || 'null');
@@ -2083,12 +2082,17 @@
     }
 
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '' } = {}) {
+      for (const [name, event] of [['play', 'play'], ['pause', 'pause'], ['seeked', 'seeked'], ['timeupdate', 'time'], ['ended', 'ended']]) {
+        art.on(`video:${name}`, () => tellParty(event, art.currentTime, art.duration));
+      }
       art.on('quality', item => {
+        tellParty('switch');
         if (item?.html) try { localStorage.setItem(QUALITY_KEY, item.html); } catch {}
       });
       art.on('video:error', () => { if (onError) onError(); });
       art.on('ready', () => {
         if (resumeTime && resumeTime > 0) art.currentTime = resumeTime;
+        tellParty('ready', art.currentTime, art.duration);
         if (onReadyExtra) onReadyExtra();
       });
       art.on('video:timeupdate', () => {
@@ -3035,6 +3039,7 @@
         btn.addEventListener('click', () => load(true));
         actions.append(btn);
         mediaMsg.append(actions);
+        tellParty('error');
       }
       mediaMsg.hidden = false;
     }
@@ -3344,7 +3349,7 @@
       u.searchParams.set('seek', '1');
       u.searchParams.set('fill', '1');
       u.searchParams.set('cast', '1');
-      u.searchParams.set('party', '1');
+      if (!partyPlayer.inParty) u.searchParams.set('party', '1'); // P-Stream's own parties would work against ours
       u.searchParams.set('lang', 'en');
       if (audioLang) u.searchParams.set('audio', audioLang);
       if (resumeSeconds && resumeSeconds > 0) u.searchParams.set('t', resumeSeconds);
@@ -3438,6 +3443,7 @@
           actions.append(vidyBtn);
         }
         animeMsg.append(actions);
+        tellParty('error');
       }
       animeMsg.hidden = false;
     }
@@ -3637,6 +3643,8 @@
     }
 
     const load = (force = false) => {
+      loaded = true;
+      tellParty('load');
       const isAnimeIframe = isAnimePlayer && (animeProvider === 'vidy' || animeProvider === 'pstream');
       if (isAnimePlayer && !isAnimeIframe) {
         loadAnimeEpisode(state.e);
@@ -3672,7 +3680,7 @@
       if (!f) return;
       f = applyAdSandbox(f, u);
       if (pipFrame && f !== pipFrame) pipFrame = f;
-      f.referrerPolicy = u.includes('embed.pstream.cfd') ? 'no-referrer-when-downgrade' : 'no-referrer';
+      f.referrerPolicy = u.includes('embed.pstream.cfd') ? 'strict-origin' : 'no-referrer'; // the site's name only: the address can hold a party code
       if (force || f.src !== u) go(f, u);
     };
 
@@ -3773,6 +3781,9 @@
       }
 
       const event = data.event || msg.event;
+      if (isPStreamEvt) pstreamOrigin = e.origin;
+      if (allowAdsBtn && ['play', 'time', 'timeupdate'].includes(event)) allowAdsBtn.hidden = true; // it plays: nothing is blocked
+      if (isPStreamEvt && event === 'error') tellParty('error');
       if (isPStreamEvt && (event === 'error' || event === 'status')) return;
 
       // 1. If we commanded a manual navigation, ignore any stale messages from old episodes until target loads
@@ -3808,6 +3819,11 @@
           return;
         }
       }
+
+      // P-Stream says 0 until it has found a source: that is not where the viewer is
+      if (isPStreamEvt && event === 'media') return;
+      if (isPStreamEvt && event !== 'episode') tellParty(event, msg.time, msg.duration);
+      if (isPStreamEvt && (event === 'ready' || (event === 'play' && !msg.time))) return;
 
       const rawTime = data.currentTime != null ? data.currentTime : (msg.currentTime != null ? msg.currentTime : msg.time);
       const currentTime = rawTime != null ? Number(rawTime) : NaN;
@@ -4128,6 +4144,7 @@
         lastServerSync = 0;
         syncHistoryToServer(resumeAt() || 0, 0); // some servers never report progress, but the episode should still be remembered
         pendingNav = reload ? { s, e, deadline: Date.now() + 25000 } : null;
+        tellParty('episode');
         if (reload) load(true);
         if (shown !== s) showSeason(s); else mark();
         schedulePrefetch();
@@ -4135,6 +4152,7 @@
 
       window._cinebaseSyncEpisodeUI = (s, e) => commitEpisode(s, e, { reload: false });
       function play(s, e) { commitEpisode(s, e, { reload: true }); }
+      partyPlayer.play = play;
 
       tabs.forEach(t => t.addEventListener('click', () => showSeason(+t.dataset.season)));
       // Anime: jump straight to any episode number (long shows / unknown counts)
@@ -4164,10 +4182,11 @@
       showSeason(state.s);
       schedulePrefetch();
       // The same for an episode opened by its address, once somebody stays with it
-      if (cfg.start?.t === undefined) setTimeout(() => { if (!lastSaved) syncHistoryToServer(0, 0); }, 20000);
+      if (cfg.start?.t === undefined) setTimeout(() => { if (!lastSaved && loaded) syncHistoryToServer(0, 0); }, 20000);
     }
 
-    load();
+    // With an invitation to a watch party the player waits for the answer (party.js)
+    if (!cfg.party || cfg.party === 'over') load();
   }
 
   // Cast / Person detail page interactions (Follow + Bio read more + Filmography tabs, sorting, expand)

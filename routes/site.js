@@ -10,6 +10,7 @@ const anivexa = require('../services/anivexa');
 const mediaStreams = require('../services/media-streams');
 const jellyfin = require('../services/jellyfin');
 const providerResolver = require('../services/provider-resolver');
+const party = require('../services/party');
 
 const router = express.Router();
 const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key';
@@ -821,8 +822,17 @@ router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y']
   if (asked && !isAnime && player && !player.cfg.seasons.some(s => s.n === asked.s)) return next();
 
   const path = `/${kind}/${id}`;
-  const progress = await progressOf(req, path, t).catch(() => null);
+  const [progress, invited] = await Promise.all([
+    progressOf(req, path, t).catch(() => null),
+    party.find(req.query.party).catch(() => null)
+  ]);
   if (player) {
+    // ?party=new starts a watch party, ?party=<code> joins one
+    if (req.query.party === 'new') player.cfg.party = 'new';
+    else if (req.query.party) {
+      player.cfg.party = invited?.path !== path ? 'over'
+        : { code: invited.code, host: invited.host, people: (await party.people(invited.code)).map(p => ({ name: p.name, avatar: p.avatar })) };
+    }
     // The saved time only counts for the episode it belongs to
     const same = asked && progress && progress.e === asked.e && (isAnime || progress.s === asked.s);
     Object.assign(player.cfg, {

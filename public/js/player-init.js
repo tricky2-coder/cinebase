@@ -6,6 +6,7 @@
 
   var cfg;
   try { cfg = JSON.parse(player.dataset.cfg); } catch (e) { return; }
+  if (cfg.party && cfg.party !== 'over') return; // a watch party decides when and where to start (party.js)
 
   var showAds = false;
   var autoNext = true;
@@ -116,6 +117,6 @@
   if (!showAds && !isVidy) iframe.setAttribute('sandbox', SANDBOX);
   else iframe.removeAttribute('sandbox');
 
-  iframe.referrerPolicy = targetUrl.indexOf('embed.pstream.cfd') !== -1 ? 'no-referrer-when-downgrade' : 'no-referrer';
+  iframe.referrerPolicy = targetUrl.indexOf('embed.pstream.cfd') !== -1 ? 'strict-origin' : 'no-referrer';
   iframe.src = targetUrl;
 })();

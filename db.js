@@ -109,7 +109,7 @@ const ignoreRace = re => e => { if (!re.test(e.message)) throw e; };
 
 // Bump when anything in init() changes. A database that is already at this version skips the ~25
 // round trips below, which is most of a serverless cold start.
-const SCHEMA_VERSION = `2026-12-22-lists:${process.env.ADMIN_USERNAME || 'admin'}`;
+const SCHEMA_VERSION = `2026-12-22-party:${process.env.ADMIN_USERNAME || 'admin'}`;
 
 async function init() {
   const at = await db.get("SELECT value FROM app_settings WHERE key = 'schema_version'").catch(e => {
@@ -295,6 +295,36 @@ async function init() {
       rating     REAL,
       position   INTEGER NOT NULL DEFAULT 0,
       UNIQUE(list_id, media_type, media_id)
+    );
+    -- Watch parties (services/party.js). Times are milliseconds; "at" is empty while waiting for players to load
+    CREATE TABLE IF NOT EXISTS parties (
+      code    TEXT PRIMARY KEY,
+      path    TEXT NOT NULL,
+      host_id INTEGER NOT NULL,
+      host    TEXT NOT NULL,
+      season  INTEGER NOT NULL DEFAULT 0,
+      episode INTEGER NOT NULL DEFAULT 0,
+      pos     REAL NOT NULL DEFAULT 0,
+      playing INTEGER NOT NULL DEFAULT 1,
+      at      INTEGER,
+      rev     INTEGER NOT NULL DEFAULT 1,
+      act     TEXT NOT NULL DEFAULT '',
+      by_id   TEXT NOT NULL DEFAULT '',
+      by_name TEXT NOT NULL DEFAULT '',
+      changed INTEGER NOT NULL,
+      used    INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS party_members (
+      code       TEXT NOT NULL,
+      id         TEXT NOT NULL,
+      profile_id INTEGER NOT NULL,
+      name       TEXT NOT NULL,
+      avatar     TEXT NOT NULL DEFAULT '',
+      follow     INTEGER NOT NULL DEFAULT 0,
+      ready      INTEGER NOT NULL DEFAULT -1,
+      joined     INTEGER NOT NULL,
+      seen       INTEGER NOT NULL,
+      PRIMARY KEY (code, id)
     );
     -- What the ready-made lists held when they were last put together (services/lists.js)
     CREATE TABLE IF NOT EXISTS ready_lists (

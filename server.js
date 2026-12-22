@@ -98,7 +98,7 @@ app.use(session({
 }));
 
 // Re-read the signed-in account on page/profile requests (skip redundant DB round-trips on high-frequency media/stream/proxy endpoints)
-const LIGHT_ENDPOINTS_RE = /^\/(?:rows$|calendar\/day\/|api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/skip$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$)/;
+const LIGHT_ENDPOINTS_RE = /^\/(?:rows$|calendar\/day\/|api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/skip$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$|api\/party\/\w+\/(?:sync|leave)$)/;
 app.use(async (req, res, next) => {
   if (req.session.user && !LIGHT_ENDPOINTS_RE.test(req.path)) {
     const [fresh, profilesList] = await Promise.all([
@@ -154,6 +154,7 @@ app.use('/plex', requireAdmin, require('./routes/plex'));
 app.use('/', require('./routes/profiles'));
 app.use('/', requireUser, require('./routes/catalogue')); // home, movies, series, calendar
 app.use('/', requireUser, require('./routes/lists')); // Discover: ready-made and user lists
+app.use('/', requireUser, require('./routes/party')); // watch parties
 app.use('/', requireUser, require('./routes/site')); // the movie site — any signed-in account
 
 app.use((req, res) => res.status(404).render('error', { title: 'Not found', message: 'Page not found.' }));

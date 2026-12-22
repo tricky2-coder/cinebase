@@ -112,6 +112,37 @@ async function verify() {
     profiles = data.profiles;
   });
 
+  // Two viewers in one watch party: a pause by one reaches the other, and the invite link leads to the player
+  let party = '';
+  const sync = async body => {
+    const r = await fetch(`${base}/api/party/${party}/sync`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ follow: true, ...body }) });
+    return { status: r.status, ...(await r.json()) };
+  };
+  await check('POST /api/party starts a watch party and its link opens the player', async () => {
+    const r = await fetch(base + '/api/party', { method: 'POST', headers: authHeaders, body: JSON.stringify({ path: '/t/2', s: 1, e: 2, pos: 60, playing: true }) });
+    party = (await r.json()).code;
+    if (!party) throw new Error('Status ' + r.status);
+    const to = (await fetch(`${base}/party/${party}`, { headers: authHeaders, redirect: 'manual' })).headers.get('location');
+    if (!to?.startsWith(`/watch/t/2/1/2?party=${party}`)) throw new Error('Leads to ' + to);
+  });
+
+  await check('POST /api/party/:code/sync keeps two viewers together', async () => {
+    await sync({ id: 'viewer-one' });
+    await sync({ id: 'viewer-two' });
+    await sync({ id: 'viewer-one', ready: 1 });
+    const started = await sync({ id: 'viewer-two', ready: 1 });
+    if (started.waiting || !started.playing || started.people.length !== 2) throw new Error('Did not start together');
+    await sync({ id: 'viewer-two', act: { type: 'pause', s: 1, e: 2, pos: 75, playing: false } });
+    const seen = await sync({ id: 'viewer-one', ready: 1 });
+    if (seen.playing || seen.pos !== 75 || seen.act !== 'pause') throw new Error('The pause did not arrive');
+  });
+
+  await check('DELETE /api/party/:code ends it for everyone', async () => {
+    await fetch(`${base}/api/party/${party}`, { method: 'DELETE', headers: authHeaders });
+    const { status } = await sync({ id: 'viewer-one' });
+    if (status !== 404) throw new Error('Status ' + status);
+  });
+
   await check('POST /api/history logs progress', async () => {
     const r = await fetch(base + '/api/history', {
       method: 'POST',

@@ -75,6 +75,7 @@
     box.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(find, 250); });
     return d;
   }
+  window.cb = Object.assign(window.cb || { toast }, { el, icon, send, openDialog, pickTitle, twoStep }); // for party.js
 
   // ---------- Title page ----------
   // Links from before the player had its own page
@@ -310,7 +311,6 @@
       stage.addEventListener('click', () => setTimeout(sync));
       sync();
     }
-    $('#w-party')?.addEventListener('click', () => $('#btn-watch-party')?.click());
     $$('.w-menu .drop-opt:not([role="menuitemcheckbox"])').forEach(b => b.addEventListener('click', () => closeDrops()));
   }
 

@@ -2824,6 +2824,308 @@
           previewBox.remove();
         });
       }
+
+      // Custom frosted Playback Settings panel (2x2 grid + Sleep Timer, Watch Party, Toggles, Speed, Sub Size)
+      if (artPlayerEl) {
+        const panel = document.createElement('div');
+        panel.className = 'cb-settings-panel';
+        panel.setAttribute('aria-label', 'Playback Settings');
+        artPlayerEl.append(panel);
+
+        let panelOpen = false;
+        let sleepTimerId = null;
+        let sleepLabel = 'Off';
+        let sleepEndOfEp = false;
+        let subSize = 'Normal';
+
+        const SUB_SIZES = {
+          Small: '14px',
+          Normal: window.innerWidth <= 560 ? '16px' : '20px',
+          Large: window.innerWidth <= 560 ? '20px' : '26px'
+        };
+
+        const closePanel = () => {
+          panelOpen = false;
+          panel.classList.remove('open');
+          artPlayerEl.classList.remove('art-setting-show');
+          if (art.playing) scheduleAutoHide(CONTROL_HIDE_MS);
+        };
+
+        const openPanel = () => {
+          panelOpen = true;
+          clearTimeout(hideTimer);
+          renderMain();
+          panel.classList.add('open');
+          artPlayerEl.classList.add('art-setting-show');
+        };
+
+        const getCurrentServerLabel = () => {
+          const sel = cfg.anime ? document.getElementById('anime-server') : document.getElementById('p-mirror');
+          const opt = sel?.options?.[sel.selectedIndex];
+          return opt?.textContent?.replace(' ★', '') || 'Auto';
+        };
+
+        const getCurrentQualityLabel = () => {
+          if (art.hls && art.hls.levels?.length) {
+            const idx = art.hls.currentLevel;
+            if (idx === -1) return 'Auto';
+            const lvl = art.hls.levels[idx];
+            if (lvl?.height) return `${lvl.height}p`;
+          }
+          try {
+            const saved = localStorage.getItem(QUALITY_KEY);
+            if (saved) return saved;
+          } catch {}
+          return 'Auto';
+        };
+
+        const getCurrentSubLabel = () => {
+          if (!art.subtitle?.show) return 'Off';
+          return art.option?.subtitle?.name || 'On';
+        };
+
+        const getCurrentAudioLabel = () => {
+          if (cfg.anime) return animeAudio === 'dub' ? 'Dub' : 'Sub';
+          return 'Default';
+        };
+
+        const mkRow = (label, rightText, onClick, iconSvg = '', active = false) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `cb-set-row${active ? ' active' : ''}`;
+          const left = document.createElement('span');
+          left.className = 'cb-set-row-left';
+          if (iconSvg) {
+            const ic = document.createElement('span');
+            ic.innerHTML = iconSvg;
+            left.append(ic.firstChild);
+          }
+          const t = document.createElement('span');
+          t.textContent = label;
+          left.append(t);
+          b.append(left);
+          if (rightText != null) {
+            const r = document.createElement('span');
+            r.className = 'cb-set-row-right';
+            r.textContent = rightText;
+            b.append(r);
+          }
+          b.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
+          return b;
+        };
+
+        const mkSwitchRow = (label, isOn, onToggle, iconSvg = '') => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cb-set-row';
+          const left = document.createElement('span');
+          left.className = 'cb-set-row-left';
+          if (iconSvg) {
+            const ic = document.createElement('span');
+            ic.innerHTML = iconSvg;
+            left.append(ic.firstChild);
+          }
+          const t = document.createElement('span');
+          t.textContent = label;
+          left.append(t);
+          const sw = document.createElement('span');
+          sw.className = `cb-set-switch${isOn ? ' on' : ''}`;
+          b.append(left, sw);
+          b.addEventListener('click', ev => {
+            ev.stopPropagation();
+            const next = onToggle();
+            sw.classList.toggle('on', Boolean(next));
+          });
+          return b;
+        };
+
+        const renderSubMenu = (title, items) => {
+          panel.replaceChildren();
+          const head = document.createElement('div');
+          head.className = 'cb-set-subhead';
+          const back = document.createElement('button');
+          back.type = 'button';
+          back.className = 'cb-set-back';
+          back.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>';
+          back.addEventListener('click', ev => { ev.stopPropagation(); renderMain(); });
+          const ht = document.createElement('span');
+          ht.textContent = title;
+          head.append(back, ht);
+          panel.append(head);
+          for (const item of items) {
+            panel.append(mkRow(item.label, item.active ? '✓' : '', () => { item.pick(); renderMain(); }, '', item.active));
+          }
+        };
+
+        const renderMain = () => {
+          panel.replaceChildren();
+          const grid = document.createElement('div');
+          grid.className = 'cb-set-grid';
+
+          const mkCard = (kicker, val, onClick) => {
+            const c = document.createElement('button');
+            c.type = 'button';
+            c.className = 'cb-set-card';
+            const k = document.createElement('span');
+            k.className = 'cb-set-card-label';
+            k.textContent = kicker;
+            const v = document.createElement('span');
+            v.className = 'cb-set-card-val';
+            v.textContent = val;
+            c.append(k, v);
+            c.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
+            return c;
+          };
+
+          grid.append(
+            mkCard('Quality', getCurrentQualityLabel(), () => {
+              const items = [{ label: 'Auto', active: !art.hls || art.hls.currentLevel === -1, pick: () => { if (art.hls) { art.hls.currentLevel = -1; art.hls.nextLevel = -1; } try { localStorage.setItem(QUALITY_KEY, 'auto'); } catch {} } }];
+              if (art.hls?.levels?.length) {
+                const lvls = art.hls.levels.map((l, idx) => ({ idx, h: l.height || 0 })).sort((a, b) => b.h - a.h);
+                for (const l of lvls) {
+                  items.push({
+                    label: l.h ? `${l.h}p` : `Level ${l.idx + 1}`,
+                    active: art.hls.currentLevel === l.idx,
+                    pick: () => {
+                      art.hls.currentLevel = l.idx;
+                      art.hls.nextLevel = l.idx;
+                      if (l.h) try { localStorage.setItem(QUALITY_KEY, `${l.h}p`); } catch {}
+                    }
+                  });
+                }
+              }
+              renderSubMenu('Quality', items);
+            }),
+            mkCard('Server', getCurrentServerLabel(), () => {
+              const sel = cfg.anime ? document.getElementById('anime-server') : document.getElementById('p-mirror');
+              if (!sel) return;
+              const items = [...sel.options].map(o => ({
+                label: o.textContent.replace(' ★', ''),
+                active: sel.value === o.value,
+                pick: () => {
+                  closePanel();
+                  sel.value = o.value;
+                  sel.dispatchEvent(new Event('change'));
+                }
+              }));
+              renderSubMenu('Server', items);
+            }),
+            mkCard('Subtitles', getCurrentSubLabel(), () => {
+              const cur = Boolean(art.subtitle?.show);
+              renderSubMenu('Subtitles', [
+                { label: 'Off', active: !cur, pick: () => { if (art.subtitle) art.subtitle.show = false; } },
+                { label: 'On', active: cur, pick: () => { if (art.subtitle) art.subtitle.show = true; } }
+              ]);
+            }),
+            mkCard('Audio', getCurrentAudioLabel(), () => {
+              if (!cfg.anime) return;
+              const items = [
+                { label: 'Sub (Original)', active: animeAudio !== 'dub', pick: () => { closePanel(); document.querySelector('#anime-audio [data-audio="sub"]')?.click(); } },
+                { label: 'Dub (English)', active: animeAudio === 'dub', pick: () => { closePanel(); document.querySelector('#anime-audio [data-audio="dub"]')?.click(); } }
+              ];
+              renderSubMenu('Audio', items);
+            })
+          );
+          panel.append(grid);
+
+          const MOON_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>';
+          const PARTY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+          const CC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 12h2M13 12h4M7 15h6"/></svg>';
+          const SPEED_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><circle cx="12" cy="12" r="9"/></svg>';
+          const SKIP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>';
+          const TEXT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>';
+
+          panel.append(
+            mkRow('Sleep Timer', sleepLabel === 'Off' ? '›' : `${sleepLabel} ›`, () => {
+              const setTimer = (mins, label) => {
+                clearTimeout(sleepTimerId);
+                sleepTimerId = null;
+                sleepEndOfEp = false;
+                sleepLabel = label;
+                if (mins > 0) {
+                  sleepTimerId = setTimeout(() => { art.pause(); sleepLabel = 'Off'; }, mins * 60000);
+                }
+              };
+              renderSubMenu('Sleep Timer', [
+                { label: 'Off', active: sleepLabel === 'Off', pick: () => setTimer(0, 'Off') },
+                { label: '15 minutes', active: sleepLabel === '15m', pick: () => setTimer(15, '15m') },
+                { label: '30 minutes', active: sleepLabel === '30m', pick: () => setTimer(30, '30m') },
+                { label: '45 minutes', active: sleepLabel === '45m', pick: () => setTimer(45, '45m') },
+                { label: '60 minutes', active: sleepLabel === '60m', pick: () => setTimer(60, '60m') },
+                { label: 'End of episode', active: sleepEndOfEp, pick: () => { clearTimeout(sleepTimerId); sleepTimerId = null; sleepEndOfEp = true; sleepLabel = 'End'; } }
+              ]);
+            }, MOON_SVG),
+            mkRow('Watch Party', '›', () => {
+              closePanel();
+              if (getActiveFullscreenEl()) togglePlayerFullscreen();
+              document.getElementById('btn-watch-party')?.click();
+            }, PARTY_SVG)
+          );
+
+          const div = document.createElement('div');
+          div.className = 'cb-set-divider';
+          panel.append(div);
+
+          panel.append(
+            mkSwitchRow('Enable Subtitles', Boolean(art.subtitle?.show), () => {
+              if (!art.subtitle) return false;
+              art.subtitle.show = !art.subtitle.show;
+              return art.subtitle.show;
+            }, CC_SVG),
+            mkSwitchRow('Auto-skip Intros', autoSkip, () => {
+              autoSkip = !autoSkip;
+              try { localStorage.setItem(AUTO_SKIP_KEY, autoSkip ? 'true' : 'false'); } catch {}
+              return autoSkip;
+            }, SKIP_SVG),
+            mkRow('Playback Speed', `${art.playbackRate || 1}× ›`, () => {
+              renderSubMenu('Playback Speed', [0.5, 0.75, 1, 1.25, 1.5, 2].map(r => ({
+                label: r === 1 ? 'Normal (1×)' : `${r}×`,
+                active: (art.playbackRate || 1) === r,
+                pick: () => { art.playbackRate = r; }
+              })));
+            }, SPEED_SVG),
+            mkRow('Subtitle Size', `${subSize} ›`, () => {
+              renderSubMenu('Subtitle Size', Object.keys(SUB_SIZES).map(name => ({
+                label: name,
+                active: subSize === name,
+                pick: () => {
+                  subSize = name;
+                  if (art.template?.$subtitle) art.template.$subtitle.style.fontSize = SUB_SIZES[name];
+                }
+              })));
+            }, TEXT_SVG)
+          );
+        };
+
+        const onGearClick = ev => {
+          if (!ev.target.closest?.('.art-control-setting')) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (panelOpen) closePanel();
+          else openPanel();
+        };
+        const onOutsideClick = ev => {
+          if (!panelOpen) return;
+          if (!panel.contains(ev.target) && !ev.target.closest?.('.art-control-setting')) {
+            closePanel();
+          }
+        };
+        artPlayerEl.addEventListener('click', onGearClick, true);
+        document.addEventListener('click', onOutsideClick);
+        art.on('video:ended', () => {
+          if (sleepEndOfEp) {
+            sleepEndOfEp = false;
+            sleepLabel = 'Off';
+            art.pause();
+          }
+        });
+        art.on('destroy', () => {
+          clearTimeout(sleepTimerId);
+          artPlayerEl.removeEventListener('click', onGearClick, true);
+          document.removeEventListener('click', onOutsideClick);
+          panel.remove();
+        });
+      }
     }
 
     function destroyMediaArtplayer() {

@@ -1,0 +1,137 @@
+<div class="an-loader" id="an-loader" aria-hidden="true" hidden>
+  <div class="an-loader-scan" aria-hidden="true"></div>
+  <div class="an-loader-glow" aria-hidden="true"></div>
+
+  <!-- Corner HUD brackets matching Re:ANIME tactical aesthetic -->
+  <span class="an-loader-bracket tl" aria-hidden="true"></span>
+  <span class="an-loader-bracket tr" aria-hidden="true"></span>
+  <span class="an-loader-bracket bl" aria-hidden="true"></span>
+  <span class="an-loader-bracket br" aria-hidden="true"></span>
+
+  <!-- Ambient drifting anime object silhouettes -->
+  <div class="an-loader-ambient" aria-hidden="true">
+    <!-- Straw Hat (far left) -->
+    <svg class="an-amb an-amb-1" viewBox="0 0 120 72" fill="currentColor">
+      <path d="M60 12c-18 0-30 12-31 28-14 2-25 6-26 11-1 6 24 11 57 11s58-5 57-11c-1-5-12-9-26-11-1-16-13-28-31-28z"/>
+      <path d="M30 37c10 4 50 4 60 0l1 5c-11 4-51 4-62 0z" fill="#000" opacity=".45"/>
+    </svg>
+    <!-- Kunai (top right) -->
+    <svg class="an-amb an-amb-2" viewBox="0 0 120 40" fill="currentColor">
+      <path d="M6 20L52 6l12 10h24v8H64L52 34L6 20zm88 0a9 9 0 1 0 18 0 9 9 0 1 0-18 0zm4 0a5 5 0 1 1 10 0 5 5 0 1 1-10 0z"/>
+    </svg>
+    <!-- 4-Point Shuriken (bottom left) -->
+    <svg class="an-amb an-amb-3" viewBox="0 0 80 80" fill="currentColor">
+      <path d="M40 2l11 27 27 11-27 11-11 27-11-27-27-11 27-11L40 2zm0 29a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"/>
+    </svg>
+    <!-- Katana (bottom right) -->
+    <svg class="an-amb an-amb-4" viewBox="0 0 160 40" fill="currentColor">
+      <path d="M6 26c40-2 82-6 112-16l3 7c-28 11-68 15-115 14v-5zm112-18l8-2 2 8 6-2 2 6-6 2 3 9-8 2-3-9-4 1-2-6 4-1-2-8zm12 5l22-7 3 8-22 7-3-8z"/>
+    </svg>
+    <!-- Dragon Sphere (mid right) -->
+    <svg class="an-amb an-amb-5" viewBox="0 0 80 80" fill="currentColor">
+      <circle cx="40" cy="40" r="32"/>
+      <g fill="#000" opacity=".45">
+        <polygon points="40,20 42,26 48,26 43,30 45,36 40,32 35,36 37,30 32,26 38,26"/>
+        <polygon points="28,42 30,47 35,47 31,50 32,55 28,52 24,55 25,50 21,47 26,47"/>
+        <polygon points="52,42 54,47 59,47 55,50 56,55 52,52 48,55 49,50 45,47 50,47"/>
+      </g>
+    </svg>
+    <!-- Poke Ball (top left) -->
+    <svg class="an-amb an-amb-6" viewBox="0 0 80 80" fill="currentColor">
+      <path d="M40 8a32 32 0 0 0-31.6 28h20.1a12 12 0 0 1 23 0h20.1A32 32 0 0 0 40 8zm0 64a32 32 0 0 0 31.6-28H51.5a12 12 0 0 1-23 0H8.4A32 32 0 0 0 40 72zm0-24a8 8 0 1 0 0-16 8 8 0 0 0 0 16z"/>
+    </svg>
+  </div>
+
+  <!-- Center Hero Silhouette Stage -->
+  <div class="an-loader-center">
+    <div class="an-reticle" aria-hidden="true">
+      <div class="an-reticle-ring outer"></div>
+      <div class="an-reticle-ring inner"></div>
+
+      <div class="an-sil-stage">
+        <!-- 1. Straw Hat (One Piece) -->
+        <div class="an-sil-item is-active" data-label="STRAW HAT">
+          <svg viewBox="0 0 220 140" class="an-sil-svg" role="img" aria-label="Straw Hat silhouette">
+            <path class="an-sil-shape" d="M110 22C77 22 57 44 55 72C26 76 8 85 6 95C3 108 50 120 110 120C170 120 217 108 214 95C212 85 194 76 165 72C163 44 143 22 110 22Z"/>
+            <path class="an-sil-cut" d="M55 69C76 79 144 79 165 69L166 79C144 89 76 89 54 79Z"/>
+            <path class="an-sil-rim" d="M18 95C42 108 178 108 202 95" fill="none" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+        </div>
+
+        <!-- 2. Nichirin Katana (Demon Slayer / Samurai) -->
+        <div class="an-sil-item" data-label="KATANA">
+          <svg viewBox="0 0 240 120" class="an-sil-svg" role="img" aria-label="Katana silhouette">
+            <path class="an-sil-shape" d="M16 92C72 78 124 58 164 36L169 44C128 69 75 88 20 100L16 92Z"/>
+            <path class="an-sil-shape" d="M162 24L174 18L180 28L188 25L193 35L185 38L192 50L180 56L173 44L165 48L160 38L168 35L162 24Z"/>
+            <path class="an-sil-shape" d="M182 32L224 14L231 28L189 46L182 32Z"/>
+            <path class="an-sil-cut" d="M192 31l5 7m5-11l5 7m5-11l5 7" stroke-width="3" stroke-linecap="round" fill="none"/>
+          </svg>
+        </div>
+
+        <!-- 3. Shinobi Kunai (Naruto) -->
+        <div class="an-sil-item" data-label="KUNAI">
+          <svg viewBox="0 0 220 120" class="an-sil-svg" role="img" aria-label="Kunai silhouette">
+            <path class="an-sil-shape" d="M12 60L100 22L124 52L174 52L174 68L124 68L100 98L12 60Z"/>
+            <path class="an-sil-shape" d="M174 60a18 18 0 1 0 36 0a18 18 0 1 0-36 0zm10 0a8 8 0 1 1 16 0a8 8 0 1 1-16 0z" fill-rule="evenodd"/>
+            <path class="an-sil-cut" d="M22 60L116 60M136 52v16M146 52v16M156 52v16" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+          </svg>
+        </div>
+
+        <!-- 4. Four-Star Sphere (Dragon Ball) -->
+        <div class="an-sil-item" data-label="DRAGON ORB">
+          <svg viewBox="0 0 160 160" class="an-sil-svg" role="img" aria-label="Four-star dragon orb silhouette">
+            <circle class="an-sil-shape" cx="80" cy="80" r="58"/>
+            <path class="an-sil-rim" d="M46 48a46 46 0 0 1 40-16" fill="none" stroke-width="5" stroke-linecap="round"/>
+            <g class="an-sil-cut-fill">
+              <polygon points="80,44 83.5,54 94,54 85.5,60 88.5,70 80,64 71.5,70 74.5,60 66,54 76.5,54"/>
+              <polygon points="56,74 59.5,84 70,84 61.5,90 64.5,100 56,94 47.5,100 50.5,90 42,84 52.5,84"/>
+              <polygon points="104,74 107.5,84 118,84 109.5,90 112.5,100 104,94 95.5,100 98.5,90 90,84 100.5,84"/>
+              <polygon points="80,96 83.5,106 94,106 85.5,112 88.5,122 80,116 71.5,122 74.5,112 66,106 76.5,106"/>
+            </g>
+          </svg>
+        </div>
+
+        <!-- 5. Four-Point Shuriken -->
+        <div class="an-sil-item" data-label="SHURIKEN">
+          <svg viewBox="0 0 160 160" class="an-sil-svg an-spin-slow" role="img" aria-label="Shuriken silhouette">
+            <path class="an-sil-shape" d="M80 8L102 58L152 80L102 102L80 152L58 102L8 80L58 58L80 8ZM80 62A18 18 0 1 0 80 98A18 18 0 1 0 80 62Z" fill-rule="evenodd"/>
+            <circle class="an-sil-rim" cx="80" cy="80" r="22" fill="none" stroke-width="2.5"/>
+          </svg>
+        </div>
+
+        <!-- 6. Capture Sphere (Pokemon) -->
+        <div class="an-sil-item" data-label="POKE BALL">
+          <svg viewBox="0 0 160 160" class="an-sil-svg" role="img" aria-label="Capture ball silhouette">
+            <path class="an-sil-shape" d="M80 20A60 60 0 0 0 20.6 72H56.6A24 24 0 0 1 103.4 72H139.4A60 60 0 0 0 80 20Z"/>
+            <path class="an-sil-shape" d="M80 140A60 60 0 0 0 139.4 88H103.4A24 24 0 0 1 56.6 88H20.6A60 60 0 0 0 80 140Z"/>
+            <circle class="an-sil-shape" cx="80" cy="80" r="16"/>
+            <circle class="an-sil-cut" cx="80" cy="80" r="7"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="an-loader-copy">
+      <div class="an-loader-kicker">
+        <span class="an-loader-dot"></span>
+        <span>ENTERING <strong class="an-lime">ANIME</strong></span>
+        <span class="an-loader-sep">/</span>
+        <span class="an-loader-obj" id="an-loader-obj">STRAW HAT</span>
+      </div>
+      <div class="an-loader-bar" aria-hidden="true">
+        <div class="an-loader-bar-fill" id="an-loader-bar-fill"></div>
+      </div>
+      <div class="an-loader-sub" id="an-loader-sub">Loading catalogue &amp; airing schedule…</div>
+    </div>
+
+    <!-- Compact icon strip previewing all 6 iconic silhouettes -->
+    <div class="an-loader-strip" aria-hidden="true">
+      <span class="an-strip-dot is-active"></span>
+      <span class="an-strip-dot"></span>
+      <span class="an-strip-dot"></span>
+      <span class="an-strip-dot"></span>
+      <span class="an-strip-dot"></span>
+      <span class="an-strip-dot"></span>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,314 @@
+<%- include('_anime_shell_head') %>
+
+<% const heroItems = (hub.hero || []); %>
+<% if (heroItems.length) { %>
+<!-- Full-Bleed Hero Spotlight Carousel -->
+<section class="an-hero" id="an-hero" aria-label="Featured anime">
+  <% heroItems.forEach((h, i) => { %>
+  <article class="an-slide <%= i === 0 ? 'is-on' : '' %>" data-index="<%= i %>">
+    <div class="an-slide-bg" style="background-image: url('<%= h.backdrop_url %>');"></div>
+    <div class="an-slide-fade-b" aria-hidden="true"></div>
+    <div class="an-slide-fade-l" aria-hidden="true"></div>
+    <div class="an-slide-content">
+      <div class="an-hero-pills">
+        <% if (h.rating) { %><span class="an-hero-pill">★ <%= h.rating %></span><% } %>
+        <span class="an-hero-pill"><%= h.format_label || 'TV' %></span>
+        <% if (h.release_year) { %><span class="an-hero-pill"><%= h.release_year %></span><% } %>
+        <% if (h.episodes_total) { %><span class="an-hero-pill"><%= h.episodes_total %> EP</span><% } else if (h.episodes_aired) { %><span class="an-hero-pill">EP <%= h.episodes_aired %></span><% } %>
+      </div>
+      <h1 class="an-hero-title" data-an-title data-en="<%= h.title_en %>" data-jp="<%= h.title_jp %>"><%= h.title_en %></h1>
+      <% if (h.synopsis) { %>
+      <p class="an-hero-desc"><%= h.synopsis %></p>
+      <% } %>
+      <div class="an-hero-ctas">
+        <a href="<%= h.href %>#watch" class="an-skew-btn an-skew-primary">
+          <span class="an-skew-inner">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+            WATCH NOW
+          </span>
+          <span class="an-btn-sheen" aria-hidden="true"></span>
+        </a>
+        <a href="<%= h.href %>" class="an-skew-btn an-skew-ghost">
+          <span class="an-skew-inner">DETAILS</span>
+        </a>
+      </div>
+    </div>
+  </article>
+  <% }) %>
+
+  <% if (heroItems.length > 1) { %>
+  <div class="an-hero-arrows">
+    <button type="button" class="an-hero-arr" id="an-hero-prev" aria-label="Previous slide">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+    </button>
+    <button type="button" class="an-hero-arr" id="an-hero-next" aria-label="Next slide">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+  </div>
+  <div class="an-hero-dots" id="an-hero-dots" role="tablist" aria-label="Spotlight slides">
+    <% heroItems.forEach((h, i) => { %>
+    <button type="button" class="an-hero-dot <%= i === 0 ? 'is-on' : '' %>" data-goto="<%= i %>" aria-label="Slide <%= i + 1 %>: <%= h.title_en %>"></button>
+    <% }) %>
+  </div>
+  <% } %>
+</section>
+<% } %>
+
+<main class="an-main">
+  <!-- Tactical Chamfered Announcement Banner -->
+  <div class="an-notice" id="an-notice" role="region" aria-label="Anime Hub Notice">
+    <span class="an-notice-bar" aria-hidden="true"></span>
+    <span class="an-notice-wedge" aria-hidden="true"></span>
+    <div class="an-notice-body">
+      <div class="an-notice-eyebrow">
+        <span>ANIME HUB</span>
+        <span class="an-notice-rule" aria-hidden="true"></span>
+      </div>
+      <p class="an-notice-text">Switch between <strong>EN / JP</strong> titles up top, press <strong>⌘S</strong> to jump anywhere in the catalogue, or track live airing times on the right.</p>
+    </div>
+    <div class="an-notice-actions">
+      <a href="/anime/browse" class="an-notice-cta">BROWSE <span>›</span></a>
+      <button type="button" class="an-notice-close" id="an-notice-close" aria-label="Dismiss notice">×</button>
+    </div>
+  </div>
+
+  <!-- Main Two-Column Grid matching Re:ANIME -->
+  <div class="an-grid-layout">
+    <!-- Left Column: Latest Episodes, New on Site, Upcoming, Movies -->
+    <div class="an-left-col">
+      <!-- 1. Latest Episodes -->
+      <section class="an-section" data-an-paged-section="latest" data-page-size="12">
+        <div class="an-sec-head">
+          <div class="an-sec-title">
+            <span class="an-sec-bar" aria-hidden="true"></span>
+            <h2>Latest Episodes</h2>
+          </div>
+          <div class="an-sec-ctrl">
+            <div class="an-seg-tabs" id="an-latest-tabs" role="tablist" aria-label="Filter latest episodes">
+              <button type="button" class="an-seg-tab is-on" data-filter="all">All</button>
+              <button type="button" class="an-seg-tab" data-filter="TV">TV</button>
+              <button type="button" class="an-seg-tab" data-filter="ONA">ONA</button>
+            </div>
+            <div class="an-pager-btns">
+              <button type="button" class="an-circle-btn" data-dir="prev" aria-label="Previous page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <button type="button" class="an-circle-btn" data-dir="next" aria-label="Next page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="an-cards-grid" data-an-grid>
+          <% (hub.latest || []).forEach(c => { %><%- include('_anime_card', { c }) %><% }) %>
+        </div>
+        <% if ((hub.latest || []).length > 12) { %>
+        <div class="an-expand-row">
+          <button type="button" class="an-expand-btn" data-an-expand>Show more</button>
+        </div>
+        <% } %>
+      </section>
+
+      <!-- 2. New on Site -->
+      <section class="an-section" data-an-paged-section="newest" data-page-size="12">
+        <div class="an-sec-head">
+          <div class="an-sec-title">
+            <span class="an-sec-bar" aria-hidden="true"></span>
+            <h2>New on Site</h2>
+          </div>
+          <div class="an-sec-ctrl">
+            <a href="/anime/browse?sort=newest" class="an-see-all">View all ›</a>
+            <div class="an-pager-btns">
+              <button type="button" class="an-circle-btn" data-dir="prev" aria-label="Previous page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <button type="button" class="an-circle-btn" data-dir="next" aria-label="Next page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="an-cards-grid" data-an-grid>
+          <% (hub.newest || []).forEach(c => { %><%- include('_anime_card', { c }) %><% }) %>
+        </div>
+      </section>
+
+      <!-- 3. Upcoming -->
+      <section class="an-section" data-an-paged-section="upcoming" data-page-size="12">
+        <div class="an-sec-head">
+          <div class="an-sec-title">
+            <span class="an-sec-bar" aria-hidden="true"></span>
+            <h2>Upcoming</h2>
+          </div>
+          <div class="an-sec-ctrl">
+            <a href="/anime/browse?status=NOT_YET_RELEASED" class="an-see-all">View all ›</a>
+            <div class="an-pager-btns">
+              <button type="button" class="an-circle-btn" data-dir="prev" aria-label="Previous page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <button type="button" class="an-circle-btn" data-dir="next" aria-label="Next page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="an-cards-grid" data-an-grid>
+          <% (hub.upcoming || []).forEach(c => { %><%- include('_anime_card', { c }) %><% }) %>
+        </div>
+      </section>
+
+      <!-- 4. Anime Movies -->
+      <% if ((hub.movies || []).length) { %>
+      <section class="an-section" data-an-paged-section="movies" data-page-size="6">
+        <div class="an-sec-head">
+          <div class="an-sec-title">
+            <span class="an-sec-bar" aria-hidden="true"></span>
+            <h2>Anime Movies</h2>
+          </div>
+          <div class="an-sec-ctrl">
+            <a href="/anime/browse?format=MOVIE" class="an-see-all">View all ›</a>
+            <div class="an-pager-btns">
+              <button type="button" class="an-circle-btn" data-dir="prev" aria-label="Previous page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <button type="button" class="an-circle-btn" data-dir="next" aria-label="Next page">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="an-cards-grid" data-an-grid>
+          <% (hub.movies || []).forEach(c => { %><%- include('_anime_card', { c }) %><% }) %>
+        </div>
+      </section>
+      <% } %>
+    </div>
+
+    <!-- Right Column: Tactical HUD Sidebar (Top Trending, Schedule, Genres) -->
+    <aside class="an-right-col" aria-label="Anime rankings and schedule">
+      <!-- 1. Top Trending HUD Panel -->
+      <section class="an-hud-panel">
+        <span class="an-hud-corner tl" aria-hidden="true"></span>
+        <span class="an-hud-corner br" aria-hidden="true"></span>
+        <span class="an-hud-vents" aria-hidden="true"></span>
+
+        <div class="an-hud-head">
+          <div class="an-hud-title-wrap">
+            <h2>Top Trending</h2>
+            <span class="an-hud-dashes" aria-hidden="true"></span>
+          </div>
+          <div class="an-rank-tabs" id="an-rank-tabs" role="tablist">
+            <button type="button" class="an-rank-tab is-on" data-rank="day">Day</button>
+            <button type="button" class="an-rank-tab" data-rank="week">Week</button>
+            <button type="button" class="an-rank-tab" data-rank="month">Month</button>
+          </div>
+        </div>
+
+        <% ['day', 'week', 'month'].forEach((bucket, bi) => { %>
+        <div class="an-rank-list <%= bi === 0 ? 'is-on' : '' %>" data-rank-list="<%= bucket %>">
+          <% (hub.trending?.[bucket] || []).forEach((item, idx) => { %>
+          <a href="<%= item.href %>" class="an-rank-card" style="--hover-color: <%= item.accent || '#8ce600' %>;">
+            <% if (item.backdrop_url) { %>
+            <div class="an-rank-bg" style="background-image: url('<%= item.backdrop_url %>');"></div>
+            <% } %>
+            <div class="an-rank-scrim" aria-hidden="true"></div>
+            <span class="an-rank-ghost" aria-hidden="true"><%= idx + 1 %></span>
+            <div class="an-rank-num"><%= idx + 1 %></div>
+            <div class="an-rank-info">
+              <div class="an-rank-name" data-an-title data-en="<%= item.title_en %>" data-jp="<%= item.title_jp %>"><%= item.title_en %></div>
+              <div class="an-rank-meta">
+                <% if (item.rating) { %><span class="an-gold-star">★ <%= item.rating %></span><% } %>
+                <span class="an-rank-fmt"><%= item.format_label || 'TV' %></span>
+              </div>
+              <div class="an-rank-eps">
+                <span><%= item.episodes_aired != null ? item.episodes_aired : '?' %></span>
+                <span class="an-ep-slash">/</span>
+                <span><%= item.episodes_total != null ? item.episodes_total : '?' %></span>
+              </div>
+            </div>
+          </a>
+          <% }) %>
+        </div>
+        <% }) %>
+      </section>
+
+      <!-- 2. Airing Schedule HUD Panel -->
+      <% if (schedule && schedule.days && schedule.days.length) { %>
+      <section class="an-hud-panel" id="an-schedule">
+        <span class="an-hud-corner tl" aria-hidden="true"></span>
+        <span class="an-hud-corner br" aria-hidden="true"></span>
+        <span class="an-hud-vents" aria-hidden="true"></span>
+
+        <div class="an-hud-head">
+          <div class="an-hud-title-wrap">
+            <h2>Schedule</h2>
+            <span class="an-hud-dashes" aria-hidden="true"></span>
+          </div>
+          <span class="an-sched-clock" id="an-sched-clock">--:--</span>
+        </div>
+
+        <div class="an-sched-nav">
+          <button type="button" class="an-day-nav" id="an-sched-prev" aria-label="Previous day">‹</button>
+          <div class="an-day-tiles" id="an-day-tiles">
+            <% schedule.days.forEach((day, di) => { %>
+            <button type="button" class="an-day-tile <%= di === schedule.defaultIndex ? 'is-on' : '' %>" data-day-index="<%= di %>">
+              <span class="an-day-dow"><%= day.dow %></span>
+              <span class="an-day-num"><%= day.dayNum %></span>
+            </button>
+            <% }) %>
+          </div>
+          <button type="button" class="an-day-nav" id="an-sched-next" aria-label="Next day">›</button>
+        </div>
+
+        <div class="an-sched-lists" id="an-sched-lists">
+          <% schedule.days.forEach((day, di) => { %>
+          <div class="an-sched-day <%= di === schedule.defaultIndex ? 'is-on' : '' %>" data-sched-day="<%= di %>">
+            <% if (!day.items.length) { %>
+              <p class="an-sched-empty">No scheduled episodes for this day.</p>
+            <% } else { %>
+              <% day.items.forEach((ep, ei) => { %>
+              <a href="<%= ep.href %>" class="an-sched-row <%= ei >= 8 ? 'is-extra' : '' %>">
+                <span class="an-sched-time" data-airing-at="<%= ep.airingAt %>">--:--</span>
+                <span class="an-sched-stem" aria-hidden="true">
+                  <span class="an-sched-tick"></span>
+                </span>
+                <span class="an-sched-title" data-an-title data-en="<%= ep.title_en %>" data-jp="<%= ep.title_jp %>"><%= ep.title_en %></span>
+                <span class="an-sched-fmt"><%= ep.format_label %></span>
+                <span class="an-sched-ep">EP <%= ep.episode %></span>
+              </a>
+              <% }) %>
+              <% if (day.items.length > 8) { %>
+              <button type="button" class="an-sched-more" data-sched-more>MORE ▾</button>
+              <% } %>
+            <% } %>
+          </div>
+          <% }) %>
+        </div>
+      </section>
+      <% } %>
+
+      <!-- 3. Quick Genres HUD Panel -->
+      <section class="an-hud-panel">
+        <span class="an-hud-corner tl" aria-hidden="true"></span>
+        <span class="an-hud-corner br" aria-hidden="true"></span>
+        <span class="an-hud-vents" aria-hidden="true"></span>
+
+        <div class="an-hud-head">
+          <div class="an-hud-title-wrap">
+            <h2>Genres</h2>
+            <span class="an-hud-dashes" aria-hidden="true"></span>
+          </div>
+          <a href="/anime/browse" class="an-hud-link">All ›</a>
+        </div>
+
+        <div class="an-genre-cloud">
+          <% (genres || []).forEach(g => { %>
+          <a href="/anime/browse?genre=<%= encodeURIComponent(g) %>" class="an-genre-tag"><%= g %></a>
+          <% }) %>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<%- include('_anime_shell_foot') %>

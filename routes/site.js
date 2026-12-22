@@ -176,13 +176,126 @@ router.get('/', async (req, res) => {
   res.render('site/home', { title: 'Home', hero, rows: rows.filter(r => r.items.length) });
 });
 
+// ANIME HUB — dedicated Re:ANIME-inspired dashboard
+router.get('/anime', async (req, res) => {
+  anivexa.wakeUp();
+  try {
+    const [hubData, schedRes] = await Promise.all([
+      anilist.hub(),
+      anilist.schedule().catch(e => {
+        console.error('AniList schedule failed:', e.message);
+        return { days: [], defaultIndex: 0 };
+      })
+    ]);
+    res.render('site/anime_home', {
+      title: 'Anime',
+      hub: hubData,
+      schedule: schedRes,
+      genres: anilist.GENRES,
+      animeNav: 'home'
+    });
+  } catch (e) { aniDown(res, e); }
+});
+
+// ANIME BROWSE / SEARCH — Re:ANIME-styled faceted filter grid
+router.get(['/anime/browse', '/anime/search'], async (req, res) => {
+  anivexa.wakeUp();
+  return renderAnimeBrowse(req, res, {
+    type: req.query.type === 'anime-movie' ? 'anime-movie' : 'anime',
+    basePath: req.path
+  });
+});
+
+// ANIME RANDOM — jumps to a random popular anime from the cached pool
+router.get('/anime/random', async (req, res) => {
+  try {
+    const hubData = await anilist.hub();
+    const pool = [...(hubData.hero || []), ...(hubData.latest || []), ...(hubData.trending?.week || []), ...(hubData.movies || [])];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pick?.href) return res.redirect(pick.href);
+    res.redirect('/anime');
+  } catch (e) { aniDown(res, e); }
+});
+
+// ANIME SUGGEST — fast JSON autocomplete for the anime header search
+router.get('/api/anime/suggest', async (req, res) => {
+  const q = (req.query.q || '').trim();
+  res.set('Cache-Control', 'private, max-age=300');
+  if (q.length < 2) return res.json([]);
+  try {
+    const list = await anilist.browseHub({ search: q.slice(0, 100), perPage: 8 });
+    res.json((list.items || []).map(i => ({
+      id: i.id,
+      title_en: i.title_en,
+      title_jp: i.title_jp,
+      year: i.release_year,
+      format: i.format_label,
+      rating: i.rating,
+      episodes: i.episodes_total || i.episodes_aired || null,
+      poster: i.poster_url,
+      href: i.href
+    })));
+  } catch (e) {
+    console.error('Anime suggest failed:', e.message);
+    res.status(502).json([]);
+  }
+});
+
+async function renderAnimeBrowse(req, res, { type = 'anime', basePath = '/anime/browse' } = {}) {
+  const genre = anilist.GENRES.includes(req.query.genre) ? req.query.genre : '';
+  const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : '';
+  const allowedFormats = ['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL'];
+  const rawFormat = typeof req.query.format === 'string' ? req.query.format.toUpperCase() : '';
+  const format = allowedFormats.includes(rawFormat) ? rawFormat : (type === 'anime-movie' ? 'MOVIE' : '');
+  const allowedStatuses = ['RELEASING', 'FINISHED', 'NOT_YET_RELEASED'];
+  const rawStatus = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : '';
+  const status = allowedStatuses.includes(rawStatus) ? rawStatus : '';
+  const sort = ANIME_SORTS[req.query.sort] ? req.query.sort : 'popular';
+  const search = (req.query.q || '').trim().slice(0, 120);
+  const page = pageParam(req.query.page);
+
+  try {
+    const result = await anilist.browseHub({ sort, genre, format: format || undefined, year, status: status || undefined, search: search || undefined, page, perPage: 24 });
+    const heading = search ? `Results for "${search}"` : [genre, format === 'MOVIE' ? 'Anime Movies' : 'Anime Catalogue'].filter(Boolean).join(' ') + (year ? ` (${year})` : '');
+    const qsObj = {
+      ...(search && { q: search }),
+      ...(genre && { genre }),
+      ...(format && { format }),
+      ...(status && { status }),
+      ...(year && { year }),
+      ...(sort !== 'popular' && { sort })
+    };
+    const qs = new URLSearchParams(qsObj).toString();
+    res.render('site/anime_browse', {
+      title: heading,
+      heading,
+      ...result,
+      genres: anilist.GENRES,
+      genre,
+      year,
+      format,
+      status,
+      sort,
+      sorts: ANIME_SORTS,
+      q: search,
+      qs,
+      basePath,
+      animeNav: 'browse'
+    });
+  } catch (e) { aniDown(res, e); }
+}
+
 // DISCOVER — the full TMDB catalogue with filters
 router.get('/discover', async (req, res) => {
   const type = DISCOVER_TYPES[req.query.type] ? req.query.type : 'movie';
   const { media, label, keywords, anilist: aniFormat } = DISCOVER_TYPES[type];
   if (aniFormat) {
     anivexa.wakeUp();
-    return animeDiscover(req, res, type, label, aniFormat);
+    // Bare /discover?type=anime redirects to the dedicated Re:ANIME Anime Hub
+    if (type === 'anime' && !req.query.genre && !req.query.year && !req.query.sort && !req.query.page && !req.query.q && !req.query.format && !req.query.status) {
+      return res.redirect('/anime');
+    }
+    return renderAnimeBrowse(req, res, { type, basePath: '/anime/browse' });
   }
   if (!tmdb.enabled()) return res.redirect('/browse');
   try {

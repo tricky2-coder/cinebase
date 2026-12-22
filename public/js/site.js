@@ -2548,18 +2548,28 @@
 
         const SKIP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5a1 1 0 0 1 1.56-.83l8.5 6a1 1 0 0 1 0 1.66l-8.5 6A1 1 0 0 1 5 17.5v-12zM17 5h2v14h-2V5z"/></svg>';
 
-        // Floating Skip Intro / Outro / Recap button
+        // Floating Skip Intro / Outro / Recap button with Netflix-style progress fill
         skipBtn = document.createElement('button');
         skipBtn.type = 'button';
         skipBtn.className = 'cb-skip-btn';
         skipBtn.hidden = true;
+        const skipFill = document.createElement('span');
+        skipFill.className = 'cb-skip-fill';
+        const skipContent = document.createElement('span');
+        skipContent.className = 'cb-skip-content';
+        skipBtn.append(skipFill, skipContent);
         skipBtn.setSkipLabel = (text) => {
-          skipBtn.replaceChildren();
+          skipContent.replaceChildren();
           const s = document.createElement('span');
           s.textContent = text;
           const ic = document.createElement('span');
           ic.innerHTML = SKIP_ICON;
-          skipBtn.append(s, ic.firstChild);
+          skipContent.append(s, ic.firstChild);
+        };
+        skipBtn.setSkipProgress = (pct) => {
+          const clamped = Math.max(0, Math.min(100, pct));
+          skipFill.style.width = `${clamped}%`;
+          skipBtn.classList.toggle('is-full', clamped >= 98);
         };
         skipBtn.addEventListener('click', ev => {
           ev.stopPropagation();
@@ -2727,6 +2737,8 @@
           skipBtn.setSkipLabel(match.label);
           skipBtn.hidden = false;
         }
+        const segDur = Math.max(0.1, match.end - match.start);
+        skipBtn.setSkipProgress(((cur - match.start) / segDur) * 100);
       });
 
       art.on('destroy', () => {

@@ -970,34 +970,80 @@ select { color-scheme: dark; accent-color: var(--gold); }
   justify-content: center;
 }
 
-/* Floating Skip Intro / Outro / Recap pill */
+/* Give Artplayer hover tooltips breathing room (fixes img 4 Pause/arrow overlap) */
+.art-video-player.cb-art-enhanced .hint--top::after,
+.art-video-player.cb-art-enhanced .hint--top::before {
+  margin-bottom: 8px;
+}
+.art-video-player.cb-art-enhanced .hint--top-left::after,
+.art-video-player.cb-art-enhanced .hint--top-left::before,
+.art-video-player.cb-art-enhanced .hint--top-right::after,
+.art-video-player.cb-art-enhanced .hint--top-right::before {
+  margin-bottom: 8px;
+}
+
+/* Floating Skip Intro / Outro / Recap pill with Netflix-style progress fill */
 .cb-skip-btn {
   position: absolute;
   right: clamp(14px, 3vw, 32px);
-  bottom: clamp(72px, 12vw, 90px);
+  bottom: clamp(78px, 13vw, 96px);
   z-index: 65;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
-  gap: .38rem;
-  padding: .48rem 1rem;
-  border: 0;
+  gap: .45rem;
+  padding: .52rem 1.12rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.95);
-  color: #0b0b0e;
+  background: rgba(16, 16, 22, 0.78);
+  color: #fff;
   font: inherit;
-  font-size: .84rem;
+  font-size: .85rem;
   font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
-  transition: transform .12s ease, background .15s ease;
+  transition: transform .12s ease, background .15s ease, color .15s ease;
 }
 .cb-skip-btn[hidden] { display: none; }
-.cb-skip-btn svg { width: 14px; height: 14px; display: block; pointer-events: none; }
+.cb-skip-fill {
+  position: absolute;
+  inset: 0;
+  width: 0%;
+  background: #fff;
+  z-index: 0;
+  transition: width .22s linear;
+  pointer-events: none;
+}
+.cb-skip-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  mix-blend-mode: difference;
+  color: #fff;
+}
+.cb-skip-btn svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+  pointer-events: none;
+  fill: currentColor !important;
+}
+.cb-skip-btn.is-full {
+  color: #0b0b0e;
+}
+.cb-skip-btn.is-full .cb-skip-content {
+  mix-blend-mode: normal;
+  color: #0b0b0e;
+}
 .cb-skip-btn:active { transform: scale(0.94); }
 @media (hover: hover) and (pointer: fine) {
-  .cb-skip-btn:hover { background: #fff; transform: translateY(-1px); }
+  .cb-skip-btn:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, 0.45); }
 }
 /* Seekbar skip segment markers */
 .cb-skip-marker {

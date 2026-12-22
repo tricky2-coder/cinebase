@@ -2220,8 +2220,9 @@
       return urls;
     }
 
-    const CB_REW_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 13L4 8l5-5"/><path d="M4 8h11a5 5 0 0 1 5 5v0a5 5 0 0 1-5 5h-.5"/><text x="2.5" y="21.5" font-size="8.6" font-weight="800" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
-    const CB_FWD_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 13l5-5-5-5"/><path d="M20 8H9a5 5 0 0 0-5 5v0a5 5 0 0 0 5 5h.5"/><text x="12" y="21.5" font-size="8.6" font-weight="800" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
+    // Symmetrically mirrored 10s rewind/forward icons with crisp clearance for "10" across all fonts
+    const CB_REW_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 12L5 7.5 9.5 3"/><path d="M5 7.5h8.5a5 5 0 0 1 5 5 5 5 0 0 1-3.1 4.6"/><text x="6.8" y="21.5" font-size="8.2" font-weight="800" text-anchor="middle" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
+    const CB_FWD_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 12L19 7.5 14.5 3"/><path d="M19 7.5h-8.5a5 5 0 0 0-5 5 5 5 0 0 0 3.1 4.6"/><text x="17.2" y="21.5" font-size="8.2" font-weight="800" text-anchor="middle" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
 
     function createArtSeekControls() {
       return [
@@ -2244,6 +2245,34 @@
           click: function () {
             const dur = Number(this.duration) || 0;
             this.currentTime = Math.min(dur > 0 ? dur : Infinity, (Number(this.currentTime) || 0) + 10);
+          }
+        },
+        {
+          name: 'cb-vol-slider',
+          position: 'left',
+          index: 21,
+          html: '<div class="cb-vol-slider-wrap"><input type="range" class="cb-vol-slider" min="0" max="1" step="0.02" aria-label="Volume"></div>',
+          mounted: function (el) {
+            const input = el.querySelector('.cb-vol-slider');
+            if (!input) return;
+            const art = this;
+            const paint = () => {
+              const v = art.muted ? 0 : Math.max(0, Math.min(1, Number(art.volume) || 0));
+              input.value = String(v);
+              const pct = Math.round(v * 100);
+              input.style.background = `linear-gradient(to right, #ffffff ${pct}%, rgba(255,255,255,0.3) ${pct}%)`;
+            };
+            input.addEventListener('input', ev => {
+              ev.stopPropagation();
+              const val = Number(input.value);
+              art.muted = val === 0;
+              art.volume = val;
+              paint();
+            });
+            input.addEventListener('click', ev => ev.stopPropagation());
+            art.on('video:volumechange', paint);
+            art.on('ready', paint);
+            paint();
           }
         }
       ];
@@ -2548,40 +2577,51 @@
 
         const SKIP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5a1 1 0 0 1 1.56-.83l8.5 6a1 1 0 0 1 0 1.66l-8.5 6A1 1 0 0 1 5 17.5v-12zM17 5h2v14h-2V5z"/></svg>';
 
-        // Floating Skip Intro / Outro / Recap button with Netflix-style progress fill
+        // Floating Skip Intro / Outro / Recap button — dual-layer clip-path with smooth rAF interpolation
         skipBtn = document.createElement('button');
         skipBtn.type = 'button';
         skipBtn.className = 'cb-skip-btn';
         skipBtn.hidden = true;
-        const skipFill = document.createElement('span');
-        skipFill.className = 'cb-skip-fill';
-        const skipContent = document.createElement('span');
-        skipContent.className = 'cb-skip-content';
-        skipBtn.append(skipFill, skipContent);
-        skipBtn.setSkipLabel = (text) => {
-          skipContent.replaceChildren();
+        const skipBase = document.createElement('span');
+        skipBase.className = 'cb-skip-base';
+        const skipOverlay = document.createElement('span');
+        skipOverlay.className = 'cb-skip-overlay';
+        skipBtn.append(skipBase, skipOverlay);
+        const fillSkipLayer = (layer, text) => {
+          layer.replaceChildren();
           const s = document.createElement('span');
           s.textContent = text;
           const ic = document.createElement('span');
           ic.innerHTML = SKIP_ICON;
-          skipContent.append(s, ic.firstChild);
+          layer.append(s, ic.firstChild);
+        };
+        skipBtn.setSkipLabel = (text) => {
+          fillSkipLayer(skipBase, text);
+          fillSkipLayer(skipOverlay, text);
         };
         let skipRafId = null;
+        let skipAnchorTime = 0;
+        let skipAnchorPerf = 0;
         skipBtn.setSkipProgress = (pct) => {
           const ratio = Math.max(0, Math.min(1, pct / 100));
-          skipFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
-          skipBtn.classList.toggle('is-full', ratio >= 0.98);
+          skipBtn.style.setProperty('--skip-p', ratio.toFixed(4));
+        };
+        skipBtn.syncAnchor = (videoTime) => {
+          skipAnchorTime = Number(videoTime) || 0;
+          skipAnchorPerf = performance.now();
         };
         skipBtn.startSmoothFill = () => {
           if (skipRafId) return;
+          skipBtn.syncAnchor(art.currentTime);
           const tick = () => {
             if (!activeSkipMarker || !art.playing || art.isDestroy) {
               skipRafId = null;
               return;
             }
-            const cur = Number(art.currentTime) || 0;
+            const elapsed = ((performance.now() - skipAnchorPerf) / 1000) * (Number(art.playbackRate) || 1);
+            const smoothCur = Math.min(activeSkipMarker.end, skipAnchorTime + Math.max(0, elapsed));
             const segDur = Math.max(0.1, activeSkipMarker.end - activeSkipMarker.start);
-            skipBtn.setSkipProgress(((cur - activeSkipMarker.start) / segDur) * 100);
+            skipBtn.setSkipProgress(((smoothCur - activeSkipMarker.start) / segDur) * 100);
             skipRafId = requestAnimationFrame(tick);
           };
           skipRafId = requestAnimationFrame(tick);
@@ -2594,6 +2634,13 @@
         };
         art.on('video:playing', () => { if (activeSkipMarker) skipBtn.startSmoothFill(); });
         art.on('video:pause', () => skipBtn.stopSmoothFill());
+        art.on('video:seeking', () => skipBtn.stopSmoothFill());
+        art.on('video:seeked', () => { if (activeSkipMarker && art.playing) skipBtn.startSmoothFill(); });
+        art.on('video:ended', () => {
+          activeSkipMarker = null;
+          skipBtn.hidden = true;
+          skipBtn.stopSmoothFill();
+        });
         art.on('destroy', () => skipBtn.stopSmoothFill());
         skipBtn.addEventListener('click', ev => {
           ev.stopPropagation();
@@ -2765,6 +2812,7 @@
           if (art.playing && skipBtn.startSmoothFill) skipBtn.startSmoothFill();
         }
         const segDur = Math.max(0.1, match.end - match.start);
+        if (skipBtn.syncAnchor) skipBtn.syncAnchor(cur);
         skipBtn.setSkipProgress(((cur - match.start) / segDur) * 100);
       });
 

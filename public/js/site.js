@@ -2606,13 +2606,19 @@
           const ratio = Math.max(0, Math.min(1, pct / 100));
           skipBtn.style.setProperty('--skip-p', ratio.toFixed(4));
         };
-        skipBtn.syncAnchor = (videoTime) => {
-          skipAnchorTime = Number(videoTime) || 0;
+        skipBtn.syncAnchor = (videoTime, force = false) => {
+          const next = Number(videoTime) || 0;
+          if (!force && skipRafId) {
+            const est = skipAnchorTime + ((performance.now() - skipAnchorPerf) / 1000) * (Number(art.playbackRate) || 1);
+            // Ignore tiny <0.35s timeupdate jitter so the 60fps sweep never stutters backwards
+            if (Math.abs(est - next) < 0.35) return;
+          }
+          skipAnchorTime = next;
           skipAnchorPerf = performance.now();
         };
         skipBtn.startSmoothFill = () => {
           if (skipRafId) return;
-          skipBtn.syncAnchor(art.currentTime);
+          skipBtn.syncAnchor(art.currentTime, true);
           const tick = () => {
             if (!activeSkipMarker || !art.playing || art.isDestroy) {
               skipRafId = null;
@@ -2813,7 +2819,9 @@
         }
         const segDur = Math.max(0.1, match.end - match.start);
         if (skipBtn.syncAnchor) skipBtn.syncAnchor(cur);
-        skipBtn.setSkipProgress(((cur - match.start) / segDur) * 100);
+        if (!art.playing) {
+          skipBtn.setSkipProgress(((cur - match.start) / segDur) * 100);
+        }
       });
 
       art.on('destroy', () => {

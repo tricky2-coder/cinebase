@@ -684,12 +684,17 @@ select { color-scheme: dark; accent-color: var(--gold); }
   transition: background .12s ease, transform .12s ease, opacity .15s ease;
 }
 @media (hover: hover) and (pointer: fine) {
-  .art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):hover {
-    background: rgba(255, 255, 255, 0.12);
+  .art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):not(.art-control-cb-vol-slider):hover {
+    background: rgba(255, 255, 255, 0.08);
   }
 }
-.art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):active {
-  background: rgba(255, 255, 255, 0.24);
+.art-video-player.cb-art-enhanced .art-control-cb-vol-slider:hover,
+.art-video-player.cb-art-enhanced .art-control-cb-vol-slider:active {
+  background: transparent !important;
+  transform: none !important;
+}
+.art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):not(.art-control-cb-vol-slider):active {
+  background: rgba(255, 255, 255, 0.16);
   transform: scale(0.94);
 }
 .cb-bar-seek-btn {
@@ -1046,18 +1051,18 @@ select { color-scheme: dark; accent-color: var(--gold); }
   overflow: hidden;
   display: inline-flex;
   align-items: center;
-  padding: .54rem 1.15rem;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  padding: .52rem 1.15rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
-  background: rgba(16, 16, 22, 0.78);
+  background: rgba(12, 12, 18, 0.44);
   color: #fff;
   font: inherit;
   font-size: .85rem;
   font-weight: 700;
   cursor: pointer;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.32);
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   transition: bottom .22s ease, transform .12s ease, border-color .15s ease;
@@ -1078,7 +1083,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
   position: absolute;
   inset: 0;
   justify-content: center;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.84);
   color: #0b0b0e;
   clip-path: inset(0 calc((1 - var(--skip-p)) * 100%) 0 0);
   will-change: clip-path;

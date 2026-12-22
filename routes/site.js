@@ -176,23 +176,38 @@ router.get('/', async (req, res) => {
   res.render('site/home', { title: 'Home', hero, rows: rows.filter(r => r.items.length) });
 });
 
-// ANIME HUB — dedicated Re:ANIME-inspired dashboard
+// ANIME HUB — Netflix-style Anime section integrated inside CineBase's own header/theme with Re:ANIME features
 router.get('/anime', async (req, res) => {
   anivexa.wakeUp();
   try {
     const [hubData, schedRes] = await Promise.all([
       anilist.hub(),
-      anilist.schedule().catch(e => {
-        console.error('AniList schedule failed:', e.message);
-        return { days: [], defaultIndex: 0 };
+      anilist.weeklySchedule().catch(e => {
+        console.error('AniList weeklySchedule failed:', e.message);
+        return { days: [], todayIndex: 0, heroBackdrop: null };
       })
     ]);
+    const todayItems = schedRes?.days?.[schedRes.todayIndex]?.items || [];
     res.render('site/anime_home', {
       title: 'Anime',
       hub: hubData,
+      todaySchedule: todayItems,
       schedule: schedRes,
       genres: anilist.GENRES,
       animeNav: 'home'
+    });
+  } catch (e) { aniDown(res, e); }
+});
+
+// ANIME WEEKLY SCHEDULE — Re:ANIME /schedule zig-zag timeline inside CineBase's own header/theme
+router.get('/anime/schedule', async (req, res) => {
+  anivexa.wakeUp();
+  try {
+    const schedRes = await anilist.weeklySchedule();
+    res.render('site/anime_schedule', {
+      title: 'Anime Schedule',
+      schedule: schedRes,
+      animeNav: 'schedule'
     });
   } catch (e) { aniDown(res, e); }
 });

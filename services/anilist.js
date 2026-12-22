@@ -182,7 +182,87 @@ function hub() {
   });
 }
 
-// 5-day rolling airing schedule (yesterday, today, +3 days) in 1 batched AniList query
+// Full current calendar week (MON–SUN) airing schedule in 1 batched AniList query
+function weeklySchedule() {
+  const now = new Date();
+  const utcYear = now.getUTCFullYear();
+  const utcMonth = now.getUTCMonth();
+  const utcDate = now.getUTCDate();
+  const utcDow = now.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMon = (utcDow + 6) % 7; // Mon=0..Sun=6
+  const monStartSec = Math.floor(Date.UTC(utcYear, utcMonth, utcDate - diffToMon) / 1000);
+  const todayIdx = diffToMon;
+  const cacheKey = `anime:weekly:${monStartSec}`;
+
+  return cached(cacheKey, 30 * 60 * 1000, async () => {
+    const vars = {};
+    const decl = [];
+    const body = [];
+    for (let i = 0; i < 7; i++) {
+      vars[`s${i}`] = monStartSec + i * 86400;
+      vars[`e${i}`] = monStartSec + (i + 1) * 86400 - 1;
+      decl.push(`$s${i}: Int`, `$e${i}: Int`);
+      body.push(`d${i}: Page(page: 1, perPage: 35) {
+        airingSchedules(airingAt_greater: $s${i}, airingAt_lesser: $e${i}, sort: [TIME]) {
+          airingAt
+          episode
+          media {
+            id
+            title { romaji english }
+            format
+            episodes
+            isAdult
+            popularity
+            averageScore
+            genres
+            description(asHtml: false)
+            coverImage { large extraLarge }
+            bannerImage
+          }
+        }
+      }`);
+    }
+
+    const d = await gql(`query (${decl.join(', ')}) { ${body.join('\n')} }`, vars);
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const startSec = monStartSec + i * 86400;
+      const dt = new Date(startSec * 1000);
+      const dow = dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }).toUpperCase();
+      const dayNum = String(dt.getUTCDate()).padStart(2, '0');
+      const items = (d?.[`d${i}`]?.airingSchedules || [])
+        .filter(x => x.media && !x.media.isAdult && !(x.media.genres || []).includes('Hentai'))
+        .sort((a, b) => a.airingAt - b.airingAt)
+        .map(x => {
+          const m = x.media;
+          const en = m.title?.english || m.title?.romaji || 'Untitled';
+          const jp = m.title?.romaji || en;
+          const syn = stripHtml(m.description);
+          return {
+            id: m.id,
+            href: `/a/${m.id}`,
+            title_en: en,
+            title_jp: jp,
+            format: m.format || 'TV',
+            format_label: SHORT_FORMATS[m.format] || 'TV',
+            episode: x.episode,
+            total_episodes: m.episodes || null,
+            airingAt: x.airingAt,
+            rating: m.averageScore ? (Math.round(m.averageScore) / 10).toFixed(1) : null,
+            genres: (m.genres || []).slice(0, 3),
+            synopsis: syn ? syn.slice(0, 240) : '',
+            poster_url: m.coverImage?.large || m.coverImage?.extraLarge || null,
+            backdrop_url: m.bannerImage || m.coverImage?.extraLarge || null
+          };
+        });
+      return { key: `d${i}`, index: i, dow, dayNum, startSec, isToday: i === todayIdx, items };
+    });
+
+    const heroBackdrop = days.flatMap(dy => dy.items).find(it => it.backdrop_url)?.backdrop_url || null;
+    return { days, todayIndex: todayIdx, heroBackdrop };
+  });
+}
+
+// 5-day rolling airing schedule (kept for compatibility)
 function schedule() {
   const nowSec = Math.floor(Date.now() / 1000);
   const utcDayStart = Math.floor(nowSec / 86400) * 86400;
@@ -690,4 +770,4 @@ async function staffPage(id) {
   };
 }
 
-module.exports = { GENRES, SORTS, list, hub, schedule, browseHub, titlePage, staffPage, episodes, trailer, match, toCard, toHubCard };
+module.exports = { GENRES, SORTS, list, hub, schedule, weeklySchedule, browseHub, titlePage, staffPage, episodes, trailer, match, toCard, toHubCard };

@@ -1,0 +1,106 @@
+<%- include('_head') %>
+
+<section class="an-sched-hero">
+  <% if (schedule?.heroBackdrop) { %>
+  <div class="an-sched-hero-bg" style="background-image: url('<%= schedule.heroBackdrop %>');" aria-hidden="true"></div>
+  <% } %>
+  <div class="an-sched-hero-fade" aria-hidden="true"></div>
+  <div class="an-sched-hero-inner">
+    <h1>Weekly Schedule</h1>
+    <p>Keep track of your favorite anime airing times</p>
+  </div>
+</section>
+
+<div class="an-sched-subnav-holder">
+  <%- include('_anime_subnav') %>
+</div>
+
+<main class="an-sched-page" id="an-weekly-schedule">
+  <!-- Centered 7-Day Chamfered Tab Bar (MON–SUN) -->
+  <div class="an-wk-tabs" role="tablist" aria-label="Days of the week">
+    <% (schedule?.days || []).forEach((day, di) => { %>
+    <button type="button"
+            class="an-wk-tab <%= di === schedule.todayIndex ? 'is-active' : '' %> <%= day.isToday ? 'is-today' : '' %>"
+            role="tab"
+            aria-selected="<%= di === schedule.todayIndex ? 'true' : 'false' %>"
+            data-wk-day="<%= di %>">
+      <% if (day.isToday) { %><span class="an-wk-today-dot" aria-label="Today"></span><% } %>
+      <span class="an-wk-dow"><%= day.dow %></span>
+      <span class="an-wk-num"><%= day.dayNum %></span>
+    </button>
+    <% }) %>
+  </div>
+
+  <!-- Compact Filter Bar -->
+  <div class="an-wk-filters" role="group" aria-label="Filter releases">
+    <button type="button" class="an-wk-filter is-on" data-wk-filter="all" aria-pressed="true">All</button>
+    <button type="button" class="an-wk-filter" data-wk-filter="TV" aria-pressed="false">TV</button>
+    <button type="button" class="an-wk-filter" data-wk-filter="ONA" aria-pressed="false">ONA</button>
+    <span class="an-wk-tz" id="an-wk-tz">Local Time</span>
+  </div>
+
+  <!-- Alternating Zig-Zag Timeline -->
+  <div class="an-tl-container">
+    <div class="an-tl-spine" aria-hidden="true"></div>
+
+    <% (schedule?.days || []).forEach((day, di) => { %>
+    <div class="an-tl-day <%= di === schedule.todayIndex ? 'is-on' : '' %>" data-wk-panel="<%= di %>">
+      <% if (!day.items.length) { %>
+        <p class="an-tl-empty">No anime scheduled to air on this day.</p>
+      <% } else { %>
+        <% day.items.forEach((ep, idx) => {
+          const isLeft = idx % 2 === 0;
+        %>
+        <div class="an-tl-item <%= isLeft ? 'is-left' : 'is-right' %>"
+             data-airing-at="<%= ep.airingAt %>"
+             data-format="<%= ep.format %>">
+          <div class="an-tl-half an-tl-card-col">
+            <a href="<%= ep.href %>" class="an-tl-card">
+              <span class="an-tl-arc" aria-hidden="true"></span>
+              <span class="an-tl-dots" aria-hidden="true"></span>
+              <div class="an-tl-poster">
+                <% if (ep.poster_url) { %>
+                  <img src="<%= ep.poster_url %>" alt="<%= ep.title_en %>" loading="lazy" decoding="async">
+                <% } else { %>
+                  <div class="an-tl-fb"><span><%= ep.title_en %></span></div>
+                <% } %>
+              </div>
+              <div class="an-tl-details">
+                <h3 class="an-tl-title" data-an-title data-en="<%= ep.title_en %>" data-jp="<%= ep.title_jp %>"><%= ep.title_en %></h3>
+                <% if (ep.synopsis) { %>
+                <p class="an-tl-desc"><%= ep.synopsis %></p>
+                <% } %>
+                <% if (ep.genres && ep.genres.length) { %>
+                <div class="an-tl-genres">
+                  <% ep.genres.forEach(g => { %>
+                  <span class="an-tl-genre"><%= g %></span>
+                  <% }) %>
+                </div>
+                <% } %>
+              </div>
+            </a>
+          </div>
+
+          <div class="an-tl-node-wrap" aria-hidden="true">
+            <span class="an-tl-next-badge">AIRING NEXT</span>
+            <span class="an-tl-node"></span>
+            <span class="an-tl-connector"></span>
+          </div>
+
+          <div class="an-tl-half an-tl-time-col">
+            <div class="an-tl-time-box">
+              <span class="an-tl-time" data-local-time12="<%= ep.airingAt %>">--:--</span>
+              <span class="an-tl-ep">EPISODE <%= ep.episode %><%= ep.total_episodes ? ` OF ${ep.total_episodes}` : '' %></span>
+            </div>
+          </div>
+        </div>
+        <% }) %>
+        <p class="an-tl-empty" data-wk-empty hidden>No matching releases for this filter.</p>
+      <% } %>
+    </div>
+    <% }) %>
+  </div>
+</main>
+
+<script src="/js/anime.js" defer></script>
+<%- include('_foot') %>

@@ -17,6 +17,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/site.css">
   <link rel="stylesheet" href="/css/anime-loader.css">
+  <% if (path === '/anime' || path.startsWith('/anime/') || (path === '/discover' && ['anime', 'anime-movie'].includes(query.type))) { %>
+  <link rel="stylesheet" href="/css/anime.css">
+  <% } %>
 </head>
 <body class="site <%= (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'ww-active' : '' %>" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'data-show-whos-watching="true"' : '' %>>
 <%- include('_whos_watching') %>

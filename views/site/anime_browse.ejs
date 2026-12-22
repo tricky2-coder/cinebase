@@ -1,100 +1,70 @@
-<%- include('_anime_shell_head') %>
+<%- include('_head') %>
 
-<main class="an-main an-browse-main">
-  <div class="an-browse-head">
-    <div class="an-sec-title">
-      <span class="an-sec-bar" aria-hidden="true"></span>
-      <h1><%= heading %></h1>
-    </div>
-    <p class="an-browse-count"><%= pages >= 500 ? '10,000+' : total.toLocaleString('en-IN') %> title<%= total === 1 ? '' : 's' %></p>
+<main class="s-page an-browse-page">
+  <div class="browse-head">
+    <h1><%= heading %></h1>
+    <p class="muted-s"><%= pages >= 500 ? '10,000+' : total.toLocaleString('en-IN') %> title<%= total === 1 ? '' : 's' %></p>
   </div>
 
-  <!-- Re:ANIME /search-inspired Top Filter Grid -->
-  <form class="an-filter-bar" method="GET" action="<%= basePath %>" id="an-filter-form">
-    <div class="an-filter-field an-filter-search-field">
-      <label for="an-f-q">Search</label>
-      <input id="an-f-q" type="search" name="q" value="<%= q %>" placeholder="Filter by title...">
-    </div>
-    <div class="an-filter-field">
-      <label for="an-f-genre">Genre</label>
-      <select id="an-f-genre" name="genre">
-        <option value="">All genres</option>
-        <% genres.forEach(g => { %><option value="<%= g %>" <%= genre === g ? 'selected' : '' %>><%= g %></option><% }) %>
-      </select>
-    </div>
-    <div class="an-filter-field">
-      <label for="an-f-year">Year</label>
-      <select id="an-f-year" name="year">
-        <option value="">Any year</option>
-        <% for (let y = new Date().getFullYear() + 1; y >= 1970; y--) { %>
-        <option value="<%= y %>" <%= year === String(y) ? 'selected' : '' %>><%= y %></option>
-        <% } %>
-      </select>
-    </div>
-    <div class="an-filter-field">
-      <label for="an-f-format">Format</label>
-      <select id="an-f-format" name="format">
-        <option value="">All formats</option>
-        <option value="TV" <%= format === 'TV' ? 'selected' : '' %>>TV</option>
-        <option value="TV_SHORT" <%= format === 'TV_SHORT' ? 'selected' : '' %>>TV Short</option>
-        <option value="MOVIE" <%= format === 'MOVIE' ? 'selected' : '' %>>Movie</option>
-        <option value="OVA" <%= format === 'OVA' ? 'selected' : '' %>>OVA</option>
-        <option value="ONA" <%= format === 'ONA' ? 'selected' : '' %>>ONA</option>
-        <option value="SPECIAL" <%= format === 'SPECIAL' ? 'selected' : '' %>>Special</option>
-      </select>
-    </div>
-    <div class="an-filter-field">
-      <label for="an-f-status">Status</label>
-      <select id="an-f-status" name="status">
-        <option value="">Any status</option>
-        <option value="RELEASING" <%= status === 'RELEASING' ? 'selected' : '' %>>Currently Airing</option>
-        <option value="FINISHED" <%= status === 'FINISHED' ? 'selected' : '' %>>Finished</option>
-        <option value="NOT_YET_RELEASED" <%= status === 'NOT_YET_RELEASED' ? 'selected' : '' %>>Upcoming</option>
-      </select>
-    </div>
-    <div class="an-filter-field">
-      <label for="an-f-sort">Sort</label>
-      <select id="an-f-sort" name="sort">
-        <% Object.entries(sorts).forEach(([k, label]) => { %>
-        <option value="<%= k %>" <%= sort === k ? 'selected' : '' %>><%= label %></option>
-        <% }) %>
-      </select>
-    </div>
-    <% if (q || genre || year || format || status || sort !== 'popular') { %>
-    <a href="<%= basePath %>" class="an-filter-clear">Reset</a>
-    <% } %>
+  <%- include('_anime_subnav') %>
+
+  <form class="filterbar an-browse-filterbar" method="GET" action="<%= basePath %>" id="an-filter-form">
+    <input type="search" name="q" value="<%= q %>" placeholder="Filter anime by title…" class="an-browse-search" aria-label="Filter anime by title">
+    <select name="genre" aria-label="Genre">
+      <option value="">All genres</option>
+      <% genres.forEach(g => { %><option value="<%= g %>" <%= genre === g ? 'selected' : '' %>><%= g %></option><% }) %>
+    </select>
+    <select name="format" aria-label="Format">
+      <option value="">All formats</option>
+      <option value="TV" <%= format === 'TV' ? 'selected' : '' %>>TV</option>
+      <option value="TV_SHORT" <%= format === 'TV_SHORT' ? 'selected' : '' %>>TV Short</option>
+      <option value="MOVIE" <%= format === 'MOVIE' ? 'selected' : '' %>>Movie</option>
+      <option value="OVA" <%= format === 'OVA' ? 'selected' : '' %>>OVA</option>
+      <option value="ONA" <%= format === 'ONA' ? 'selected' : '' %>>ONA</option>
+      <option value="SPECIAL" <%= format === 'SPECIAL' ? 'selected' : '' %>>Special</option>
+    </select>
+    <select name="status" aria-label="Status">
+      <option value="">Any status</option>
+      <option value="RELEASING" <%= status === 'RELEASING' ? 'selected' : '' %>>Currently Airing</option>
+      <option value="FINISHED" <%= status === 'FINISHED' ? 'selected' : '' %>>Finished</option>
+      <option value="NOT_YET_RELEASED" <%= status === 'NOT_YET_RELEASED' ? 'selected' : '' %>>Upcoming</option>
+    </select>
+    <select name="year" aria-label="Year">
+      <option value="">Any year</option>
+      <% for (let y = new Date().getFullYear() + 1; y >= 1970; y--) { %><option value="<%= y %>" <%= year === String(y) ? 'selected' : '' %>><%= y %></option><% } %>
+    </select>
+    <select name="sort" aria-label="Sort">
+      <% Object.entries(sorts).forEach(([k, label]) => { %><option value="<%= k %>" <%= sort === k ? 'selected' : '' %>><%= label %></option><% }) %>
+    </select>
+    <% if (q || genre || year || format || status || sort !== 'popular') { %><a href="<%= basePath %>" class="clear">Clear</a><% } %>
   </form>
 
-  <!-- Quick Genre Strip -->
-  <div class="an-genre-strip" aria-label="Quick genre filter">
-    <a href="<%= basePath %>?<%= new URLSearchParams({ ...(q && { q }), ...(year && { year }), ...(format && { format }), ...(status && { status }), ...(sort !== 'popular' && { sort }) }).toString() %>" class="an-genre-tag <%= !genre ? 'is-on' : '' %>">All</a>
+  <nav class="chips-bar an-browse-chips" aria-label="Anime genres">
+    <a href="<%= basePath %>?<%= new URLSearchParams({ ...(q && { q }), ...(year && { year }), ...(format && { format }), ...(status && { status }), ...(sort !== 'popular' && { sort }) }).toString() %>" class="cat-chip <%= !genre ? 'on' : '' %>">All</a>
     <% genres.forEach(g => { %>
-    <a href="<%= basePath %>?<%= new URLSearchParams({ genre: g, ...(q && { q }), ...(year && { year }), ...(format && { format }), ...(status && { status }), ...(sort !== 'popular' && { sort }) }).toString() %>" class="an-genre-tag <%= genre === g ? 'is-on' : '' %>"><%= g %></a>
+    <a href="<%= basePath %>?<%= new URLSearchParams({ genre: g, ...(q && { q }), ...(year && { year }), ...(format && { format }), ...(status && { status }), ...(sort !== 'popular' && { sort }) }).toString() %>" class="cat-chip <%= genre === g ? 'on' : '' %>"><%= g %></a>
     <% }) %>
-  </div>
+  </nav>
 
   <% if (items && items.length) { %>
-  <div class="an-cards-grid an-browse-grid">
-    <% items.forEach(c => { %><%- include('_anime_card', { c }) %><% }) %>
+  <div class="grid">
+    <% items.forEach(c => { %>
+      <% const card = { ...c, type: c.format === 'MOVIE' ? 'Anime Movie' : (c.is_airing ? 'Airing' : c.format_label || 'Anime') }; %>
+      <%- include('_card', { c: card }) %>
+    <% }) %>
   </div>
   <% } else { %>
-  <div class="an-empty">
-    <p>No anime matched those filters.</p>
-    <a href="/anime/browse" class="an-skew-btn an-skew-primary"><span class="an-skew-inner">RESET FILTERS</span></a>
-  </div>
+  <p class="empty-s">No anime matched those filters. <a href="<%= basePath %>">Reset filters</a></p>
   <% } %>
 
   <% if (pages > 1) { %>
-  <nav class="an-pagination" aria-label="Pagination">
-    <% if (page > 1) { %>
-      <a class="an-page-btn" href="?<%= qs ? qs + '&' : '' %>page=<%= page - 1 %>">‹ Prev</a>
-    <% } %>
-    <span class="an-page-info">Page <strong><%= page %></strong> of <%= pages %></span>
-    <% if (page < pages) { %>
-      <a class="an-page-btn" href="?<%= qs ? qs + '&' : '' %>page=<%= page + 1 %>">Next ›</a>
-    <% } %>
+  <nav class="s-pager" aria-label="Pagination">
+    <% if (page > 1) { %><a class="sbtn sbtn-glass" href="?<%= qs ? qs + '&' : '' %>page=<%= page - 1 %>">‹ Prev</a><% } %>
+    <span>Page <%= page %> of <%= pages %></span>
+    <% if (page < pages) { %><a class="sbtn sbtn-glass" href="?<%= qs ? qs + '&' : '' %>page=<%= page + 1 %>">Next ›</a><% } %>
   </nav>
   <% } %>
 </main>
 
-<%- include('_anime_shell_foot') %>
+<script src="/js/anime.js" defer></script>
+<%- include('_foot') %>

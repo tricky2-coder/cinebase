@@ -1,0 +1,27 @@
+<div class="an-subnav-wrap">
+  <nav class="an-subnav" aria-label="Anime sections">
+    <div class="an-subnav-tabs">
+      <a href="/anime" class="an-sub-pill <%= animeNav === 'home' ? 'is-on' : '' %>">Overview</a>
+      <a href="/anime/schedule" class="an-sub-pill <%= animeNav === 'schedule' ? 'is-on' : '' %>">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Schedule</span>
+      </a>
+      <a href="/anime/browse" class="an-sub-pill <%= animeNav === 'browse' && !query?.format && query?.sort !== 'rating' ? 'is-on' : '' %>">Browse</a>
+      <a href="/anime/browse?format=MOVIE" class="an-sub-pill <%= query?.format === 'MOVIE' ? 'is-on' : '' %>">Movies</a>
+      <a href="/anime/browse?sort=rating" class="an-sub-pill <%= query?.sort === 'rating' ? 'is-on' : '' %>">Top Rated</a>
+    </div>
+
+    <div class="an-subnav-actions">
+      <a href="/anime/random" class="an-random-btn" title="Pick a random anime">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
+        <span>Random</span>
+      </a>
+
+      <div class="an-lang-toggle" id="an-lang-toggle" role="group" aria-label="Anime title language">
+        <span class="an-lang-thumb" aria-hidden="true"></span>
+        <button type="button" class="an-lang-btn is-on" data-lang="en">EN</button>
+        <button type="button" class="an-lang-btn" data-lang="jp">JP</button>
+      </div>
+    </div>
+  </nav>
+</div>

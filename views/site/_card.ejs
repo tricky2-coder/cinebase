@@ -23,5 +23,5 @@
       </div>
     <% } %>
   </div>
-  <div class="p-meta"><b><%= c.title %></b><small><%= [c.season && c.episode ? (c.type === 'Anime' ? `Ep ${c.episode}` : `S${c.season} E${c.episode}`) : null, c.release_year, c.type].filter(Boolean).join(' · ') %></small></div>
+  <div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title %></b><small><%= [c.season && c.episode ? (c.type === 'Anime' ? `Ep ${c.episode}` : `S${c.season} E${c.episode}`) : null, c.release_year, c.type].filter(Boolean).join(' · ') %></small></div>
 </a>

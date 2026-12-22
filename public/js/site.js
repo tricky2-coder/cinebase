@@ -2220,16 +2220,17 @@
       return urls;
     }
 
+    const CB_REW_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H13"/><text x="4.5" y="21.5" font-size="9.5" font-weight="700" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
+    const CB_FWD_10_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5v0A5.5 5.5 0 0 0 9.5 20H11"/><text x="11.5" y="21.5" font-size="9.5" font-weight="700" font-family="Inter,system-ui,sans-serif" fill="currentColor" stroke="none">10</text></svg>';
+
     function createArtSeekControls() {
-      const REW_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.5" font-size="8" font-weight="700" font-family="Inter,system-ui,sans-serif" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg>';
-      const FWD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.5" font-size="8" font-weight="700" font-family="Inter,system-ui,sans-serif" text-anchor="middle" fill="currentColor" stroke="none">10</text></svg>';
       return [
         {
           name: 'cb-rewind',
           position: 'left',
           index: 12,
           tooltip: 'Rewind 10s',
-          html: `<button type="button" class="cb-bar-seek-btn" aria-label="Rewind 10 seconds">${REW_SVG}</button>`,
+          html: `<button type="button" class="cb-bar-seek-btn" aria-label="Rewind 10 seconds">${CB_REW_10_SVG}</button>`,
           click: function () {
             this.currentTime = Math.max(0, (Number(this.currentTime) || 0) - 10);
           }
@@ -2239,7 +2240,7 @@
           position: 'left',
           index: 13,
           tooltip: 'Forward 10s',
-          html: `<button type="button" class="cb-bar-seek-btn" aria-label="Forward 10 seconds">${FWD_SVG}</button>`,
+          html: `<button type="button" class="cb-bar-seek-btn" aria-label="Forward 10 seconds">${CB_FWD_10_SVG}</button>`,
           click: function () {
             const dur = Number(this.duration) || 0;
             this.currentTime = Math.min(dur > 0 ? dur : Infinity, (Number(this.currentTime) || 0) + 10);
@@ -2486,6 +2487,64 @@
         const spacer = document.createElement('span');
         topEl.append(backBtn, titleSpan, spacer);
         artPlayerEl.append(topEl);
+
+        // Mobile-only bare white center controls (matches cinejoy.pk mobile screenshots)
+        centerEl = document.createElement('div');
+        centerEl.className = 'cb-art-center';
+        const PLAY_SOLID = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7.5 4.8a1.2 1.2 0 0 1 1.82-1.02l11.2 7.2a1.2 1.2 0 0 1 0 2.04l-11.2 7.2A1.2 1.2 0 0 1 7.5 19.2V4.8z"/></svg>';
+        const PAUSE_SOLID = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.4" height="16" rx="1.4"/><rect x="13.6" y="4" width="4.4" height="16" rx="1.4"/></svg>';
+
+        const mRew = document.createElement('button');
+        mRew.type = 'button';
+        mRew.className = 'cb-m-btn';
+        mRew.setAttribute('aria-label', 'Rewind 10 seconds');
+        mRew.innerHTML = CB_REW_10_SVG;
+
+        const mPlay = document.createElement('button');
+        mPlay.type = 'button';
+        mPlay.className = 'cb-m-btn cb-m-btn-main';
+        mPlay.setAttribute('aria-label', 'Play or pause');
+        mPlay.innerHTML = art.playing ? PAUSE_SOLID : PLAY_SOLID;
+
+        const mFwd = document.createElement('button');
+        mFwd.type = 'button';
+        mFwd.className = 'cb-m-btn';
+        mFwd.setAttribute('aria-label', 'Forward 10 seconds');
+        mFwd.innerHTML = CB_FWD_10_SVG;
+
+        const syncMobilePlay = () => {
+          mPlay.innerHTML = art.playing ? PAUSE_SOLID : PLAY_SOLID;
+        };
+        mRew.addEventListener('click', ev => {
+          ev.stopPropagation();
+          ev.currentTarget.blur();
+          art.currentTime = Math.max(0, (Number(art.currentTime) || 0) - 10);
+          scheduleTouchClear();
+          scheduleAutoHide(CONTROL_HIDE_MS);
+        });
+        mFwd.addEventListener('click', ev => {
+          ev.stopPropagation();
+          ev.currentTarget.blur();
+          const dur = Number(art.duration) || 0;
+          art.currentTime = Math.min(dur > 0 ? dur : Infinity, (Number(art.currentTime) || 0) + 10);
+          scheduleTouchClear();
+          scheduleAutoHide(CONTROL_HIDE_MS);
+        });
+        mPlay.addEventListener('click', ev => {
+          ev.stopPropagation();
+          ev.currentTarget.blur();
+          if (art.playing) art.pause();
+          else art.play();
+          scheduleTouchClear();
+          scheduleAutoHide(CONTROL_HIDE_MS);
+        });
+        centerEl.append(mRew, mPlay, mFwd);
+        artPlayerEl.append(centerEl);
+        art.on('video:play', syncMobilePlay);
+        art.on('video:playing', syncMobilePlay);
+        art.on('video:pause', syncMobilePlay);
+        art.on('video:ended', syncMobilePlay);
+        art.on('ready', syncMobilePlay);
 
         const SKIP_ICON = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5a1 1 0 0 1 1.56-.83l8.5 6a1 1 0 0 1 0 1.66l-8.5 6A1 1 0 0 1 5 17.5v-12zM17 5h2v14h-2V5z"/></svg>';
 

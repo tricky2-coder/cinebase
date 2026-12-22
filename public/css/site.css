@@ -566,6 +566,67 @@ select { color-scheme: dark; accent-color: var(--gold); }
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
+/* Mobile-only bare white center controls (matches cinejoy.pk mobile layout) */
+.cb-art-center {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(30px, 11vw, 56px);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .18s ease;
+}
+.art-video-player.art-control-show .cb-art-center { opacity: 1; }
+.art-video-player.art-loading-show .cb-art-center,
+.art-video-player.art-setting-show .cb-art-center {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.cb-m-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.72));
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform .12s ease;
+}
+.cb-m-btn svg { width: 38px; height: 38px; display: block; pointer-events: none; }
+.cb-m-btn-main { width: 64px; height: 64px; }
+.cb-m-btn-main svg { width: 52px; height: 52px; }
+.cb-m-btn:active { transform: scale(0.86); }
+.art-video-player:not(.art-control-show) .cb-art-center .cb-m-btn { pointer-events: none; }
+
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+  .cb-art-center { display: flex; }
+  .art-video-player.cb-art-enhanced .art-control-playAndPause,
+  .art-video-player.cb-art-enhanced .art-control-cb-rewind,
+  .art-video-player.cb-art-enhanced .art-control-cb-forward,
+  .art-video-player.cb-art-enhanced .art-control-volume {
+    display: none !important;
+  }
+  .art-video-player.cb-art-enhanced .art-controls {
+    justify-content: center !important;
+    gap: 14px;
+  }
+  .art-video-player.cb-art-enhanced .art-controls-left,
+  .art-video-player.cb-art-enhanced .art-controls-right {
+    flex: 0 0 auto !important;
+    gap: 14px;
+  }
+}
+
 /* Mobile-only double-tap seek pulse indicator (no text toast) */
 .cb-dtap-pulse {
   position: absolute;

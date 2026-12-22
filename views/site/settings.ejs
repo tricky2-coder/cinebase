@@ -1,69 +1,46 @@
 <%- include('_head') %>
-<main class="cj-settings-page">
-  <div class="browse-head">
-    <h1>Settings</h1>
-    <p class="muted-s">Customize how CineBase looks and behaves on this device.</p>
-  </div>
+<%
+  const themes = [
+    ['default', 'Midnight', '#95ff50', '#26262b', '#0b0b0e'],
+    ['gold', 'Cinema Gold', '#f5b301', '#4a3608', '#120c02'],
+    ['ocean', 'Deep Ocean', '#38bdf8', '#0b3a63', '#03101d'],
+    ['emerald', 'Forest Night', '#34d399', '#0b4a34', '#03130c'],
+    ['purple', 'Amethyst', '#b69cff', '#3f2a72', '#0d0720']
+  ];
+  const isAdmin = user && user.role === 'admin';
+%>
+<main class="b-page settings-page">
+  <div class="b-head"><div><h1 class="b-title">Settings</h1><p class="b-count">Saved on this device.</p></div></div>
 
-  <section class="cj-settings-panel">
-    <h2>Appearance &amp; Themes</h2>
-    <p>Choose an accent and ambient background palette across Home, Movies, Shows, and Anime.</p>
-    <div class="cj-theme-grid">
-      <button type="button" class="cj-theme-card" data-cj-set-theme="default">
-        <span class="cj-swatch" style="background: linear-gradient(135deg, #95ff50 50%, #1d1728 50%);"></span>
-        <b>Cinejoy Midnight</b>
+  <section class="panel">
+    <h2>Theme</h2>
+    <p>Sets the buttons, highlights and the tint of the background and glass. Artwork colours still show through.</p>
+    <div class="theme-grid">
+      <% themes.forEach(([id, name, accent, glass, bg]) => { %>
+      <button type="button" class="theme-card" data-cj-set-theme="<%= id %>" aria-pressed="false">
+        <span class="theme-prev" style="background: linear-gradient(150deg, <%= glass %>, <%= bg %> 75%)"><i style="background: <%= accent %>"></i><i></i><i></i></span>
+        <b><%= name %></b>
       </button>
-      <button type="button" class="cj-theme-card" data-cj-set-theme="gold">
-        <span class="cj-swatch" style="background: linear-gradient(135deg, #f5b301 50%, #1c1912 50%);"></span>
-        <b>Cinema Gold</b>
-      </button>
-      <button type="button" class="cj-theme-card" data-cj-set-theme="ocean">
-        <span class="cj-swatch" style="background: linear-gradient(135deg, #38bdf8 50%, #0c1424 50%);"></span>
-        <b>Deep Ocean</b>
-      </button>
-      <button type="button" class="cj-theme-card" data-cj-set-theme="emerald">
-        <span class="cj-swatch" style="background: linear-gradient(135deg, #34d399 50%, #0a1a12 50%);"></span>
-        <b>Forest Night</b>
-      </button>
-      <button type="button" class="cj-theme-card" data-cj-set-theme="purple">
-        <span class="cj-swatch" style="background: linear-gradient(135deg, #a78bfa 50%, #1e1633 50%);"></span>
-        <b>Amethyst</b>
-      </button>
+      <% }) %>
     </div>
   </section>
 
-  <section class="cj-settings-panel">
-    <h2>Display Preferences</h2>
-    <div class="cj-pref-row">
-      <div>
-        <b>Always show rating badges on posters</b>
-        <small>Keep star ratings visible when idle instead of only showing them on hover.</small>
-      </div>
-      <label class="s-ad-switch">
-        <input type="checkbox" id="cj-pref-badges">
-        <span class="s-ad-slider"></span>
-      </label>
-    </div>
-    <div class="cj-pref-row">
-      <div>
-        <b>Reduce motion</b>
-        <small>Minimize card zoom, transitions, and ambient animations.</small>
-      </div>
-      <label class="s-ad-switch">
-        <input type="checkbox" id="cj-pref-motion">
-        <span class="s-ad-slider"></span>
-      </label>
-    </div>
-    <div class="cj-pref-row">
-      <div>
-        <b>Turn off ads</b>
-        <small>Keep sandbox popup blocking enabled for embedded players.</small>
-      </div>
-      <label class="s-ad-switch">
-        <input type="checkbox" id="cj-pref-ads" checked>
-        <span class="s-ad-slider"></span>
-      </label>
-    </div>
+  <section class="panel">
+    <h2>Display</h2>
+    <label class="pref"><span><b>Always show ratings on posters</b><small>Otherwise they appear when you point at a poster.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-badges"><span class="s-ad-slider"></span></span></label>
+    <label class="pref"><span><b>Reduce motion</b><small>Turns off zooms, fades and moving backgrounds.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-motion"><span class="s-ad-slider"></span></span></label>
+    <label class="pref"><span><b>Turn off ads</b><small>Blocks pop-ups and redirects from the embedded players.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-ads" checked><span class="s-ad-slider"></span></span></label>
+    <% if (christmas) { %>
+    <label class="pref"><span><b>Christmas effects</b><small>Snow and lights on this device.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-xmas" checked><span class="s-ad-slider"></span></span></label>
+    <% } %>
   </section>
+
+  <% if (isAdmin) { %>
+  <section class="panel" id="christmas">
+    <h2>Christmas mode <span class="tag">Admin</span></h2>
+    <p>Turns on snow, lights, the Santa hat and a Christmas films row for everyone. Each person can still switch the effects off for themselves here.</p>
+    <label class="pref"><span><b>Christmas mode for the whole site</b><small id="xmas-state"><%= christmas ? 'On for everyone' : 'Off' %></small></span><span class="s-ad-switch"><input type="checkbox" id="admin-xmas" <%= christmas ? 'checked' : '' %>><span class="s-ad-slider"></span></span></label>
+  </section>
+  <% } %>
 </main>
 <%- include('_foot') %>

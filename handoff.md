@@ -55,8 +55,12 @@
     - `POST /api/people/follow` (snapshots newest credit baseline)
     - `PATCH /api/people/follow/:source/:personId/notify`
     - `GET /api/notifications` (`?sync=1`), `POST /api/notifications/sync`, `POST /api/notifications/read`, `DELETE /api/notifications/:id`
+- **Browsing (`routes/catalogue.js`, mounted before `site.js`):**
+  - Home `/`, Movies `/movies`, Shows `/series` (`?partial=grid|page|count`), Calendar `/calendar` + `/calendar/day/:date` (movies, shows and anime; `/anime/schedule` stays anime-only).
+  - `/rows?keys=` returns the rows that load on scroll: `home:*`, `prov:movie|tv`, `because`, `picks`, `themes:movie|tv`, `items:prov:<media>:<id>`, `items:because:<media>:<id>`. "Because you watched" and "Top Picks" come from `services/recommend.js` (history, then My List).
+  - `/discover` and `/browse` redirect to the pages above. `/browse?source=plex` still lists Plex titles.
 - **Public Streaming & Catalog (`routes/site.js`, `views/site/*`):**
-  - Home `/`, `/discover`, `/categories`, `/search`, `/suggest`, `/browse`, `/watchlist`, `/history`, `/preview/:media/:id`, `/episodes/:tvId/:season`, `/episodes/anime/:id/:chunk`.
+  - `/categories`, `/search`, `/suggest`, `/watchlist`, `/history`, `/preview/:media/:id`, `/episodes/:tvId/:season`, `/episodes/anime/:id/:chunk`.
   - Detail pages: `/m/:id` (TMDB movie), `/tv/:id` (TMDB series), `/a/:id` (AniList anime), `/t/:id` (local DB title).
   - Cast / VA / Staff pages: `/person/:id` (TMDB) & `/person/anime/:id` (AniList) with formatted bios, Known For, Frequent Collaborators, Filmography (`Acting`, `Production`, `Crew`, `Appearances`, sorting, expand-only `Show all`, `Upcoming` white pills), Films, TV Shows, Collections, and optimistic Follow button.
   - Direct stream endpoints: `GET /api/media/watch`, `GET /api/anime/watch/:anilistId/:ep`, and `GET /api/anime/proxy` (SSRF-hardened HLS/FlixCloud decrypt/VTT proxy with `isSafeProxyUrl`, manual redirect validation, and 50MB cap).
@@ -71,12 +75,17 @@
 ## 5. Recent UI, Performance & Security Decisions
 - **Performance:**
   - `server.js` skips the 3 sequential user/profile DB queries on high-frequency media/stream/proxy endpoints (`LIGHT_ENDPOINTS_RE`), parallelizes `users` + `profiles` queries on page loads, and caches static assets (`7d` prod / `1h` dev).
-  - `/browse` parallelizes `COUNT(*)`, genres, and languages queries; `/api/anime/proxy` caches buffered video segments (`private, max-age=300`); poster cards use `loading="lazy" decoding="async"`.
+  - TMDB calls use stale-while-revalidate with in-flight dedupe. Home sends the first rows and the rest load from `/rows` on scroll. CSS/JS carry `?v=<asset version>` (`services/asset-version.js`) and are cached for a year.
+  - `db.js` skips table creation when `SCHEMA_VERSION` matches: **raise it whenever `init()` changes**.
+  - `/api/anime/proxy` caches buffered video segments (`private, max-age=300`); poster cards use `loading="lazy" decoding="async"`.
   - Avoided `content-visibility: auto` on `.row` / `.person-sect` so pill glows, hover pop-outs, and tab overshoot animations are never clipped.
+- **Look:**
+  - `public/css/cinejoy.css` holds the theme variables (`--glass`, `--wash`, `--art`, `--cj-accent`) and spacing tokens. `boot.js` applies the saved theme before first paint. `cinejoy.js` `setAmbient()` paints the blurred artwork background and sets `--art` (read from TMDB images; AniList supplies its own colour because its images can't be read).
+  - Christmas mode: admins switch it for the whole site in `/settings` (`app_settings` table); each viewer can turn the effects off for their device.
 - **Mobile UI:**
   - Who's Watching & PIN lock uses `interactive-widget=resizes-content`, frozen `.ww-container` (`lockPinContainer`), debounced `resize` (`>= 48px`), `preventScroll` focus, and post-PIN full-screen center completion animation.
   - Known For / Collaborators carousels hide left/right edge arrows dynamically (`at-start` / `at-end`).
-- **Verification:** `scripts/verify-prod.js` runs 16 end-to-end HTTP/auth/DB/player/SSR assertions (`Passed: 16 Failed: 0`). Note that `npm start` / `verify-prod.js` expects `.env` loaded (`--env-file-if-exists=.env`).
+- **Verification:** `scripts/verify-prod.js` runs 24 end-to-end HTTP/auth/DB/player/SSR assertions (`Passed: 24 Failed: 0`). Note that `npm start` / `verify-prod.js` expects `.env` loaded (`--env-file-if-exists=.env`).
 
 ---
 

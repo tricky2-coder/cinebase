@@ -3,36 +3,20 @@
   const pvMedia = c.anilist_id ? 'anime' : c.href ? (c.href.startsWith('/tv/') ? 'tv' : 'movie') : (c.type === 'Series' ? 'tv' : 'movie');
   const pvId = c.anilist_id || c.tmdb_id;
   const pvMeta = [c.release_year, c.type, c.rating != null ? `★ ${c.rating}` : null].filter(Boolean).join(' · ');
+  const ep = c.season && c.episode ? (c.type === 'Anime' ? `Ep ${c.episode}` : `S${c.season} E${c.episode}`) : null;
+  const kind = typeof noType !== 'undefined' && noType ? null : c.type; // the page already says which kind it lists
+  const text = typeof bare === 'undefined' || !bare; // bare: artwork only, the title is in the poster and the hover card
 %>
-<a class="card-p" href="<%= c.href || `/t/${c.id}` %>" title="<%= c.title %><%= c.release_year ? ` (${c.release_year})` : '' %>"
+<a class="card-p" href="<%= c.href || `/t/${c.id}` %>"<% if (!text) { %> aria-label="<%= c.title %>"<% } %>
   data-pv-title="<%= c.title %>" data-pv-meta="<%= pvMeta %>" data-pv-media="<%= pvMedia %>"
   <% if (pvId) { %>data-pv-id="<%= pvId %>"<% } %>
   <% if (c.trailer_key) { %>data-pv-yt="<%= c.trailer_key %>"<% } %>
-  <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
+  <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %><% if (c.art_color) { %> data-art="<%= c.art_color %>"<% } %>>
   <div class="poster">
-    <% if (c.poster_url) { %>
-      <img src="<%= c.poster_url %>" alt="" loading="lazy" decoding="async">
-    <% } else { %>
-      <div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div>
-    <% } %>
+    <% if (c.poster_url) { %><img src="<%= c.poster_url %>" alt="" loading="lazy" decoding="async"><% } else { %><div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div><% } %>
     <% if (c.rating != null) { %><span class="p-rate">★ <%= c.rating %></span><% } %>
     <% if (c.plex_rating_key) { %><span class="p-plex" title="On your Plex">▶</span><% } %>
-    <div class="cj-card-overlay" aria-hidden="true">
-      <span class="cj-play-circle">
-        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg>
-      </span>
-      <span class="cj-ov-title"><%= c.title %></span>
-      <span class="cj-ov-meta">
-        <% if (c.release_year) { %><%= c.release_year %><% } %>
-        <% if (c.release_year && c.rating != null) { %> · <% } %>
-        <% if (c.rating != null) { %><span class="cj-ov-star">★ <%= c.rating %></span><% } %>
-      </span>
-    </div>
-    <% if (c.progress_seconds && c.duration_seconds && c.duration_seconds > 0) { %>
-      <div class="card-progress">
-        <div class="card-progress-bar" style="width: <%= Math.min(100, Math.max(5, Math.round((c.progress_seconds / c.duration_seconds) * 100))) %>%"></div>
-      </div>
-    <% } %>
+    <% if (c.progress_seconds && c.duration_seconds > 0) { %><div class="card-progress"><div class="card-progress-bar" style="width:<%= Math.min(100, Math.max(5, Math.round((c.progress_seconds / c.duration_seconds) * 100))) %>%"></div></div><% } %>
   </div>
-  <div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title %></b><small><%= [c.season && c.episode ? (c.type === 'Anime' ? `Ep ${c.episode}` : `S${c.season} E${c.episode}`) : null, c.release_year, c.type].filter(Boolean).join(' · ') %></small></div>
+  <% if (text) { %><div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title %></b><small><% if (ep) { %><%= ep %><% } else { %><% if (c.rating != null) { %><span class="p-star">★ <%= c.rating %></span><% } %><span><%= [c.release_year, kind].filter(Boolean).join(' · ') %></span><% } %></small></div><% } %>
 </a>

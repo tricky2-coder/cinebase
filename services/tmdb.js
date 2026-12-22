@@ -22,17 +22,35 @@ async function call(endpoint, params = {}) {
   return res.json();
 }
 
-// Small in-memory cache (per server instance) so pages stay fast and well under TMDB's rate limits
+// In-memory cache (per server instance). Concurrent requests for the same thing share one call, and an
+// expired entry is served straight away while a fresh copy loads, so nobody waits for a refresh.
 const cache = new Map();
-const CACHE_MAX = 500;
+const inflight = new Map();
+const CACHE_MAX = 1500;
+const STALE_MS = 24 * HOUR;
+function refresh(cacheKey, ttlMs, fn) {
+  if (inflight.has(cacheKey)) return inflight.get(cacheKey);
+  const p = (async () => {
+    try {
+      const value = await fn();
+      cache.delete(cacheKey);
+      cache.set(cacheKey, { exp: Date.now() + ttlMs, value });
+      if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+      return value;
+    } finally { inflight.delete(cacheKey); }
+  })();
+  inflight.set(cacheKey, p);
+  return p;
+}
 async function cached(cacheKey, ttlMs, fn) {
   const hit = cache.get(cacheKey);
   if (hit && hit.exp > Date.now()) return hit.value;
-  const value = await fn();
-  cache.delete(cacheKey);
-  cache.set(cacheKey, { exp: Date.now() + ttlMs, value });
-  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
-  return value;
+  const fresh = refresh(cacheKey, ttlMs, fn);
+  if (hit && hit.exp + STALE_MS > Date.now()) {
+    fresh.catch(e => console.error('TMDB refresh failed:', cacheKey, e.message));
+    return hit.value;
+  }
+  return fresh;
 }
 
 async function search(query, year) {
@@ -52,23 +70,27 @@ async function search(query, year) {
 const LANGS = { en: 'English', hi: 'Hindi', mr: 'Marathi', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali', ko: 'Korean', ja: 'Japanese', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', zh: 'Chinese' };
 const GENRE_MAP = { 'Science Fiction': 'Sci-Fi', 'Sci-Fi & Fantasy': 'Sci-Fi', 'Action & Adventure': 'Action', 'War & Politics': 'Drama' };
 
-// Streaming provider catalogue using the official 512px app icons from the TV app (Providers.kt)
+// Streaming services, each with its official app icon. `id` is TMDB's US watch-provider id.
+// Services without an icon don't belong here: the UI has no text fallback.
+const ICON = path => `https://is1-ssl.mzstatic.com/image/thumb/${path}/180x180bb.jpg`;
 const PROVIDERS = [
-  { id: '8', name: 'Netflix', short: 'N', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e0/ae/ba/e0aebafc-ce8d-c03a-24e2-4170b869db28/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.png/512x512bb.jpg', bg: '#09090b', fg: '#e50914' },
-  { id: '9', name: 'Prime Video', short: 'prime', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/72/40/2a/72402a2e-2d1c-3fdc-8df0-cf763901294a/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/512x512bb.jpg', bg: '#00a8e1', fg: '#ffffff' },
-  { id: '337', name: 'Disney+', short: 'D+', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0f/82/9c/0f829cae-8083-b346-c954-33ccde053237/AppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png/512x512bb.jpg', bg: '#061a44', fg: '#68b5ff' },
-  { id: '350', name: 'Apple TV+', short: 'tv+', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/74/61/a274610a-1537-0429-df1b-afacfad5a478/tvCalistoga-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/512x512bb.jpg', bg: '#111114', fg: '#ffffff' },
-  { id: '15', name: 'Hulu', short: 'hulu', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a8/77/99/a87799ae-08bd-7e07-5fa8-9d85ee57a436/HuluAppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/512x512bb.jpg', bg: '#0c1f16', fg: '#1ce783' },
-  { id: '1899', name: 'HBO Max', short: 'MAX', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/9f/06/36/9f0636f9-2a00-d362-c93b-7bd6429f32d5/AppIcon-0-0-1x_U007epad-0-1-85-220.png/512x512bb.jpg', bg: '#0d1547', fg: '#818cf8' },
-  { id: '531', name: 'Paramount+', short: 'P+', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/f9/55/54/f9555407-af3e-ee36-4be4-dee2100b3929/P_U002bAppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png/512x512bb.jpg', bg: '#0064ff', fg: '#ffffff' },
-  { id: '386', name: 'Peacock', short: 'peacock', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/3d/3f/b8/3d3fb81a-4088-0d6e-6986-05ec11838a59/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg', bg: '#121216', fg: '#facc15' },
-  { id: 'anime', name: 'Crunchyroll', short: 'CR', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/8c/1a/2c/8c1a2c0c-e2d3-b1f4-125d-9130f284825c/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg', bg: '#f47521', fg: '#ffffff', href: '/anime' },
-  { id: '43', name: 'Starz', short: 'STARZ', logo: 'https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/a7/f6/2a/a7f62aa5-8823-f6cd-a047-109aa168d2a8/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/512x512bb.jpg', bg: '#0b1014', fg: '#e4e4e7' },
-  { id: '526', name: 'AMC+', short: 'AMC+', bg: '#18181b', fg: '#f97316' },
-  { id: '11', name: 'MUBI', short: 'MUBI', bg: '#0a0a23', fg: '#ffffff' },
-  { id: '99', name: 'Shudder', short: 'SHUD', bg: '#1a0505', fg: '#ef4444' },
-  { id: '73', name: 'Tubi', short: 'tubi', bg: '#20083a', fg: '#e879f9' }
+  { id: '8', name: 'Netflix', logo: ICON('Purple221/v4/e0/ae/ba/e0aebafc-ce8d-c03a-24e2-4170b869db28/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.png') },
+  { id: '9', name: 'Prime Video', logo: ICON('Purple211/v4/72/40/2a/72402a2e-2d1c-3fdc-8df0-cf763901294a/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png') },
+  { id: '337', name: 'Disney+', logo: ICON('Purple221/v4/0f/82/9c/0f829cae-8083-b346-c954-33ccde053237/AppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png') },
+  { id: '350', name: 'Apple TV+', logo: ICON('Purple211/v4/a2/74/61/a274610a-1537-0429-df1b-afacfad5a478/tvCalistoga-0-0-1x_U007epad-0-1-0-sRGB-85-220.png') },
+  { id: '15', name: 'Hulu', logo: ICON('Purple211/v4/a8/77/99/a87799ae-08bd-7e07-5fa8-9d85ee57a436/HuluAppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png') },
+  { id: '1899', name: 'HBO Max', logo: ICON('Purple211/v4/9f/06/36/9f0636f9-2a00-d362-c93b-7bd6429f32d5/AppIcon-0-0-1x_U007epad-0-1-85-220.png') },
+  { id: '531', name: 'Paramount+', logo: ICON('Purple211/v4/f9/55/54/f9555407-af3e-ee36-4be4-dee2100b3929/P_U002bAppIcon-0-0-1x_U007emarketing-0-8-0-0-85-220.png') },
+  { id: '386', name: 'Peacock', logo: ICON('Purple211/v4/3d/3f/b8/3d3fb81a-4088-0d6e-6986-05ec11838a59/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png') },
+  { id: 'anime', name: 'Crunchyroll', logo: ICON('Purple211/v4/8c/1a/2c/8c1a2c0c-e2d3-b1f4-125d-9130f284825c/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png'), href: '/anime' },
+  { id: '43', name: 'Starz', logo: ICON('Purple221/v4/a7/f6/2a/a7f62aa5-8823-f6cd-a047-109aa168d2a8/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png') },
+  { id: '526', name: 'AMC+', logo: ICON('Purple211/v4/0d/44/95/0d449544-4773-d516-cd00-7b60d09adba3/AppIcon-0-0-1x_U007emarketing-0-11-0-85-220.png') },
+  { id: '11', name: 'MUBI', logo: ICON('Purple211/v4/38/a5/41/38a54104-03c7-2fd5-153c-d9244933d71c/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png') },
+  { id: '99', name: 'Shudder', logo: ICON('Purple211/v4/1d/02/65/1d026565-8f7e-68a9-a708-1b2a7694f7af/AppIcon-0-0-1x_U007emarketing-0-11-0-85-220.png') },
+  { id: '73', name: 'Tubi', logo: ICON('Purple211/v4/e7/75/43/e7754339-1e3e-f317-9e08-5a6a82bd8dac/AppIcon-0-0-1x_U007epad-0-1-85-220.png') }
 ];
+// The ones TMDB can filter by (Crunchyroll opens the Anime section instead)
+const STREAM_PROVIDERS = PROVIDERS.filter(p => /^\d+$/.test(p.id));
 
 // Full TMDB record, shared by the admin auto-fill, the enrich job and the public title pages
 const raw = (media, id) => cached(`full:${media}:${id}`, 6 * HOUR, () =>
@@ -161,39 +183,173 @@ function listPage(endpoint, params, media) {
 }
 
 const trending = () => listPage('/trending/all/week', {}, null);
+const trendingToday = () => listPage('/trending/all/day', {}, null);
+const trendingOf = media => listPage(`/trending/${media}/week`, {}, media);
 const popular = media => listPage(`/${media}/popular`, {}, media);
 const topRated = media => listPage(`/${media}/top_rated`, {}, media);
 const searchAll = (query, page = 1) => listPage('/search/multi', { query, page }, null);
+const recommendations = (media, id) => listPage(`/${media}/${id}/recommendations`, {}, media);
 
-function discover(media, { genre, year, language, sort, page = 1, keywords, provider, minRating }) {
+const day = (offset = 0, from = Date.now()) => new Date(from + offset * 24 * HOUR).toISOString().slice(0, 10);
+const atLeast = (p, k, n) => { p[k] = Math.max(Number(p[k]) || 0, n); };
+
+// opts: genre, year | yearFrom/yearTo, language, sort, page, keywords, withoutKeywords, provider, minRating,
+//       cert (US movie certificate), runtimeMin/runtimeMax, minVotes
+function discover(media, o = {}) {
   const isTv = media === 'tv';
-  const p = { page };
-  if (keywords) p.with_keywords = keywords;
-  if (provider && /^\d+$/.test(String(provider))) {
-    p.with_watch_providers = String(provider);
+  const date = isTv ? 'first_air_date' : 'primary_release_date';
+  const p = { page: o.page || 1 };
+  if (o.keywords) p.with_keywords = o.keywords;
+  if (o.provider && /^\d+$/.test(String(o.provider))) {
+    p.with_watch_providers = String(o.provider);
     p.watch_region = 'US';
   }
-  if (minRating && !Number.isNaN(Number(minRating))) {
-    p['vote_average.gte'] = Number(minRating);
+  if (o.minRating && !Number.isNaN(Number(o.minRating))) {
+    p['vote_average.gte'] = Number(o.minRating);
     p['vote_count.gte'] = 40;
   }
-  if (sort === 'rating') {
-    p.sort_by = 'vote_average.desc';
-    // Enough votes to be meaningful; regional/yearly slices have far fewer voters
-    p['vote_count.gte'] = Math.max(Number(p['vote_count.gte']) || 0, language || year ? 20 : isTv ? 100 : 300);
-  } else if (sort === 'newest') {
-    p.sort_by = isTv ? 'first_air_date.desc' : 'primary_release_date.desc';
-    p[isTv ? 'first_air_date.lte' : 'primary_release_date.lte'] = new Date().toISOString().slice(0, 10);
-    p['vote_count.gte'] = Math.max(Number(p['vote_count.gte']) || 0, 10);
-  } else {
-    p.sort_by = 'popularity.desc';
-    if (keywords) p['vote_count.gte'] = Math.max(Number(p['vote_count.gte']) || 0, 50); // keeps obscure/adult-leaning titles out of anime lists
+  if (o.minVotes) atLeast(p, 'vote_count.gte', o.minVotes);
+  if (o.genre) p.with_genres = o.genre;
+  else if (isTv) p.without_genres = '10763,10767,10766'; // news, talk shows and soaps air daily and would fill every list
+  if (o.language) p.with_original_language = o.language;
+  if (o.cert && !isTv) { p.certification_country = 'US'; p.certification = o.cert; }
+  if (o.runtimeMin) p['with_runtime.gte'] = o.runtimeMin;
+  if (o.runtimeMax) p['with_runtime.lte'] = o.runtimeMax;
+  if (o.year) p[isTv ? 'first_air_date_year' : 'primary_release_year'] = o.year;
+  if (o.yearFrom) p[`${date}.gte`] = `${o.yearFrom}-01-01`;
+  if (o.yearTo) p[`${date}.lte`] = `${o.yearTo}-12-31`;
+  const later = (k, v) => { if (!p[k] || p[k] < v) p[k] = v; };
+  const earlier = (k, v) => { if (!p[k] || p[k] > v) p[k] = v; };
+  const narrow = Boolean(o.language || o.year || o.keywords || o.provider);
+
+  switch (o.sort) {
+    case 'rating':
+      p.sort_by = 'vote_average.desc';
+      // Enough votes to be meaningful; regional/yearly slices have far fewer voters
+      atLeast(p, 'vote_count.gte', narrow ? 40 : isTv ? 200 : 500);
+      break;
+    case 'hidden': // well liked, but few people have seen it
+      p.sort_by = 'vote_average.desc';
+      atLeast(p, 'vote_average.gte', 7);
+      atLeast(p, 'vote_count.gte', narrow ? 20 : 60);
+      p['vote_count.lte'] = narrow ? 400 : 600;
+      break;
+    case 'newest':
+      p.sort_by = `${date}.desc`;
+      earlier(`${date}.lte`, day());
+      atLeast(p, 'vote_count.gte', 10);
+      break;
+    case 'now': // in cinemas / airing this week
+      p.sort_by = 'popularity.desc';
+      if (isTv) { p['air_date.gte'] = day(); p['air_date.lte'] = day(7); }
+      else { later(`${date}.gte`, day(-45)); earlier(`${date}.lte`, day()); p.with_release_type = '2|3'; }
+      break;
+    case 'upcoming':
+      p.sort_by = 'popularity.desc';
+      later(`${date}.gte`, day(1));
+      earlier(`${date}.lte`, day(270));
+      break;
+    default:
+      p.sort_by = 'popularity.desc';
+      if (o.keywords) atLeast(p, 'vote_count.gte', 50); // keeps obscure/adult-leaning titles out of themed lists
   }
-  if (genre) p.with_genres = genre;
-  if (year) p[isTv ? 'first_air_date_year' : 'primary_release_year'] = year;
-  if (language) p.with_original_language = language;
   return listPage(`/discover/${media}`, p, media);
 }
+
+// ---------- Themes ("Heist", "Time travel", …) ----------
+// Keyword names are looked up on TMDB, so there are no magic ids to keep in sync.
+const THEMES = {
+  movie: [
+    { slug: 'christmas', name: 'Christmas', kw: 'christmas' },
+    { slug: 'true-story', name: 'True story', kw: 'based on true story' },
+    { slug: 'heist', name: 'Heist', kw: 'heist' },
+    { slug: 'whodunit', name: 'Whodunit', kw: 'whodunit' },
+    { slug: 'time-travel', name: 'Time travel', kw: 'time travel' },
+    { slug: 'serial-killers', name: 'Serial killers', kw: 'serial killer' },
+    { slug: 'spies', name: 'Spies', kw: 'spy' },
+    { slug: 'survival', name: 'Survival', kw: 'survival' },
+    { slug: 'dark-comedy', name: 'Dark comedy', kw: 'dark comedy' },
+    { slug: 'coming-of-age', name: 'Coming of age', kw: 'coming of age' },
+    { slug: 'superheroes', name: 'Superheroes', kw: 'superhero' },
+    { slug: 'slasher', name: 'Slasher', kw: 'slasher' },
+    { slug: 'romcom', name: 'Romcom', kw: 'romcom', genre: '10749,35' },
+    { slug: 'space', name: 'Space', kw: 'outer space' },
+    { slug: 'musical', name: 'Musical', kw: 'musical' }
+  ],
+  tv: [
+    { slug: 'whodunit', name: 'Whodunit', kw: 'whodunit' },
+    { slug: 'detectives', name: 'Detectives', kw: 'detective' },
+    { slug: 'true-crime', name: 'True crime', kw: 'true crime' },
+    { slug: 'sitcom', name: 'Sitcom', kw: 'sitcom' },
+    { slug: 'superheroes', name: 'Superheroes', kw: 'superhero' },
+    { slug: 'time-travel', name: 'Time travel', kw: 'time travel' },
+    { slug: 'zombies', name: 'Zombies', kw: 'zombie' },
+    { slug: 'spies', name: 'Spies', kw: 'spy' },
+    { slug: 'vampires', name: 'Vampires', kw: 'vampire' },
+    { slug: 'dystopia', name: 'Dystopia', kw: 'dystopia' },
+    { slug: 'coming-of-age', name: 'Coming of age', kw: 'coming of age' },
+    { slug: 'medical', name: 'Medical', kw: 'hospital' },
+    { slug: 'space', name: 'Space', kw: 'outer space' },
+    { slug: 'legal', name: 'Courtroom', kw: 'lawyer' }
+  ]
+};
+const keywordId = name => cached(`keyword:${name}`, 7 * 24 * HOUR, async () => {
+  const d = await call('/search/keyword', { query: name });
+  const list = d.results || [];
+  return (list.find(k => k.name.toLowerCase() === name) || list[0])?.id || null;
+});
+const themeOf = (media, slug) => (THEMES[media] || []).find(t => t.slug === slug) || null;
+// Discover options for a theme: its keyword, or a genre pair when TMDB has no such keyword
+async function themeFilter(theme) {
+  if (theme.genre) return { genre: theme.genre };
+  const id = await keywordId(theme.kw);
+  return id ? { keywords: id } : null;
+}
+// Every theme with a picture from its own titles, no picture used twice
+const themeTiles = media => cached(`themes:${media}`, 24 * HOUR, async () => {
+  const lists = await Promise.allSettled(THEMES[media].map(async t => {
+    const f = await themeFilter(t);
+    return f ? (await discover(media, f)).items : [];
+  }));
+  const used = new Set();
+  return THEMES[media].map((t, i) => {
+    const items = lists[i].status === 'fulfilled' ? lists[i].value : [];
+    const pick = items.find(x => x.backdrop_url && !used.has(x.id));
+    if (!pick) return null;
+    used.add(pick.id);
+    return { slug: t.slug, name: t.name, image: pick.backdrop_url.replace('/w1280/', '/w500/') };
+  }).filter(Boolean);
+});
+
+// ---------- Calendar ----------
+// Films coming out between two dates (YYYY-MM-DD), best known first
+const moviesBetween = (from, to) => cached(`cal:movie:${from}:${to}`, 6 * HOUR, async () => {
+  const names = await genreNames();
+  const q = { include_adult: 'false', sort_by: 'popularity.desc', 'primary_release_date.gte': from, 'primary_release_date.lte': to };
+  const pages = await Promise.all([1, 2].map(page => call('/discover/movie', { ...q, page })));
+  return pages.flatMap(d => d.results || []).filter(r => r.poster_path)
+    .map(r => ({ ...toCard(r, 'movie', names), date: r.release_date }));
+});
+// Series with an episode on one day, with the episode number where TMDB knows it
+const showsOn = date => cached(`cal:tv:${date}`, 6 * HOUR, async () => {
+  const names = await genreNames();
+  const d = await call('/discover/tv', {
+    include_adult: 'false', sort_by: 'popularity.desc', 'air_date.gte': date, 'air_date.lte': date,
+    without_genres: '10763,10767,10766,10764' // no news, talk, soaps or reality: they air daily and drown everything else
+  });
+  const list = (d.results || []).filter(r => r.poster_path && !(r.original_language === 'ja' && (r.genre_ids || []).includes(16))).slice(0, 14);
+  const full = await Promise.allSettled(list.map(r => cached(`tvshort:${r.id}:${date}`, 6 * HOUR, () => call(`/tv/${r.id}`))));
+  return list.map((r, i) => {
+    const t = full[i].status === 'fulfilled' ? full[i].value : null;
+    const ep = [t?.next_episode_to_air, t?.last_episode_to_air].find(e => e?.air_date === date);
+    return {
+      ...toCard(r, 'tv', names), date,
+      network: t?.networks?.[0]?.name || '',
+      episode: ep ? `S${ep.season_number} E${ep.episode_number}` : '',
+      episode_name: ep?.name && !/^Episode \d+$/.test(ep.name) ? ep.name : ''
+    };
+  });
+});
 
 // Everything a public title page needs
 async function titlePage(media, id) {
@@ -469,4 +625,4 @@ async function personPage(id) {
   };
 }
 
-module.exports = { enabled, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, genreList, trending, popular, topRated, discover, searchAll, titlePage, personPage, season, trailer, logo, attachLogos };
+module.exports = { enabled, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, STREAM_PROVIDERS, THEMES, genreList, trending, trendingToday, trendingOf, popular, topRated, discover, searchAll, recommendations, themeOf, themeFilter, themeTiles, moviesBetween, showsOn, titlePage, personPage, season, trailer, logo, attachLogos };

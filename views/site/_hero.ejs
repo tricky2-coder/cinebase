@@ -1,0 +1,52 @@
+<%# slides: titles with artwork · badge: text after "#1" · compact: shorter version used above the catalogue %>
+<%
+  const w780 = u => (u.includes('/t/p/w1280/') ? `${u.replace('/w1280/', '/w780/')} 780w, ${u} 1280w` : '');
+%>
+<section class="hero<%= compact ? ' hero-s' : '' %>" id="hero" aria-label="Featured">
+  <% slides.forEach((h, i) => {
+    const art = h.backdrop_url;
+    const type = h.format_label ? `${h.format_label}${h.episodes_total ? ` · ${h.episodes_total} episodes` : ''}` : h.type;
+  %>
+  <article class="slide <%= i === 0 ? 'on' : '' %>" data-i="<%= i %>"<% if (art) { %> data-ambient="<%= art %>"<% } %><% if (h.art_color) { %> data-art="<%= h.art_color %>"<% } %>>
+    <div class="slide-bg<%= art ? '' : ' fb' %>" style="--h:<%= (h.id * 47) % 360 %>">
+      <% if (art) { %><img alt="" decoding="async" sizes="100vw" <% if (i === 0) { %>src="<%= art %>"<% if (w780(art)) { %> srcset="<%= w780(art) %>"<% } %> fetchpriority="high"<% } else { %>data-src="<%= art %>"<% if (w780(art)) { %> data-srcset="<%= w780(art) %>"<% } } %>><% } %>
+    </div>
+    <div class="slide-body">
+      <% if (h.logo_url) { %>
+      <h2 class="cj-hero-logo"><img src="<%= h.logo_url %>" alt="<%= h.title %>" <%= i === 0 ? 'fetchpriority=high' : 'loading=lazy' %> decoding="async"></h2>
+      <% } else { %>
+      <h2<% if (h.title_en) { %> data-an-title data-en="<%= h.title_en %>" data-jp="<%= h.title_jp %>"<% } %>><%= h.title_en || h.title %></h2>
+      <% } %>
+      <p class="cj-rank-badge"><span class="cj-top10-chip" aria-hidden="true"><small>TOP</small>10</span><span><b>#<%= i + 1 %></b> <%= badge %></span></p>
+      <p class="cj-hero-meta">
+        <% if (h.rating) { %><span class="cj-meta-i cj-meta-star"><%- icon('star', 15) %><b><%= h.rating %></b></span><% } %>
+        <% if (h.release_year) { %><span><%= h.release_year %></span><% } %>
+        <% if (type) { %><span><%= type %></span><% } %>
+        <% if (h.genre) { %><span><%= h.genre %></span><% } %>
+      </p>
+      <% if (h.synopsis) { %><p class="lede"><%= h.synopsis %></p><% } %>
+      <div class="cta">
+        <a class="sbtn sbtn-play" href="<%= h.href %>#watch"><%- icon('play') %>Play</a>
+        <div class="cj-joined-pill">
+          <% if (user) { %>
+          <button type="button" class="cj-joined-btn" title="Add to My List" aria-label="Add to My List" data-cj-add-list
+            data-media-type="<%= h.anilist_id ? 'anime' : (h.type === 'Series' ? 'series' : 'movie') %>"
+            data-media-id="<%= h.anilist_id || h.tmdb_id || h.id %>"
+            data-title="<%= h.title_en || h.title %>"
+            data-poster="<%= h.poster_url || '' %>"
+            data-year="<%= h.release_year || '' %>"
+            data-rating="<%= h.rating || '' %>"
+            data-href="<%= h.href %>"><%- icon('plus') %></button>
+          <span class="cj-joined-sep" aria-hidden="true"></span>
+          <% } %>
+          <a href="<%= h.href %>" class="cj-joined-btn" title="More info" aria-label="More info about <%= h.title_en || h.title %>"><%- icon('info') %></a>
+        </div>
+        <% if (h.trailer_key) { %><button type="button" class="sbtn sbtn-glass" data-trailer="<%= h.trailer_key %>">Trailer</button><% } %>
+      </div>
+    </div>
+  </article>
+  <% }) %>
+  <% if (slides.length > 1) { %>
+  <div class="dots"><% slides.forEach((h, i) => { %><button type="button" class="<%= i === 0 ? 'on' : '' %>" data-i="<%= i %>" aria-label="Show <%= h.title_en || h.title %>"></button><% }) %></div>
+  <% } %>
+</section>

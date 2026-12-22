@@ -1,0 +1,30 @@
+<%- include('_head') %>
+<main class="b-page cal-page">
+  <div class="b-head">
+    <div>
+      <h1 class="b-title">Calendar</h1>
+      <p class="b-count"><%= range %></p>
+    </div>
+    <div class="cal-tools">
+      <div class="seg" role="group" aria-label="Show">
+        <% [['all', 'All'], ['movies', 'Movies'], ['shows', 'Shows'], ['anime', 'Anime']].forEach(([k, label]) => { %><button type="button" class="seg-b" data-cal-filter="<%= k %>" aria-pressed="<%= k === 'all' ? 'true' : 'false' %>"><%= label %></button><% }) %>
+      </div>
+      <div class="cal-week">
+        <a class="pill pill-round" href="/calendar?d=<%= prev %>" aria-label="Previous week" title="Previous week"><%- icon('left', 17) %></a>
+        <a class="pill" href="/calendar">Today</a>
+        <a class="pill pill-round" href="/calendar?d=<%= next %>" aria-label="Next week" title="Next week"><%- icon('right', 17) %></a>
+      </div>
+    </div>
+  </div>
+
+  <nav class="cal-days" aria-label="Days of the week">
+    <% days.forEach(d => { %>
+    <a href="/calendar?d=<%= d.date %>" class="cal-day<%= d.today ? ' is-today' : '' %>" data-day="<%= d.date %>"<% if (d.on) { %> aria-current="date"<% } %>>
+      <span><%= d.dow %></span><b><%= d.num %></b><% if (d.today) { %><i>Today</i><% } %>
+    </a>
+    <% }) %>
+  </nav>
+
+  <div id="cal-body" data-date="<%= selected %>" aria-live="polite"><% if (day) { %><%- include('_calendar_day', { day }) %><% } else { %><div data-cal-load></div><% } %></div>
+</main>
+<%- include('_foot') %>

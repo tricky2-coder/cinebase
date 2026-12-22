@@ -4,7 +4,10 @@
     <h1>Dashboard</h1>
     <p class="muted">Overview of your catalogue.</p>
   </div>
-  <a href="/titles/new" class="btn btn-primary">+ Add Title</a>
+  <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+    <a href="/settings#christmas" class="btn btn-ghost">Christmas mode: <%= christmas ? 'On' : 'Off' %></a>
+    <a href="/titles/new" class="btn btn-primary">+ Add Title</a>
+  </div>
 </div>
 
 <div class="stats">

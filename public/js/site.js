@@ -1,39 +1,65 @@
 // Public site behaviour. Wrapped in a function: a global `const top` would clash with window.top.
 (() => {
-  // Header turns solid on scroll
-  const header = document.getElementById('s-top');
-  if (header) {
-    const onScroll = () => header.classList.toggle('solid', scrollY > 30);
-    addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-  }
-
-  // Row arrows (works in .row and Person page .row-body tracks, auto-hiding at start/end edges)
-  document.querySelectorAll('.row-body').forEach(body => {
-    const track = body.querySelector('.track');
-    if (!track) return;
-    const syncArrows = () => {
-      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
-      body.classList.toggle('at-start', track.scrollLeft <= 4);
-      body.classList.toggle('at-end', track.scrollLeft >= maxScroll - 4);
-    };
-    track.addEventListener('scroll', syncArrows, { passive: true });
-    window.addEventListener('resize', syncArrows);
-    requestAnimationFrame(syncArrows);
-    body.querySelectorAll('.arrow').forEach(b => b.addEventListener('click', () =>
-      track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: 'smooth' })));
+  // Row arrows. Delegated, so rows that load later work too; arrows hide at either end.
+  const syncArrows = track => {
+    const body = track.closest('.row-body');
+    if (!body) return;
+    body.classList.toggle('at-start', track.scrollLeft <= 4);
+    body.classList.toggle('at-end', track.scrollLeft >= track.scrollWidth - track.clientWidth - 4);
+  };
+  const syncAll = (root = document) => {
+    const tracks = [...root.querySelectorAll('.row-body .track')];
+    // Read every size first, then write, so the browser lays the page out once
+    const ends = tracks.map(t => [t.scrollLeft <= 4, t.scrollLeft >= t.scrollWidth - t.clientWidth - 4]);
+    tracks.forEach((t, i) => {
+      const body = t.closest('.row-body');
+      body.classList.toggle('at-start', ends[i][0]);
+      body.classList.toggle('at-end', ends[i][1]);
+    });
+  };
+  window.cbSyncRows = syncAll;
+  document.addEventListener('scroll', e => { if (e.target.classList?.contains('track')) syncArrows(e.target); }, { passive: true, capture: true });
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('.row-body .arrow');
+    const track = b?.closest('.row-body').querySelector('.track');
+    if (track) track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: 'smooth' });
   });
+  let resizeTimer;
+  addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(syncAll, 150); });
+  requestAnimationFrame(() => syncAll());
 
   // Browse filters submit on change
   document.querySelectorAll('.filterbar select').forEach(s => s.addEventListener('change', () => s.form.submit()));
 
-  // Hero carousel
+  // Hero carousel. Only the first backdrop loads with the page; each next one loads just before its turn.
   const slides = [...document.querySelectorAll('.slide')], dots = [...document.querySelectorAll('.dots button')];
+  const loadSlide = s => {
+    const img = s?.querySelector('.slide-bg img[data-src]');
+    if (!img) return;
+    if (img.dataset.srcset) img.srcset = img.dataset.srcset;
+    img.src = img.dataset.src;
+    img.removeAttribute('data-src');
+  };
   if (slides.length > 1) {
-    let i = 0, timer;
-    const go = n => { slides[i].classList.remove('on'); dots[i].classList.remove('on'); i = (n + slides.length) % slides.length; slides[i].classList.add('on'); dots[i].classList.add('on'); };
-    const start = () => { clearInterval(timer); timer = setInterval(() => go(i + 1), 7000); };
+    const hero = document.getElementById('hero');
+    let i = 0, timer = 0, inView = true;
+    const go = n => {
+      const from = i;
+      i = (n + slides.length) % slides.length;
+      if (i === from) return;
+      loadSlide(slides[i]);
+      slides[from].classList.remove('on'); dots[from]?.classList.remove('on');
+      slides[i].classList.add('on'); dots[i]?.classList.add('on');
+      document.dispatchEvent(new CustomEvent('cb:slide', { detail: slides[i] }));
+      setTimeout(() => loadSlide(slides[(i + 1) % slides.length]), 2500);
+    };
+    const stop = () => { clearInterval(timer); timer = 0; };
+    const start = () => { stop(); if (inView && !document.hidden) timer = setInterval(() => go(i + 1), 8000); };
     dots.forEach(d => d.addEventListener('click', () => { go(+d.dataset.i); start(); }));
+    // No point animating a hero nobody can see
+    new IntersectionObserver(([e]) => { inView = e.isIntersecting; hero.classList.toggle('is-paused', !inView); start(); }, { threshold: 0.2 }).observe(hero);
+    document.addEventListener('visibilitychange', start);
+    setTimeout(() => loadSlide(slides[1]), 3000);
     start();
   }
 
@@ -1874,6 +1900,10 @@
       const media = mk('div', 'pv-media');
       const imgUrl = pvImg(card) || poster.querySelector('img')?.currentSrc || '';
       if (imgUrl) {
+        const tint = mk('img', 'pv-tint');
+        tint.alt = '';
+        tint.src = imgUrl.replace('/t/p/w780/', '/t/p/w300/');
+        inner.append(tint);
         const bg = mk('img', 'pv-bg');
         bg.alt = '';
         bg.decoding = 'async';
@@ -1900,7 +1930,8 @@
       titleRow.append(mk('b', null, card.dataset.pvTitle || ''), mk('small', null, card.dataset.pvMeta || ''));
 
       const cta = mk('div', 'pv-cta');
-      const playBtn = mk('a', 'sbtn sbtn-play', '▶ Play');
+      const playBtn = mk('a', 'sbtn sbtn-play', 'Play');
+      playBtn.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>');
       playBtn.href = `${href}#watch`;
       const info = mk('a', 'sbtn sbtn-glass', 'More info');
       info.href = href;
@@ -1918,7 +1949,7 @@
     }
 
     document.addEventListener('mouseover', e => {
-      const card = e.target.closest('.card-p');
+      const card = e.target.closest?.('.card-p');
       if (!card || card === current) return;
       clearTimeout(openTimer);
       clearTimeout(closeTimer);
@@ -1927,13 +1958,12 @@
       openTimer = setTimeout(() => openPreview(card), OPEN_DELAY);
     });
     document.addEventListener('mouseout', e => {
-      const card = e.target.closest('.card-p');
+      const card = e.target.closest?.('.card-p');
       if (!card || card.contains(e.relatedTarget)) return;
       clearTimeout(openTimer);
       if (card === current && !pv?.contains(e.relatedTarget)) closeTimer = setTimeout(closePreview, CLOSE_DELAY);
     });
-    addEventListener('scroll', () => closePreview(true), { passive: true });
-    document.querySelectorAll('.track').forEach(t => t.addEventListener('scroll', () => closePreview(true), { passive: true }));
+    addEventListener('scroll', () => closePreview(true), { passive: true, capture: true }); // page and rows
     addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(true); });
     addEventListener('pagehide', () => closePreview(true));
   }
@@ -3936,7 +3966,8 @@
       const payload = {
         media_type: mediaType,
         media_id: String(cfg.id || cfg.key),
-        title: titleEl ? titleEl.childNodes[0].textContent.trim() : (cfg.title || 'Untitled'),
+        // The heading can be a logo image with no text, so the player config comes first
+        title: cfg.title || titleEl?.querySelector('img')?.alt || titleEl?.textContent.trim() || 'Untitled',
         poster_url: posterImg ? posterImg.src : '',
         href: window.location.pathname,
         season: cfg.isSeries ? state.s : null,
@@ -4312,7 +4343,7 @@
         tabs.forEach(t => {
           const on = +t.dataset.season === s;
           t.setAttribute('aria-selected', String(on));
-          if (on) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          if (on) t.parentElement.scrollLeft = t.offsetLeft - t.parentElement.offsetLeft - 8; // the row only: opening a title must not scroll the page
         });
 
         // 1. Render cards instantly from cache or known counts (0ms delay)

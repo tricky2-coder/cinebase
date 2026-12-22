@@ -1,0 +1,12 @@
+<section class="row">
+  <div class="row-head"><h2>Browse by theme</h2></div>
+  <div class="row-body">
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+    <div class="track theme-track">
+      <% tiles.forEach(t => { %>
+      <a class="theme-tile" href="<%= base %>?theme=<%= t.slug %>"><img src="<%= t.image %>" alt="" loading="lazy" decoding="async"><span><%= t.name %></span></a>
+      <% }) %>
+    </div>
+    <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
+  </div>
+</section>

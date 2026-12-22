@@ -1,13 +1,5 @@
 <footer class="s-foot">
-  <span class="cj-foot-brand">
-    <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
-      <rect x="4" y="13" width="32" height="22" rx="6" fill="currentColor"/>
-      <path d="M5 14L33 6L35.5 12L7.5 19.5L5 14Z" fill="currentColor" opacity="0.88"/>
-      <path d="M12 10L16 15M21 8L25 13" stroke="#050505" stroke-width="2.4" stroke-linecap="round"/>
-      <path d="M14 25c2.2 3.2 9.8 3.2 12 0" stroke="#050505" stroke-width="2.6" stroke-linecap="round"/>
-    </svg>
-    <span>CineBase</span>
-  </span>
+  <span class="cb-mark">CB</span>
   <p>CineBase does not host, store, or distribute any media files. Metadata via TMDB &amp; AniList; streams come from third-party embeds that CineBase does not control.</p>
 </footer>
 
@@ -46,8 +38,14 @@
 <script src="https://cdn.jsdelivr.net/npm/artplayer@5/dist/artplayer.js"></script>
 <% } %>
 <%- include('_anime_loader') %>
-<script src="/js/site.js?v=cj5"></script>
-<script src="/js/cinejoy.js?v=cj5"></script>
-<script src="/js/anime-loader.js?v=cj5"></script>
+<script src="/js/site.js?v=<%= v %>"></script>
+<script src="/js/cinejoy.js?v=<%= v %>"></script>
+<% if (['/movies', '/series', '/search', '/calendar'].includes(path)) { %>
+<script src="/js/browse.js?v=<%= v %>"></script>
+<% } %>
+<script src="/js/anime-loader.js?v=<%= v %>"></script>
+<% if (christmas) { %>
+<script src="/js/christmas.js?v=<%= v %>" defer></script>
+<% } %>
 </body>
 </html>

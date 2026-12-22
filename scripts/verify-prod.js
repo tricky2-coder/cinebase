@@ -52,9 +52,21 @@ async function verify() {
     if (r.status !== 200) throw new Error('Status ' + r.status);
   });
 
-  await check('GET /browse returns 200', async () => {
-    const r = await fetch(base + '/browse', { headers: authHeaders });
-    if (r.status !== 200) throw new Error('Status ' + r.status);
+  for (const path of ['/movies', '/series', '/calendar', '/search', '/settings', '/anime', '/anime/schedule']) {
+    await check(`GET ${path} returns 200`, async () => {
+      const r = await fetch(base + path, { headers: authHeaders });
+      if (r.status !== 200) throw new Error('Status ' + r.status);
+    });
+  }
+
+  await check('GET /browse (removed page) redirects to /movies', async () => {
+    const r = await fetch(base + '/browse', { headers: authHeaders, redirect: 'manual' });
+    if (r.status !== 301 || r.headers.get('location') !== '/movies') throw new Error(`${r.status} ${r.headers.get('location')}`);
+  });
+
+  await check('POST /api/admin/christmas rejects a bad value', async () => {
+    const r = await fetch(base + '/api/admin/christmas', { method: 'POST', headers: authHeaders, body: JSON.stringify({ enabled: 'yes' }) });
+    if (r.status !== 400) throw new Error('Status ' + r.status);
   });
 
   await check('GET /t/1 (movie detail) returns 200 with no sandbox', async () => {

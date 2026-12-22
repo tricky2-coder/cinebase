@@ -1,0 +1,5 @@
+<div class="row-body">
+  <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+  <div class="track"><% items.forEach(c => { %><%- include('_card', { c, bare }) %><% }) %></div>
+  <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
+</div>

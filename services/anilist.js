@@ -73,12 +73,14 @@ async function gql(query, variables) {
 }
 
 const CARD_FIELDS = `id title { romaji english } format episodes seasonYear averageScore status
-  coverImage { large extraLarge } bannerImage genres description(asHtml: false) trailer { id site }`;
+  coverImage { large extraLarge color } bannerImage genres description(asHtml: false) trailer { id site }`;
 
 const HUB_FIELDS = `id title { romaji english native } format episodes duration seasonYear startDate { year } averageScore status
   coverImage { large extraLarge color } bannerImage genres description(asHtml: false) trailer { id site }
   nextAiringEpisode { episode airingAt } isAdult`;
 
+// AniList's own main colour for a cover: its image host doesn't let pages read pixels
+const artColor = m => (/^#[0-9a-f]{6}$/i.test(m.coverImage?.color || '') ? m.coverImage.color : null);
 const titleOf = m => m.title.english || m.title.romaji;
 const stripHtml = s => (s || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
 
@@ -116,7 +118,7 @@ function toHubCard(m) {
     poster_url: m.coverImage?.large || m.coverImage?.extraLarge || null,
     backdrop_url: m.bannerImage || m.coverImage?.extraLarge || m.coverImage?.large || null,
     has_banner: Boolean(m.bannerImage),
-    accent: (m.coverImage?.color && /^#[0-9a-f]{3,8}$/i.test(m.coverImage.color)) ? m.coverImage.color : '#8ce600',
+    art_color: artColor(m),
     trailer_key: trailerKey
   };
 }
@@ -262,6 +264,34 @@ function weeklySchedule() {
   });
 }
 
+// Episodes airing between two moments (unix seconds), in time order
+function airingBetween(from, to) {
+  return cached(`anime:airing:${from}:${to}`, 30 * 60 * 1000, async () => {
+    const d = await gql(`query ($from: Int, $to: Int) {
+      Page(page: 1, perPage: 50) {
+        airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: [TIME]) {
+          airingAt episode
+          media { id title { romaji english } format episodes isAdult popularity averageScore genres coverImage { large } bannerImage }
+        }
+      }
+    }`, { from: from - 1, to });
+    return (d.Page?.airingSchedules || [])
+      .filter(x => x.media && !x.media.isAdult && !(x.media.genres || []).includes('Hentai'))
+      .map(x => ({
+        id: x.media.id,
+        href: `/a/${x.media.id}`,
+        title: titleOf(x.media) || 'Untitled',
+        airingAt: x.airingAt,
+        episode: `Episode ${x.episode}${x.media.episodes ? ` of ${x.media.episodes}` : ''}`,
+        genre: x.media.genres?.[0] || '',
+        rating: x.media.averageScore ? Math.round(x.media.averageScore) / 10 : null,
+        popularity: x.media.popularity || 0,
+        poster_url: x.media.coverImage?.large || null,
+        backdrop_url: x.media.bannerImage || null
+      }));
+  });
+}
+
 // 5-day rolling airing schedule (kept for compatibility)
 function schedule() {
   const nowSec = Math.floor(Date.now() / 1000);
@@ -363,6 +393,7 @@ function toCard(m) {
     synopsis: stripHtml(m.description) || null,
     poster_url: m.coverImage?.large || null,
     backdrop_url: m.bannerImage || m.coverImage?.extraLarge || null,
+    art_color: artColor(m),
     trailer_key: trailerKey
   };
 }
@@ -770,4 +801,4 @@ async function staffPage(id) {
   };
 }
 
-module.exports = { GENRES, SORTS, list, hub, schedule, weeklySchedule, browseHub, titlePage, staffPage, episodes, trailer, match, toCard, toHubCard };
+module.exports = { GENRES, SORTS, list, hub, schedule, weeklySchedule, airingBetween, browseHub, titlePage, staffPage, episodes, trailer, match, toCard, toHubCard };

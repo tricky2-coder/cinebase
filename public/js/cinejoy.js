@@ -1,18 +1,13 @@
-// Cinejoy UI runtime: theme switcher, floating header, back button, working hero watchlist toggle,
-// movie finish-time calculator, share button, and back-to-top button.
+// Site-wide behaviour: artwork colours behind the page, header, menus, rows that load on scroll,
+// My List buttons, settings, and faster page changes.
 (() => {
-  const THEME_KEY = 'cb_cj_theme';
-  const MOTION_KEY = 'cb_cj_motion';
-  const BADGES_KEY = 'cb_cj_badges';
+  const root = document.documentElement;
+  const store = {
+    get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
+  };
 
-  // Apply persisted appearance prefs immediately
-  try {
-    document.documentElement.setAttribute('data-cj-theme', localStorage.getItem(THEME_KEY) || 'default');
-    document.documentElement.setAttribute('data-cj-motion', localStorage.getItem(MOTION_KEY) || 'normal');
-    document.documentElement.setAttribute('data-cj-badges', localStorage.getItem(BADGES_KEY) || 'clean');
-  } catch {}
-
-  // Lightweight toast notification for watchlist / share actions
+  // ---------- Toast ----------
   let toastTimer = null;
   function showToast(msg) {
     let el = document.getElementById('cj-toast');
@@ -24,170 +19,332 @@
       document.body.appendChild(el);
     }
     el.textContent = msg;
-    el.classList.add('is-on');
+    requestAnimationFrame(() => el.classList.add('is-on'));
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('is-on'), 2200);
+    toastTimer = setTimeout(() => el.classList.remove('is-on'), 2400);
   }
 
-  // Floating Header solid/compact on scroll + Back-to-top button (rAF throttled for 60fps)
+  // ---------- Artwork colours behind the page ----------
+  // The picture is blurred once into a tiny canvas; CSS stretches it over the page. The same pixels
+  // give the colour (--art) that tints the glass.
+  const ambient = document.getElementById('cj-ambient');
+  const ambientArt = ambient?.appendChild(document.createElement('div'));
+  let ambientUrl = '';
+  const loadImage = (src, cors) => new Promise((ok, fail) => {
+    const img = new Image();
+    if (cors) img.crossOrigin = 'anonymous';
+    img.onload = () => ok(img);
+    img.onerror = fail;
+    img.src = src;
+  });
+  function mainColour(ctx, w, h) {
+    const { data } = ctx.getImageData(0, 0, w, h);
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const max = Math.max(data[i], data[i + 1], data[i + 2]), min = Math.min(data[i], data[i + 1], data[i + 2]);
+      const weight = 4 + (max - min) + max * 0.2; // colourful, brighter parts say more about a picture than its shadows
+      r += data[i] * weight; g += data[i + 1] * weight; b += data[i + 2] * weight; n += weight;
+    }
+    r /= n; g /= n; b /= n;
+    const lift = Math.min(2.4, 175 / Math.max(r, g, b, 1)); // keep it visible on glass even for dark artwork
+    return `rgb(${[r, g, b].map(v => Math.round(v * lift)).join(' ')})`;
+  }
+  // art: a known main colour, for hosts whose pictures can be shown but not read
+  async function setAmbient(url, art) {
+    if (!ambient || !url || url === ambientUrl) return;
+    ambientUrl = url;
+    const readable = url.includes('/t/p/');
+    // ?c keeps this apart from copies cached without permission to read pixels
+    const src = readable ? `${url.replace(/\/t\/p\/\w+\//, '/t/p/w300/')}?c=1` : url;
+    let img;
+    try { img = await loadImage(src, readable); } catch { return; }
+    if (url !== ambientUrl) return; // another picture took over meanwhile
+    const small = document.createElement('canvas');
+    small.width = 16; small.height = 10;
+    small.getContext('2d').drawImage(img, 0, 0, 16, 10);
+    const c = document.createElement('canvas');
+    c.width = 96; c.height = 60;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingQuality = 'high';
+    ctx.filter = 'blur(7px) saturate(1.35)'; // ignored by older Safari, where the upscale alone blurs it
+    ctx.drawImage(small, -14, -9, 124, 78);
+    ambientArt.append(c);
+    if (readable) { try { art = mainColour(ctx, 96, 60); } catch {} }
+    if (art) root.style.setProperty('--art', art); else root.style.removeProperty('--art');
+    requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('on')));
+    const old = [...ambientArt.children].slice(0, -1);
+    setTimeout(() => old.forEach(o => o.remove()), 1300); // the new one fades in over it
+  }
+  const setAmbientFrom = el => el && setAmbient(el.dataset.ambient || el.dataset.pvImg, el.dataset.art);
+  const heroSlide = () => document.querySelector('.slide.on[data-ambient]');
+  const lead = heroSlide() || document.querySelector('.d-hero[data-ambient]') || document.querySelector('.card-p[data-pv-img]');
+  if (lead) setAmbientFrom(lead); else setAmbient(document.querySelector('main img[src*="/"]')?.src);
+  document.addEventListener('cb:slide', e => { if (scrollY < innerHeight * 0.7) setAmbientFrom(e.detail); });
+  // Further down the page, the poster you rest on sets the mood
+  if (matchMedia('(hover: hover)').matches) {
+    let dwell = null;
+    document.addEventListener('mouseover', e => {
+      const card = e.target.closest?.('.card-p[data-pv-img]');
+      if (!card) return;
+      clearTimeout(dwell);
+      if (scrollY > innerHeight * 0.45) dwell = setTimeout(() => setAmbientFrom(card), 420);
+    });
+  }
+
+  // ---------- Header & back to top ----------
   const hdr = document.getElementById('s-top');
   const topBtn = document.getElementById('cj-top-btn');
-  let scrollTick = false;
+  let ticking = false, wasTop = true;
   const syncScroll = () => {
-    scrollTick = false;
-    const y = window.scrollY || 0;
-    if (hdr) hdr.classList.toggle('solid', y > 28);
-    if (topBtn) topBtn.classList.toggle('is-visible', y > 480);
+    ticking = false;
+    hdr?.classList.toggle('solid', scrollY > 28);
+    topBtn?.classList.toggle('is-visible', scrollY > 700);
+    const atTop = scrollY < innerHeight * 0.4;
+    if (atTop && !wasTop) setAmbientFrom(heroSlide());
+    wasTop = atTop;
   };
-  window.addEventListener('scroll', () => {
-    if (!scrollTick) { scrollTick = true; requestAnimationFrame(syncScroll); }
-  }, { passive: true });
+  addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(syncScroll); } }, { passive: true });
   syncScroll();
+  topBtn?.addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 
-  if (topBtn) {
-    topBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
-  }
-
-  // Circular Back button on inner pages
-  const backBtn = document.getElementById('cj-back-btn');
-  if (backBtn) {
-    backBtn.addEventListener('click', () => {
-      if (window.history.length > 1 && document.referrer && document.referrer.startsWith(window.location.origin)) {
-        window.history.back();
-      } else {
-        window.location.href = '/';
-      }
-    });
-  }
-
-  // Movie finish-time calculator ("Ends HH:MM PM") on Detail page
-  const endsEl = document.getElementById('cj-ends-time');
-  if (endsEl) {
-    const mins = Number(endsEl.dataset.runtime);
-    if (mins > 0) {
-      const updateEnd = () => {
-        const end = new Date(Date.now() + mins * 60000);
-        endsEl.textContent = `Ends ${end.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-      };
-      updateEnd();
-      setInterval(updateEnd, 60000);
-    }
-  }
-
-  // Share button on Detail page
-  const shareBtn = document.getElementById('cj-share-btn');
-  if (shareBtn) {
-    shareBtn.addEventListener('click', async () => {
-      try {
-        if (navigator.share) {
-          await navigator.share({ title: document.title, url: window.location.href });
-        } else if (navigator.clipboard) {
-          await navigator.clipboard.writeText(window.location.href);
-          showToast('Link copied to clipboard');
-        }
-      } catch {}
-    });
-  }
-
-  // Working Hero "+" Watchlist toggle (calls real POST /api/watchlist & GET /api/watchlist/status)
-  const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
-  const PLUS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-
-  document.querySelectorAll('[data-cj-add-list]').forEach(btn => {
-    const mediaType = btn.dataset.mediaType;
-    const mediaId = btn.dataset.mediaId;
-
-    const setBtnState = saved => {
-      btn.classList.toggle('is-saved', saved);
-      btn.style.color = saved ? 'var(--cj-accent)' : '';
-      btn.title = saved ? 'Remove from My List' : 'Add to My List';
-      btn.setAttribute('aria-label', btn.title);
-      btn.innerHTML = saved ? CHECK_SVG : PLUS_SVG;
-    };
-
-    if (mediaType && mediaId) {
-      fetch(`/api/watchlist/status/${encodeURIComponent(mediaType)}/${encodeURIComponent(mediaId)}`)
-        .then(r => (r.ok ? r.json() : null))
-        .then(d => { if (d && d.inWatchlist) setBtnState(true); })
-        .catch(() => {});
-    }
-
-    btn.addEventListener('click', async () => {
-      if (btn.disabled) return;
-      btn.disabled = true;
-      try {
-        const res = await fetch('/api/watchlist', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            media_type: mediaType,
-            media_id: mediaId,
-            title: btn.dataset.title,
-            poster_url: btn.dataset.poster || '',
-            release_year: btn.dataset.year || '',
-            rating: btn.dataset.rating || '',
-            href: btn.dataset.href
-          })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const saved = Boolean(data.inWatchlist ?? data.saved);
-          setBtnState(saved);
-          showToast(saved ? `Added "${btn.dataset.title}" to My List` : `Removed "${btn.dataset.title}" from My List`);
-        } else {
-          showToast('Could not update My List');
-        }
-      } catch {
-        showToast('Network error updating My List');
-      } finally {
-        btn.disabled = false;
-      }
-    });
+  document.getElementById('cj-back-btn')?.addEventListener('click', () => {
+    if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back();
+    else location.href = '/';
   });
 
-  // Settings page live theme & preference controls
-  const themeBtns = [...document.querySelectorAll('[data-cj-set-theme]')];
-  if (themeBtns.length) {
-    const current = (() => { try { return localStorage.getItem(THEME_KEY) || 'default'; } catch { return 'default'; } })();
-    themeBtns.forEach(b => {
-      b.classList.toggle('is-on', b.dataset.cjSetTheme === current);
-      b.addEventListener('click', () => {
-        const t = b.dataset.cjSetTheme;
-        document.documentElement.setAttribute('data-cj-theme', t);
-        try { localStorage.setItem(THEME_KEY, t); } catch {}
-        themeBtns.forEach(x => x.classList.toggle('is-on', x === b));
-        showToast(`Theme switched to ${b.querySelector('b')?.textContent || t}`);
+  // ---------- Dropdown menus ----------
+  const closeDrops = except => document.querySelectorAll('.drop-menu:not([hidden])').forEach(m => {
+    if (m === except) return;
+    m.hidden = true;
+    m.previousElementSibling?.setAttribute('aria-expanded', 'false');
+  });
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-drop] > button[aria-expanded]');
+    if (!btn) { if (!e.target.closest('.drop-menu')) closeDrops(); return; }
+    const menu = btn.nextElementSibling;
+    closeDrops(menu);
+    menu.hidden = !menu.hidden;
+    btn.setAttribute('aria-expanded', String(!menu.hidden));
+    if (!menu.hidden) {
+      // Keep it on screen, and show the current choice
+      menu.style.translate = '';
+      const box = menu.getBoundingClientRect();
+      const shift = box.left < 12 ? 12 - box.left : Math.min(0, innerWidth - 12 - box.right);
+      if (shift) menu.style.translate = `${shift}px`;
+      const on = menu.querySelector('[aria-selected="true"], [aria-current="true"]');
+      if (on) menu.scrollTop = on.offsetTop - menu.clientHeight / 2;
+      if (e.detail === 0) (on || menu.querySelector('a, button, input'))?.focus(); // opened with the keyboard
+    }
+  });
+  document.addEventListener('keydown', e => {
+    const menu = document.querySelector('.drop-menu:not([hidden])');
+    if (!menu) return;
+    if (e.key === 'Escape') { const b = menu.previousElementSibling; closeDrops(); b?.focus(); }
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.target.matches('input')) {
+      const items = [...menu.querySelectorAll('.drop-opt')];
+      if (!items.length) return;
+      e.preventDefault();
+      const i = items.indexOf(document.activeElement);
+      items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    }
+  });
+
+  // "Because you watched …" / "Movies on …": swap the titles in the row
+  const rowCache = new Map();
+  const getRow = key => {
+    if (!rowCache.has(key)) {
+      rowCache.set(key, fetch(`/rows?keys=${encodeURIComponent(key)}`).then(r => (r.ok ? r.json() : {})).then(d => {
+        if (d[key] === undefined) throw new Error('row failed');
+        return d[key];
+      }).catch(err => { rowCache.delete(key); throw err; }));
+    }
+    return rowCache.get(key);
+  };
+  document.addEventListener('pointerover', e => {
+    const o = e.target.closest?.('[data-row-key]');
+    if (o) getRow(o.dataset.rowKey).catch(() => {});
+  });
+  document.addEventListener('click', async e => {
+    const opt = e.target.closest('[data-row-key]');
+    if (!opt) return;
+    const row = opt.closest('.row'), track = row.querySelector('.track');
+    closeDrops();
+    if (opt.getAttribute('aria-selected') === 'true') return;
+    row.dataset.want = opt.dataset.rowKey;
+    track.classList.add('is-loading');
+    try {
+      const html = await getRow(opt.dataset.rowKey);
+      if (row.dataset.want !== opt.dataset.rowKey) return; // a later choice won
+      row.querySelectorAll('[data-row-key]').forEach(o => o.setAttribute('aria-selected', String(o === opt)));
+      row.querySelector('[data-drop-label]').textContent = opt.querySelector('span').textContent;
+      const all = row.querySelector('.cj-see-all');
+      if (all && opt.dataset.rowLink) all.href = opt.dataset.rowLink;
+      track.innerHTML = html.trim() || '<p class="empty-s">No recommendations for this title yet.</p>';
+      track.scrollLeft = 0;
+      window.cbSyncRows?.(row);
+    } catch { showToast('Could not load these titles. Please try again.'); }
+    track.classList.remove('is-loading');
+  });
+
+  // ---------- Rows further down load just before you reach them ----------
+  const waiting = new Set();
+  let batchTimer = null;
+  const loadRows = async () => {
+    batchTimer = null;
+    const rows = [...waiting].slice(0, 6);
+    rows.forEach(r => waiting.delete(r));
+    if (waiting.size) batchTimer = setTimeout(loadRows, 30);
+    let data = {};
+    try {
+      const res = await fetch(`/rows?keys=${encodeURIComponent(rows.map(r => r.dataset.row).join(','))}`);
+      if (res.ok) data = await res.json();
+    } catch {}
+    rows.forEach(r => {
+      if (!r.isConnected) return;
+      const html = data[r.dataset.row];
+      if (html === undefined) { // failed: offer another go
+        r.removeAttribute('aria-busy');
+        r.innerHTML = '<p class="empty-s" style="padding:24px">This row could not be loaded. <button type="button" class="pill" data-row-retry>Try again</button></p>';
+        return;
+      }
+      if (!html.trim()) return r.remove();
+      const t = document.createElement('template');
+      t.innerHTML = html.trim();
+      const el = t.content.firstElementChild;
+      r.replaceWith(el);
+      window.cbSyncRows?.(el);
+    });
+  };
+  const queueRow = el => {
+    waiting.add(el);
+    batchTimer ||= setTimeout(loadRows, 20);
+  };
+  const rowWatch = new IntersectionObserver(list => list.forEach(e => {
+    if (!e.isIntersecting) return;
+    rowWatch.unobserve(e.target);
+    queueRow(e.target);
+  }), { rootMargin: '900px 0px' });
+  const watchRows = (scope = document) => scope.querySelectorAll('.row-lazy[data-row]').forEach(r => rowWatch.observe(r));
+  watchRows();
+  document.addEventListener('click', e => {
+    const r = e.target.closest('[data-row-retry]')?.closest('.row-lazy');
+    if (r) { r.setAttribute('aria-busy', 'true'); queueRow(r); }
+  });
+
+  // ---------- Get the next page early ----------
+  // Pointing at (or touching) a link is a strong hint; by the click the page is usually here already.
+  const prefetched = new Set([location.pathname + location.search]);
+  const canPrefetch = !navigator.connection?.saveData && !/2g/.test(navigator.connection?.effectiveType || '');
+  const prefetch = a => {
+    if (!a || !canPrefetch || prefetched.size > 40 || a.target || a.origin !== location.origin || a.closest('[data-no-prefetch]') || a.hasAttribute('data-browse')) return;
+    const url = a.pathname + a.search;
+    if (prefetched.has(url) || /^\/(logout|surprise|anime\/random|dashboard|titles|users|plex|login)/.test(a.pathname) || /\/plex$/.test(a.pathname)) return;
+    prefetched.add(url);
+    const l = document.createElement('link');
+    l.rel = 'prefetch';
+    l.href = url;
+    document.head.append(l);
+  };
+  let hint = null;
+  document.addEventListener('pointerover', e => {
+    clearTimeout(hint);
+    const a = e.target.closest?.('a[href]');
+    if (a && e.pointerType === 'mouse') hint = setTimeout(() => prefetch(a), 90);
+  });
+  document.addEventListener('touchstart', e => prefetch(e.target.closest?.('a[href]')), { passive: true });
+
+  // ---------- Title page ----------
+  const endsEl = document.getElementById('cj-ends-time');
+  const mins = Number(endsEl?.dataset.runtime);
+  if (mins > 0) {
+    const update = () => { endsEl.textContent = new Date(Date.now() + mins * 60000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); };
+    update();
+    setInterval(update, 60000);
+  }
+  document.getElementById('cj-share-btn')?.addEventListener('click', async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: document.title, url: location.href });
+      else { await navigator.clipboard.writeText(location.href); showToast('Link copied'); }
+    } catch {}
+  });
+
+  // ---------- + buttons in the hero ----------
+  const ICON = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const setSaved = (btn, saved) => {
+    btn.classList.toggle('is-saved', saved);
+    btn.title = saved ? 'Remove from My List' : 'Add to My List';
+    btn.setAttribute('aria-label', btn.title);
+    btn.innerHTML = ICON(saved ? '<path d="M20 6 9 17l-5-5"/>' : '<path d="M12 5v14M5 12h14"/>');
+  };
+  const checkSaved = btn => {
+    if (!btn || btn.dataset.checked) return;
+    btn.dataset.checked = '1';
+    fetch(`/api/watchlist/status/${encodeURIComponent(btn.dataset.mediaType)}/${encodeURIComponent(btn.dataset.mediaId)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d?.inWatchlist) setSaved(btn, true); })
+      .catch(() => {});
+  };
+  checkSaved(document.querySelector('.slide.on [data-cj-add-list]'));
+  document.addEventListener('cb:slide', e => checkSaved(e.detail.querySelector('[data-cj-add-list]')));
+  document.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-cj-add-list]');
+    if (!btn || btn.disabled) return;
+    const d = btn.dataset;
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/watchlist', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ media_type: d.mediaType, media_id: d.mediaId, title: d.title, poster_url: d.poster || '', release_year: d.year || '', rating: d.rating || '', href: d.href })
       });
-    });
-  }
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      const saved = Boolean(data.inWatchlist ?? data.saved);
+      setSaved(btn, saved);
+      showToast(saved ? `Added ${d.title} to My List` : `Removed ${d.title} from My List`);
+    } catch { showToast('Could not update My List. Please try again.'); }
+    btn.disabled = false;
+  });
 
-  const motionToggle = document.getElementById('cj-pref-motion');
-  if (motionToggle) {
-    try { motionToggle.checked = localStorage.getItem(MOTION_KEY) === 'reduce'; } catch {}
-    motionToggle.addEventListener('change', () => {
-      const val = motionToggle.checked ? 'reduce' : 'normal';
-      document.documentElement.setAttribute('data-cj-motion', val);
-      try { localStorage.setItem(MOTION_KEY, val); } catch {}
-    });
-  }
-
-  const badgesToggle = document.getElementById('cj-pref-badges');
-  if (badgesToggle) {
-    try { badgesToggle.checked = localStorage.getItem(BADGES_KEY) === 'show'; } catch {}
-    badgesToggle.addEventListener('change', () => {
-      const val = badgesToggle.checked ? 'show' : 'clean';
-      document.documentElement.setAttribute('data-cj-badges', val);
-      try { localStorage.setItem(BADGES_KEY, val); } catch {}
-    });
-  }
-
-  const adSync = document.getElementById('cj-pref-ads');
+  // ---------- Settings ----------
+  const themeBtns = [...document.querySelectorAll('[data-cj-set-theme]')];
+  const markTheme = () => themeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cjSetTheme === root.dataset.cjTheme)));
+  markTheme();
+  themeBtns.forEach(b => b.addEventListener('click', () => {
+    root.dataset.cjTheme = b.dataset.cjSetTheme;
+    store.set('cb_cj_theme', b.dataset.cjSetTheme);
+    markTheme();
+  }));
+  const bindSwitch = (id, isOn, set) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.checked = isOn();
+    el.addEventListener('change', () => set(el.checked));
+  };
+  bindSwitch('cj-pref-motion', () => root.dataset.cjMotion === 'reduce', on => { root.dataset.cjMotion = on ? 'reduce' : 'normal'; store.set('cb_cj_motion', root.dataset.cjMotion); });
+  bindSwitch('cj-pref-badges', () => root.dataset.cjBadges === 'show', on => { root.dataset.cjBadges = on ? 'show' : 'clean'; store.set('cb_cj_badges', root.dataset.cjBadges); });
+  bindSwitch('cj-pref-xmas', () => root.dataset.xmas === 'on', on => {
+    store.set('cb_xmas', on ? 'on' : 'off');
+    if (on) root.dataset.xmas = 'on'; else delete root.dataset.xmas;
+    document.dispatchEvent(new Event('cb:xmas'));
+  });
   const navAd = document.getElementById('toggle-show-ads');
-  if (adSync && navAd) {
-    adSync.checked = navAd.checked;
-    adSync.addEventListener('change', () => {
-      navAd.checked = adSync.checked;
-      navAd.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-  }
+  if (navAd) bindSwitch('cj-pref-ads', () => navAd.checked, on => { navAd.checked = on; navAd.dispatchEvent(new Event('change', { bubbles: true })); });
+
+  const adminXmas = document.getElementById('admin-xmas');
+  adminXmas?.addEventListener('change', async () => {
+    const enabled = adminXmas.checked;
+    adminXmas.disabled = true;
+    try {
+      const res = await fetch('/api/admin/christmas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) });
+      if (!res.ok) throw new Error(String(res.status));
+      if (enabled) store.set('cb_xmas', 'on');
+      location.reload();
+    } catch {
+      adminXmas.checked = !enabled;
+      adminXmas.disabled = false;
+      showToast('Could not change Christmas mode. Please try again.');
+    }
+  });
+
+  window.cb = { toast: showToast, setAmbient, setAmbientFrom, watchRows, closeDrops, store };
 })();

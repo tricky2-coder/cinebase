@@ -1,6 +1,6 @@
 <%- include('_head') %>
-<section class="d-hero">
-  <div class="d-bg <%= item.backdrop_url ? '' : 'fb' %>" style="<%= item.backdrop_url ? `--img:url('${item.backdrop_url}')` : '' %>; --h:<%= (item.id * 47) % 360 %>"></div>
+<section class="d-hero"<% if (item.backdrop_url || item.poster_url) { %> data-ambient="<%= item.backdrop_url || item.poster_url %>"<% } %><% if (item.art_color) { %> data-art="<%= item.art_color %>"<% } %>>
+  <div class="d-bg<%= item.backdrop_url ? '' : ' fb' %>" style="--h:<%= (item.id * 47) % 360 %>"><% if (item.backdrop_url) { %><img src="<%= item.backdrop_url %>" alt="" decoding="async" fetchpriority="high"><% } %></div>
   <div class="d-wrap">
     <div class="d-poster">
       <% if (item.poster_url) { %>
@@ -26,7 +26,7 @@
         <% if (item.platform) { %><span class="chip"><%= item.platform %></span><% } %>
       </p>
       <div class="cta">
-        <% if (typeof animeHref !== 'undefined' && animeHref) { %><a class="sbtn sbtn-play" href="<%= animeHref %>">▶ Watch as anime</a><% } %>
+        <% if (typeof animeHref !== 'undefined' && animeHref) { %><a class="sbtn sbtn-play" href="<%= animeHref %>"><%- icon('play') %>Watch as anime</a><% } %>
         <% if (player) { %><a class="sbtn <%= typeof animeHref !== 'undefined' && animeHref ? 'sbtn-glass' : 'sbtn-play' %>" href="#watch">
           <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
           Play
@@ -34,12 +34,12 @@
         <% if (user) { %>
         <button type="button" class="sbtn sbtn-glass btn-watchlist-toggle" id="btn-watchlist-toggle"
           data-media-type="<%= (item.type === 'Movie' ? 'movie' : (item.type === 'Series' && (item.genre === 'Anime' || item.anilist_id) ? 'anime' : 'series')) %>"
-          data-media-id="<%= item.id || item.tmdb_id || item.anilist_id %>"
+          data-media-id="<%= source ? (item.anilist_id || item.tmdb_id) : item.id %>"
           data-title="<%= item.title %>"
           data-poster="<%= item.poster_url || '' %>"
           data-year="<%= item.release_year || '' %>"
           data-rating="<%= item.rating || '' %>"
-          data-href="<%= (item.anilist_id ? `/a/${item.anilist_id}` : (item.type === 'Movie' ? `/m/${item.tmdb_id || item.id}` : `/t/${item.id}`)) %>">
+          data-href="<%= path %>">
           <svg class="sbtn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
           </svg>
@@ -56,12 +56,12 @@
             <a class="sbtn sbtn-glass" href="/titles/<%= item.id %>/edit">Edit</a>
           <% } else if (source.media === 'anime') { %>
           <% } else if (source.localId) { %>
-            <a class="sbtn sbtn-glass" href="/titles/<%= source.localId %>">✓ In your CineBase</a>
+            <a class="sbtn sbtn-glass" href="/titles/<%= source.localId %>">In your library</a>
           <% } else { %>
             <form method="POST" action="/titles/import-tmdb">
               <input type="hidden" name="media" value="<%= source.media %>">
               <input type="hidden" name="id" value="<%= source.tmdbId %>">
-              <button class="sbtn sbtn-glass" type="submit">+ Add to CineBase</button>
+              <button class="sbtn sbtn-glass" type="submit">Add to library</button>
             </form>
           <% } %>
         <% } %>
@@ -218,7 +218,7 @@
       <p class="player-empty">No stream available for this title (it needs an IMDb or TMDB ID).</p>
     <% } %>
   </div>
-  <% if (player) { %><script src="/js/player-init.js"></script><% } %>
+  <% if (player) { %><script src="/js/player-init.js?v=<%= v %>"></script><% } %>
   <% if (player) { %>
   <div class="backup-pill-row" style="gap:.5rem;flex-wrap:wrap">
     <button type="button" class="backup-pill" id="btn-allow-ads-retry" hidden>Server blocked? Allow ads &amp; retry</button>
@@ -291,7 +291,7 @@
 <% if (similar.length) { %>
 <div class="rows">
   <section class="row">
-    <div class="row-head"><h2>More like this</h2><% if (!source) { %><a href="/browse?genre=<%= encodeURIComponent(item.genre) %>">See all ›</a><% } %></div>
+    <div class="row-head"><h2>More like this</h2></div>
     <div class="row-body">
       <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
       <div class="track"><% similar.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>

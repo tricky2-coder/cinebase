@@ -1,0 +1,21 @@
+<%# r: { name, link, items } or, with a title switcher, { prefix, label, options, link, items } %>
+<section class="row<%= r.options ? ' row-switch' : '' %>">
+  <div class="row-head">
+    <% if (r.options) { %>
+    <h2><span><%= r.prefix %></span>
+      <span class="drop" data-drop>
+        <button type="button" class="drop-btn" aria-haspopup="listbox" aria-expanded="false"><span data-drop-label><%= r.label %></span><%- icon('chevron', 20) %></button>
+        <span class="drop-menu" role="listbox" aria-label="<%= r.prefix %>" hidden>
+          <% r.options.forEach(o => { %>
+          <button type="button" class="drop-opt" role="option" aria-selected="<%= o.on ? 'true' : 'false' %>" data-row-key="<%= o.key %>"<% if (o.href) { %> data-row-link="<%= o.href %>"<% } %>><% if (o.icon) { %><img src="<%= o.icon %>" alt="" width="26" height="26" loading="lazy"><% } %><span><%= o.label %></span><%- icon('check', 16) %></button>
+          <% }) %>
+        </span>
+      </span>
+    </h2>
+    <% if (r.link) { %><a href="<%= r.link %>" class="cj-see-all">See all</a><% } %>
+    <% } else if (r.link) { %>
+    <h2><a class="cj-row-link" href="<%= r.link %>"><%= r.name %><%- icon('right', 20) %></a></h2><a href="<%= r.link %>" class="cj-see-all" aria-label="See all: <%= r.name %>">See all</a>
+    <% } else { %><h2><%= r.name %></h2><% } %>
+  </div>
+  <%- include('_track', { items: r.items, bare: !r.text }) %>
+</section>

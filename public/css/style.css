@@ -43,7 +43,7 @@ h2 { font-size: 1.1rem; margin-bottom: .75rem; }
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--border);
 }
-.brand { font-family: 'Bebas Neue', sans-serif; font-size: 1.7rem; letter-spacing: .08em; color: var(--text); }
+.brand { font: 900 1.6rem/1 'Inter', system-ui, sans-serif; letter-spacing: -.075em; color: var(--accent); }
 .brand:hover { text-decoration: none; }
 .reel { color: var(--accent); font-size: 1rem; vertical-align: middle; }
 .nav { display: flex; align-items: center; gap: .25rem; }
@@ -188,7 +188,7 @@ a.stat:hover { border-color: var(--accent); text-decoration: none; }
   border-right: 1px solid var(--border);
 }
 .login-art p { color: var(--muted); font-size: 1.1rem; max-width: 380px; }
-.login-title { font-family: 'Bebas Neue', sans-serif; font-size: clamp(3.5rem, 9vw, 7rem); letter-spacing: .06em; color: var(--accent); margin: 0; }
+.login-title { font-family: 'Inter', system-ui, sans-serif; font-weight: 900; font-size: clamp(3.5rem, 9vw, 7rem); line-height: 1; letter-spacing: -.075em; color: var(--accent); margin: 0; }
 .film-strip {
   position: absolute; top: 0; bottom: 0; right: 2rem; width: 46px;
   background:

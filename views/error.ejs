@@ -4,8 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= (typeof title !== 'undefined' && title) ? title : 'Error' %> · CineBase</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; }
     body {
@@ -14,7 +15,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at 50% 20%, #171722 0%, #0b0b0e 85%);
+      background: radial-gradient(circle at 50% 0%, #1c2415 0%, #050506 70%);
       color: #f3f3f6;
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       text-align: center;
@@ -31,17 +32,16 @@
       backdrop-filter: blur(12px);
     }
     .err-brand {
-      font-family: 'Bebas Neue', sans-serif;
-      font-size: 1.6rem;
-      letter-spacing: 0.08em;
-      color: #f5b301;
+      font: 900 2rem/1 'Inter', system-ui, sans-serif;
+      letter-spacing: -0.075em;
+      color: #97ff4e;
       margin-bottom: 1.2rem;
       display: block;
     }
     .err-title {
-      font-family: 'Bebas Neue', sans-serif;
-      font-size: 2.8rem;
-      letter-spacing: 0.04em;
+      font-size: 2rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
       color: #ffffff;
       margin: 0 0 0.6rem;
       line-height: 1;
@@ -58,7 +58,7 @@
       justify-content: center;
       padding: 0.7rem 1.8rem;
       border-radius: 999px;
-      background: #f5b301;
+      background: #fff;
       color: #0b0b0e;
       font-weight: 700;
       font-size: 0.95rem;
@@ -66,15 +66,13 @@
       transition: transform 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
     }
     .err-btn:hover {
-      background: #ffc222;
-      transform: translateY(-2px);
-      box-shadow: 0 8px 25px rgba(245, 179, 1, 0.4);
+      background: #e6e6ea;
     }
   </style>
 </head>
 <body>
   <div class="err-card">
-    <span class="err-brand">CINEBASE</span>
+    <span class="err-brand">CB</span>
     <h1 class="err-title"><%= (typeof title !== 'undefined' && title) ? title : 'Notice' %></h1>
     <p class="err-msg"><%= (typeof message !== 'undefined' && message) ? message : 'An error occurred. Please try again.' %></p>
     <a href="/" class="err-btn">Return to Home</a>

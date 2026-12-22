@@ -2,6 +2,7 @@
 const express = require('express');
 const db = require('../db');
 const plex = require('../services/plex');
+const appSettings = require('../services/app-settings');
 const tmdb = require('../services/tmdb');
 const vidsrc = require('../services/vidsrc');
 const anilist = require('../services/anilist');
@@ -12,16 +13,7 @@ const providerResolver = require('../services/provider-resolver');
 
 const router = express.Router();
 const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key';
-const BROWSE_PAGE_SIZE = 24;
-const DISCOVER_SORTS = { popular: 'Most popular', rating: 'Top rated', newest: 'Newest' };
 const ANIME_SORTS = { popular: 'Most popular', trending: 'Trending now', rating: 'Top rated', newest: 'Newest' };
-// What /discover?type= can show. Anime comes from AniList (played via Vidy's /anime/{anilistId}/{episode}).
-const DISCOVER_TYPES = {
-  movie: { media: 'movie', label: 'Movies' },
-  tv: { media: 'tv', label: 'Shows' },
-  anime: { anilist: 'series', label: 'Anime' },
-  'anime-movie': { anilist: 'MOVIE', label: 'Anime Movies' }
-};
 // Genres that don't make useful categories
 const SKIP_GENRES = new Set(['TV Movie', 'News', 'Talk', 'Reality', 'Soap']);
 
@@ -46,148 +38,24 @@ const tmdbDown = (res, e) => {
   res.status(502).render('error', { title: 'TMDB unavailable', message: 'Could not load titles from TMDB right now. Please try again.' });
 };
 const pageParam = (v, max = 500) => Math.min(Math.max(1, parseInt(v, 10) || 1), max);
-const withHref = rows => rows.map(r => ({ ...r, href: `/t/${r.id}` }));
 const localCards = (sql, ...args) => db.all(sql, ...args);
-
-// HOME
-router.get('/', async (req, res) => {
-  anivexa.wakeUp();
-  let hero = [];
-  let rows = [];
-  if (tmdb.enabled()) {
-    const specs = [
-      ['Trending This Week', null, () => tmdb.trending()],
-      ['Popular Movies', '/discover?type=movie', () => tmdb.popular('movie')],
-      ['Popular Series', '/discover?type=tv', () => tmdb.popular('tv')],
-      ['Trending Anime', '/discover?type=anime&sort=trending', () => anilist.list({ sort: 'trending', format: 'series' })],
-      ['Top Rated Movies', '/discover?type=movie&sort=rating', () => tmdb.topRated('movie')],
-      ['Top Rated Series', '/discover?type=tv&sort=rating', () => tmdb.topRated('tv')],
-      ['Action Movies', '/discover?type=movie&genre=28', () => tmdb.discover('movie', { genre: 28 })],
-      ['Hindi Movies', '/discover?type=movie&language=hi', () => tmdb.discover('movie', { language: 'hi' })],
-      ['Comedy Movies', '/discover?type=movie&genre=35', () => tmdb.discover('movie', { genre: 35 })],
-      ['Anime Movies', '/discover?type=anime-movie', () => anilist.list({ format: 'MOVIE' })],
-      ['Horror Movies', '/discover?type=movie&genre=27', () => tmdb.discover('movie', { genre: 27 })],
-      ['Sci-Fi & Fantasy Series', '/discover?type=tv&genre=10765', () => tmdb.discover('tv', { genre: 10765 })],
-      ['Romance Movies', '/discover?type=movie&genre=10749', () => tmdb.discover('movie', { genre: 10749 })],
-      ['Crime Series', '/discover?type=tv&genre=80', () => tmdb.discover('tv', { genre: 80 })],
-      ['Thriller Movies', '/discover?type=movie&genre=53', () => tmdb.discover('movie', { genre: 53 })],
-      ['Korean Series', '/discover?type=tv&language=ko', () => tmdb.discover('tv', { language: 'ko' })],
-      ['Documentaries', '/discover?type=movie&genre=99', () => tmdb.discover('movie', { genre: 99 })],
-      ['Family Movies', '/discover?type=movie&genre=10751', () => tmdb.discover('movie', { genre: 10751 })]
-    ];
-    // One failing row shouldn't empty the whole home page
-    const results = await Promise.allSettled(specs.map(([, , load]) => load()));
-    results.forEach((r, i) => {
-      if (r.status === 'fulfilled') rows.push({ name: specs[i][0], link: specs[i][1], items: r.value.items });
-      else console.error(`TMDB row "${specs[i][0]}" failed:`, r.reason?.message);
-    });
-    if (results[0].status === 'fulfilled') hero = results[0].value.items.filter(i => i.backdrop_url).slice(0, 7).map(i => ({ ...i }));
-    await tmdb.attachLogos(hero);
-  }
-
-  if (rows.length) {
-    // TMDB covers the big rows; show what's specific to this CineBase
-    rows.push(
-      { name: 'Your CineBase', link: '/browse?sort=new', items: await localCards(`SELECT ${CARD_COLS} FROM titles ORDER BY id DESC LIMIT 20`) },
-      { name: 'On Your Plex', link: '/browse?source=plex', items: await localCards(`SELECT ${CARD_COLS} FROM titles WHERE plex_rating_key IS NOT NULL ORDER BY updated_at DESC LIMIT 20`) }
-    );
-  } else {
-    const localHero = (await db.all('SELECT * FROM titles WHERE backdrop_url IS NOT NULL AND rating IS NOT NULL ORDER BY rating DESC LIMIT 5'));
-    hero = withHref(localHero.length ? localHero : (await db.all('SELECT * FROM titles ORDER BY rating DESC LIMIT 5')));
-    rows = [
-      { name: 'Recently Added', link: '/browse?sort=new', items: await localCards(`SELECT ${CARD_COLS} FROM titles ORDER BY id DESC LIMIT 20`) },
-      { name: 'Top Rated', link: '/browse?sort=rating', items: await localCards(`SELECT ${CARD_COLS} FROM titles WHERE rating IS NOT NULL ORDER BY rating DESC LIMIT 20`) },
-      { name: 'On Your Plex', link: '/browse?source=plex', items: await localCards(`SELECT ${CARD_COLS} FROM titles WHERE plex_rating_key IS NOT NULL ORDER BY updated_at DESC LIMIT 20`) },
-      { name: 'Movies', link: '/browse?type=Movie', items: await localCards(`SELECT ${CARD_COLS} FROM titles WHERE type='Movie' ORDER BY release_year DESC LIMIT 20`) },
-      { name: 'Series', link: '/browse?type=Series', items: await localCards(`SELECT ${CARD_COLS} FROM titles WHERE type='Series' ORDER BY release_year DESC LIMIT 20`) }
-    ];
-    // Include live Anime from AniList (free public GraphQL, no API key required) for local anime browsing & testing
-    try {
-      const [trendingAnime, animeMovies] = await Promise.allSettled([
-        anilist.list({ sort: 'trending', format: 'series' }),
-        anilist.list({ format: 'MOVIE' })
-      ]);
-      if (trendingAnime.status === 'fulfilled' && trendingAnime.value?.items?.length) {
-        rows.splice(1, 0, { name: 'Trending Anime', link: '/discover?type=anime&sort=trending', items: trendingAnime.value.items });
-      }
-      if (animeMovies.status === 'fulfilled' && animeMovies.value?.items?.length) {
-        rows.push({ name: 'Anime Movies', link: '/discover?type=anime-movie', items: animeMovies.value.items });
-      }
-    } catch (e) {
-      console.error('AniList local rows failed:', e.message);
-    }
-    const genres = (await db.all('SELECT genre, COUNT(*) c FROM titles GROUP BY genre HAVING c >= 2 ORDER BY c DESC LIMIT 6'));
-    for (const g of genres) {
-      rows.push({ name: g.genre, link: `/browse?genre=${encodeURIComponent(g.genre)}`, items: await localCards(`SELECT ${CARD_COLS} FROM titles WHERE genre = ? ORDER BY rating DESC LIMIT 20`, g.genre) });
-    }
-  }
-
-  // Prepend personal profile rows: Continue Watching above My Watchlist
-  if (req.session.user && req.session.activeProfileId) {
-    try {
-      const personalRows = [];
-      const historyRows = await db.all(
-        'SELECT * FROM watch_history WHERE profile_id = ? ORDER BY updated_at DESC LIMIT 20',
-        req.session.activeProfileId
-      );
-      if (historyRows && historyRows.length) {
-        personalRows.push({
-          name: 'Continue Watching',
-          link: '/history',
-          items: historyRows.map(h => ({
-            id: h.media_id,
-            title: h.title,
-            poster_url: h.poster_url,
-            href: h.href,
-            type: h.media_type === 'movie' ? 'Movie' : (h.media_type === 'anime' ? 'Anime' : 'Series'),
-            progress_seconds: h.progress_seconds,
-            duration_seconds: h.duration_seconds
-          }))
-        });
-      }
-
-      const watchlistRows = await db.all(
-        'SELECT * FROM watchlists WHERE profile_id = ? ORDER BY id DESC LIMIT 20',
-        req.session.activeProfileId
-      );
-      if (watchlistRows && watchlistRows.length) {
-        personalRows.push({
-          name: 'My Watchlist',
-          link: '/watchlist',
-          items: watchlistRows.map(w => ({
-            id: w.media_id,
-            title: w.title,
-            poster_url: w.poster_url,
-            href: w.href,
-            type: w.media_type === 'movie' ? 'Movie' : (w.media_type === 'anime' ? 'Anime' : 'Series'),
-            rating: w.rating,
-            release_year: w.release_year
-          }))
-        });
-      }
-
-      if (personalRows.length) {
-        rows.unshift(...personalRows);
-      }
-    } catch (err) {
-      console.error('Error fetching profile rows for home:', err.message);
-    }
-  }
-
-  const top10Source = rows.find(r => r.name === 'Trending This Week') || rows.find(r => r.name === 'Top Rated') || rows[0];
-  const top10 = top10Source ? top10Source.items.slice(0, 10) : [];
-  res.render('site/home', {
-    title: 'Home',
-    hero,
-    top10,
-    providers: tmdb.PROVIDERS,
-    rows: rows.filter(r => r.items.length)
-  });
-});
 
 // SETTINGS — Cinejoy-style Appearance & Themes page
 router.get('/settings', (req, res) => {
   res.render('site/settings', { title: 'Settings' });
+});
+
+// Christmas look for the whole site: admins only
+router.post('/api/admin/christmas', async (req, res) => {
+  if (req.session.user?.role !== 'admin') return res.status(403).json({ error: 'Admins only' });
+  if (typeof req.body?.enabled !== 'boolean') return res.status(400).json({ error: 'enabled must be true or false' });
+  try {
+    await appSettings.set('christmas', req.body.enabled ? '1' : '0');
+    res.json({ enabled: req.body.enabled });
+  } catch (e) {
+    console.error('Christmas switch failed:', e.message);
+    res.status(500).json({ error: 'Could not save. Please try again.' });
+  }
 });
 
 // SURPRISE ME — random movie/series/anime pick matching Cinejoy
@@ -205,7 +73,7 @@ router.get('/surprise', async (req, res) => {
     const pool = list.items || [];
     const pick = pool[Math.floor(Math.random() * pool.length)];
     if (pick?.href) return res.redirect(pick.href);
-    res.redirect(`/discover?type=${type}`);
+    res.redirect(type === 'tv' ? '/series' : '/movies');
   } catch (e) {
     res.redirect('/');
   }
@@ -335,134 +203,76 @@ async function renderAnimeBrowse(req, res, { type = 'anime', basePath = '/anime/
   } catch (e) { aniDown(res, e); }
 }
 
-// DISCOVER — the full TMDB catalogue with filters
-router.get('/discover', async (req, res) => {
-  const type = DISCOVER_TYPES[req.query.type] ? req.query.type : 'movie';
-  const { media, label, keywords, anilist: aniFormat } = DISCOVER_TYPES[type];
-  if (aniFormat) {
-    anivexa.wakeUp();
-    // Bare /discover?type=anime redirects to the dedicated Re:ANIME Anime Hub
-    if (type === 'anime' && !req.query.genre && !req.query.year && !req.query.sort && !req.query.page && !req.query.q && !req.query.format && !req.query.status) {
-      return res.redirect('/anime');
-    }
-    return renderAnimeBrowse(req, res, { type, basePath: '/anime/browse' });
-  }
-  if (!tmdb.enabled()) return res.redirect('/browse');
-  try {
-    const genres = (await tmdb.genreList(media)).filter(g => !SKIP_GENRES.has(g.name));
-    const genre = genres.find(g => String(g.id) === req.query.genre);
-    const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : '';
-    const language = tmdb.LANGS[req.query.language] ? req.query.language : '';
-    const providerObj = tmdb.PROVIDERS.find(p => p.id === String(req.query.provider || '') && /^\d+$/.test(p.id));
-    const provider = providerObj ? providerObj.id : '';
-    const minRating = ['6', '7', '8'].includes(String(req.query.rating || '')) ? String(req.query.rating) : '';
-    const sort = DISCOVER_SORTS[req.query.sort] ? req.query.sort : 'popular';
-    const result = await tmdb.discover(media, { genre: genre?.id, year, language, sort, keywords, provider, minRating, page: pageParam(req.query.page) });
-
-    const heading = [genre?.name, providerObj ? `on ${providerObj.name}` : null, language && tmdb.LANGS[language], label].filter(Boolean).join(' ') + (year ? ` (${year})` : '');
-    const qs = new URLSearchParams({ type, ...(genre && { genre: genre.id }), ...(provider && { provider }), ...(minRating && { rating: minRating }), ...(language && { language }), ...(year && { year }), sort });
-    // Category chips keep the other filters and start again at page 1
-    const chipQs = new URLSearchParams({ type, ...(provider && { provider }), ...(minRating && { rating: minRating }), ...(language && { language }), ...(year && { year }), ...(sort !== 'popular' && { sort }) }).toString();
-    res.render('site/discover', {
-      title: heading, heading, isSearch: false, local: [], anime: [], ...result,
-      type, types: DISCOVER_TYPES, media, genres, genre: genre ? String(genre.id) : '', year, language, sort,
-      provider, providers: tmdb.PROVIDERS.filter(p => /^\d+$/.test(p.id)), minRating,
-      sorts: DISCOVER_SORTS, languages: tmdb.LANGS, qs: qs.toString(), chipQs
-    });
-  } catch (e) { tmdbDown(res, e); }
+// Old /discover links -> /movies, /series and the anime catalogue
+router.get('/discover', (req, res) => {
+  const q = new URLSearchParams(Object.entries(req.query).filter(([k, v]) => v && k !== 'type'));
+  if (q.get('sort') === 'popular') q.delete('sort');
+  let to = { tv: '/series', anime: '/anime/browse', 'anime-movie': '/anime/browse' }[req.query.type] || '/movies';
+  if (req.query.type === 'anime-movie') q.set('format', 'MOVIE');
+  if (req.query.type === 'anime' && !q.size) to = '/anime';
+  res.redirect(301, to + (q.size ? `?${q}` : ''));
 });
-
-async function animeDiscover(req, res, type, label, format) {
-  const genre = anilist.GENRES.includes(req.query.genre) ? req.query.genre : '';
-  const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : '';
-  const sort = ANIME_SORTS[req.query.sort] ? req.query.sort : 'popular';
-  try {
-    const result = await anilist.list({ sort, genre, format, year, page: pageParam(req.query.page) });
-    const heading = [genre, label].filter(Boolean).join(' ') + (year ? ` (${year})` : '');
-    const qs = new URLSearchParams({ type, ...(genre && { genre }), ...(year && { year }), sort });
-    const chipQs = new URLSearchParams({ type, ...(year && { year }), ...(sort !== 'popular' && { sort }) }).toString();
-    res.render('site/discover', {
-      title: heading, heading, isSearch: false, local: [], anime: [], ...result,
-      type, types: DISCOVER_TYPES, media: 'anime', genres: anilist.GENRES.map(g => ({ id: g, name: g })), genre, year,
-      language: '', languages: null, sort, sorts: ANIME_SORTS, qs: qs.toString(), chipQs
-    });
-  } catch (e) { aniDown(res, e); }
-}
 
 // CATEGORIES — every genre for movies, series and anime, plus languages
 router.get('/categories', async (req, res) => {
-  if (!tmdb.enabled()) return res.redirect('/browse');
+  if (!tmdb.enabled()) return res.redirect('/anime/browse');
   try {
     const [movie, tv] = await Promise.all([tmdb.genreList('movie'), tmdb.genreList('tv')]);
     const keep = list => list.filter(g => !SKIP_GENRES.has(g.name));
     const sections = [
-      { name: 'Movies', all: '/discover?type=movie', items: keep(movie).map(g => ({ id: g.id, name: g.name, href: `/discover?type=movie&genre=${g.id}` })) },
-      { name: 'Series', all: '/discover?type=tv', items: keep(tv).map(g => ({ id: g.id, name: g.name, href: `/discover?type=tv&genre=${g.id}` })) },
-      { name: 'Anime', all: '/discover?type=anime', items: [
-        { id: 7, name: 'Anime Movies', href: '/discover?type=anime-movie' },
-        ...anilist.GENRES.map((g, i) => ({ id: 13 * (i + 3), name: g, href: `/discover?type=anime&genre=${encodeURIComponent(g)}` }))
+      { name: 'Movies', all: '/movies', items: keep(movie).map(g => ({ id: g.id, name: g.name, href: `/movies?genre=${g.id}` })) },
+      { name: 'Series', all: '/series', items: keep(tv).map(g => ({ id: g.id, name: g.name, href: `/series?genre=${g.id}` })) },
+      { name: 'Anime', all: '/anime', items: [
+        { id: 7, name: 'Anime Movies', href: '/anime/browse?format=MOVIE' },
+        ...anilist.GENRES.map((g, i) => ({ id: 13 * (i + 3), name: g, href: `/anime/browse?genre=${encodeURIComponent(g)}` }))
       ] },
-      { name: 'Movies by language', all: null, items: Object.entries(tmdb.LANGS).map(([code, name], i) => ({ id: 31 * (i + 1), name, href: `/discover?type=movie&language=${code}` })) }
+      { name: 'Movies by language', all: null, items: Object.entries(tmdb.LANGS).map(([code, name], i) => ({ id: 31 * (i + 1), name, href: `/movies?language=${code}` })) }
     ];
     res.render('site/categories', { title: 'Categories', sections });
   } catch (e) { tmdbDown(res, e); }
 });
 
-// SEARCH — dedicated Cinejoy-style search page (empty state shows Trending Today)
+// SEARCH — trending titles until you type, then results as you go.
+// ?partial=1 returns just the results, ?partial=page just the next page of cards.
 router.get('/search', async (req, res) => {
-  const q = (req.query.q || '').trim();
+  const q = String(req.query.q || '').trim().slice(0, 100);
   const page = pageParam(req.query.page);
-  if (!q) {
-    let trendingItems = [];
-    if (tmdb.enabled()) {
-      try { trendingItems = (await tmdb.trending()).items || []; } catch {}
-    } else {
-      try { trendingItems = (await anilist.hub()).trending?.day || []; } catch {}
-    }
-    return res.render('site/search', {
-      title: 'Search',
-      q: '',
-      local: [],
-      anime: [],
-      items: [],
-      trending: trendingItems.slice(0, 20),
-      page: 1,
-      pages: 1,
-      total: 0,
-      qs: ''
-    });
-  }
-  if (!tmdb.enabled()) {
-    const like = `%${q}%`;
-    const local = page === 1
-      ? await localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like)
-      : [];
-    const animeRes = await anilist.list({ search: q, perPage: 24, page }).catch(() => ({ items: [], page: 1, pages: 1, total: 0 }));
-    return res.render('site/search', {
-      title: `Search: ${q}`, q, local, anime: animeRes.items || [],
-      items: [], trending: [], page: animeRes.page || 1, pages: animeRes.pages || 1, total: (local.length + (animeRes.total || 0)),
-      qs: new URLSearchParams({ q }).toString()
-    });
-  }
+  const none = { items: [], page: 1, pages: 1, total: 0 };
+  const within = (ms, p) => Promise.race([p, new Promise(r => setTimeout(r, ms, none))]).catch(e => {
+    console.error('Search source failed:', e.message);
+    return none;
+  });
+  const like = `%${q}%`;
   try {
-    const animePromise = page === 1
-      ? Promise.race([
-          anilist.list({ search: q, perPage: 12 }),
-          new Promise(resolve => setTimeout(() => resolve({ items: [] }), 2000))
-        ]).catch(() => ({ items: [] }))
-      : Promise.resolve({ items: [] });
-    const [result, animeRes] = await Promise.all([
-      tmdb.searchAll(q, page),
-      animePromise
-    ]);
-    const like = `%${q}%`;
-    const local = page === 1
-      ? await localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like)
-      : [];
-    res.render('site/search', {
-      title: `Search: ${q}`, q, local, anime: animeRes.items, ...result, trending: [],
-      qs: new URLSearchParams({ q }).toString()
-    });
+    let result = none, anime = [], local = [];
+    if (!q) {
+      result = tmdb.enabled() ? await tmdb.trendingToday() : { ...none, items: (await anilist.hub()).trending?.day || [] };
+    } else if (tmdb.enabled()) {
+      const first = page === 1;
+      let animeRes;
+      [result, animeRes, local] = await Promise.all([
+        tmdb.searchAll(q, page),
+        first ? within(1500, anilist.list({ search: q, perPage: 12 })) : none,
+        // Titles TMDB knows are in its results already; only add ones that exist nowhere else
+        first ? localCards(`SELECT ${CARD_COLS} FROM titles WHERE tmdb_id IS NULL AND anilist_id IS NULL AND (title LIKE ? OR director LIKE ? OR cast_members LIKE ?) ORDER BY rating DESC LIMIT 24`, like, like, like) : []
+      ]);
+      anime = animeRes.items;
+    } else {
+      [local, result] = await Promise.all([
+        localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like),
+        within(4000, anilist.list({ search: q, perPage: 24, page }))
+      ]);
+      anime = result.items;
+      result = none;
+    }
+    const data = {
+      title: q ? `Search: ${q}` : 'Search', q, local, anime, items: result.items,
+      // With more sections underneath, further pages load on a click, not by scrolling past
+      next: q && result.page < result.pages
+        ? `/search?${new URLSearchParams({ q, page: result.page + 1, ...((anime.length || local.length || req.query.click) && { click: 1 }) })}`
+        : null
+    };
+    res.render({ page: 'site/_grid_page', 1: 'site/_search_results' }[req.query.partial] || 'site/search', data);
   } catch (e) { tmdbDown(res, e); }
 });
 
@@ -498,34 +308,11 @@ router.get('/suggest', async (req, res) => {
   }
 });
 
-// BROWSE — your own CineBase catalogue
+// ON YOUR PLEX — the only part of the old catalogue page that is left
 router.get('/browse', async (req, res) => {
-  const where = [];
-  const p = {};
-  const q = (req.query.q || '').trim();
-  if (q) { where.push('(title LIKE @q OR director LIKE @q OR cast_members LIKE @q)'); p.q = `%${q}%`; }
-  if (['Movie', 'Series'].includes(req.query.type)) { where.push('type = @type'); p.type = req.query.type; }
-  if (req.query.genre) { where.push('genre = @genre'); p.genre = req.query.genre; }
-  if (req.query.language) { where.push('language = @language'); p.language = req.query.language; }
-  if (req.query.source === 'plex') where.push('plex_rating_key IS NOT NULL');
-  const sorts = { rating: 'rating DESC', new: 'id DESC', year: 'release_year DESC', title: 'title COLLATE NOCASE' };
-  const sort = sorts[req.query.sort] ? req.query.sort : 'rating';
-  const clause = where.length ? 'WHERE ' + where.join(' AND ') : '';
-  const [totalRow, genreRows, langRows] = await Promise.all([
-    db.get(`SELECT COUNT(*) c FROM titles ${clause}`, p),
-    db.all('SELECT DISTINCT genre FROM titles ORDER BY genre'),
-    db.all('SELECT DISTINCT language FROM titles ORDER BY language')
-  ]);
-  const total = totalRow.c;
-  const pages = Math.max(1, Math.ceil(total / BROWSE_PAGE_SIZE));
-  const page = Math.min(Math.max(1, parseInt(req.query.page, 10) || 1), pages);
-  const items = await db.all(`SELECT ${CARD_COLS} FROM titles ${clause} ORDER BY ${sorts[sort]}, id LIMIT @lim OFFSET @off`, { ...p, lim: BROWSE_PAGE_SIZE, off: (page - 1) * BROWSE_PAGE_SIZE });
-  const genres = genreRows.map(r => r.genre);
-  const languages = langRows.map(r => r.language);
-  const heading = q ? `Results for "${q}"` : req.query.type === 'Movie' ? 'Movies' : req.query.type === 'Series' ? 'Series' : req.query.genre || (req.query.source === 'plex' ? 'On Your Plex' : 'Your CineBase');
-  const qs = new URLSearchParams(req.query);
-  qs.delete('page');
-  res.render('site/browse', { title: heading, heading, items, total, page, pages, qs: qs.toString(), genres, languages, query: req.query, sort, q });
+  if (req.query.source !== 'plex' || !plex.enabled()) return res.redirect(301, req.query.type === 'Series' ? '/series' : '/movies');
+  const items = await db.all(`SELECT ${CARD_COLS} FROM titles WHERE plex_rating_key IS NOT NULL ORDER BY updated_at DESC LIMIT 200`);
+  res.render('site/browse', { title: 'On Your Plex', heading: 'On Your Plex', items, total: items.length, emptyMsg: 'Nothing from your Plex server yet.' });
 });
 
 // WATCHLIST — active profile's saved titles
@@ -546,20 +333,11 @@ router.get('/watchlist', async (req, res) => {
   }));
 
   res.render('site/browse', {
-    title: 'My Watchlist',
-    heading: 'My Watchlist',
+    title: 'My List',
+    heading: 'My List',
     items: mapped,
     total: mapped.length,
-    page: 1,
-    pages: 1,
-    qs: '',
-    genres: [],
-    languages: [],
-    query: {},
-    sort: 'new',
-    q: '',
-    showFilterbar: false,
-    emptyMsg: 'Your watchlist is empty. Add titles to watch them later!'
+    emptyMsg: 'Nothing saved yet. Use + on any title to keep it here.'
   });
 });
 
@@ -587,16 +365,7 @@ router.get('/history', async (req, res) => {
     heading: 'Continue Watching',
     items: mapped,
     total: mapped.length,
-    page: 1,
-    pages: 1,
-    qs: '',
-    genres: [],
-    languages: [],
-    query: {},
-    sort: 'new',
-    q: '',
-    showFilterbar: false,
-    emptyMsg: 'Your watch history is empty. Start streaming to track your progress!'
+    emptyMsg: 'Nothing watched yet. Titles you start show up here so you can pick up where you left off.'
   });
 });
 
@@ -939,7 +708,8 @@ router.get('/episodes/:tvId/:season', async (req, res) => {
 // DETAIL — a title in your CineBase
 router.get('/t/:id', async (req, res, next) => {
   const item = (await db.get('SELECT * FROM titles WHERE id = ?', req.params.id));
-  if (!item) return next();
+  // My List used to save TMDB series as /t/<tmdb id>; send those old links to the right page
+  if (!item) return tmdb.enabled() && /^\d+$/.test(req.params.id) ? res.redirect(`/tv/${req.params.id}`) : next();
   const similar = (await db.all(`SELECT ${CARD_COLS} FROM titles WHERE genre = ? AND id != ? ORDER BY rating DESC LIMIT 12`, item.genre, item.id));
   // Titles linked to AniList or TMDB get the cast row and, for series, the full season/episode picker
   let seasons = null, cast = [], initialEpisodes = null;

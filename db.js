@@ -107,7 +107,17 @@ const db = TURSO_URL ? tursoBackend() : localBackend();
 // schema steps and seeds must tolerate another instance having just done the same.
 const ignoreRace = re => e => { if (!re.test(e.message)) throw e; };
 
+// Bump when anything in init() changes. A database that is already at this version skips the ~25
+// round trips below, which is most of a serverless cold start.
+const SCHEMA_VERSION = `2026-12-22:${process.env.ADMIN_USERNAME || 'admin'}`;
+
 async function init() {
+  const at = await db.get("SELECT value FROM app_settings WHERE key = 'schema_version'").catch(e => {
+    if (/no such table/i.test(e.message)) return null; // first run
+    throw e;
+  });
+  if (at?.value === SCHEMA_VERSION) return;
+
   await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -136,6 +146,11 @@ async function init() {
       synopsis     TEXT,
       created_at   TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -329,6 +344,9 @@ async function init() {
         .catch(ignoreRace(/UNIQUE constraint/i));
     }
   }
+
+  await db.run(`INSERT INTO app_settings (key, value) VALUES ('schema_version', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value`, SCHEMA_VERSION);
 }
 
 let readyPromise = null;

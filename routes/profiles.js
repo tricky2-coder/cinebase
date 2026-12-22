@@ -1,6 +1,6 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { rateLimit } = require('express-rate-limit');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const db = require('../db');
 const tmdb = require('../services/tmdb');
 const anilist = require('../services/anilist');
@@ -23,7 +23,7 @@ const pinLimiter = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  keyGenerator: req => String(req.session?.user?.id || req.ip),
+  keyGenerator: req => String(req.session?.user?.id || ipKeyGenerator(req.ip)),
   handler: (req, res) => res.status(429).json({ error: 'Too many incorrect PIN attempts. Try again in 10 minutes.' })
 });
 

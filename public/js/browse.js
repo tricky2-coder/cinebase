@@ -1,0 +1,249 @@
+// Movies, Shows, Search and Calendar: filters, results and days swap in without a page reload.
+// Every control is a normal link or form too, so the pages still work if this script doesn't.
+(() => {
+  const { watchRows, closeDrops, store, toast, setAmbient, setAmbientFrom } = window.cb;
+  const withParam = (url, k, v) => { const u = new URL(url, location.href); u.searchParams.set(k, v); return u.pathname + u.search; };
+  // Only the newest request for a target may change the page
+  const latest = new Map();
+  async function load(name, url) {
+    latest.get(name)?.abort();
+    const ctl = new AbortController();
+    latest.set(name, ctl);
+    const res = await fetch(url, { signal: ctl.signal });
+    if (!res.ok) throw new Error(String(res.status));
+    if (res.redirected && new URL(res.url).pathname === '/login') { location.reload(); throw new Error('signed out'); }
+    const text = await res.text();
+    if (latest.get(name) !== ctl) throw new DOMException('superseded', 'AbortError');
+    return text;
+  }
+  const failed = e => { if (e.name !== 'AbortError') toast('Could not load that. Please try again.'); };
+
+  // ---------- More titles as you scroll ----------
+  const moreWatch = new IntersectionObserver(list => list.forEach(e => { if (e.isIntersecting) loadMore(e.target); }), { rootMargin: '1200px 0px' });
+  const watchMore = (scope = document) => scope.querySelectorAll('[data-more=""]').forEach(a => moreWatch.observe(a));
+  async function loadMore(a) {
+    if (a.classList.contains('is-busy')) return;
+    a.classList.add('is-busy');
+    moreWatch.unobserve(a);
+    try {
+      const res = await fetch(withParam(a.href, 'partial', 'page'));
+      if (!res.ok) throw new Error(String(res.status));
+      const t = document.createElement('template');
+      t.innerHTML = await res.text();
+      if (!a.isConnected) return;
+      const grid = a.parentElement;
+      // Lists shift while you scroll, so a title can come back on the next page
+      const have = new Set([...grid.querySelectorAll('.card-p')].map(c => c.getAttribute('href')));
+      t.content.querySelectorAll('.card-p').forEach(c => { if (have.has(c.getAttribute('href'))) c.remove(); });
+      a.replaceWith(t.content);
+      watchMore(grid);
+    } catch {
+      a.classList.remove('is-busy');
+      a.textContent = 'Could not load more. Try again';
+    }
+  }
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-more]');
+    if (a && !e.metaKey && !e.ctrlKey) { e.preventDefault(); loadMore(a); }
+  });
+  watchMore();
+
+  // ---------- Movies / Shows ----------
+  const browse = document.getElementById('browse-root');
+  if (browse) {
+    const years = form => {
+      const [a, b] = form.querySelectorAll('.range input');
+      let lo = +a.value, hi = +b.value;
+      if (lo > hi) [lo, hi] = [hi, lo];
+      return { a, b, lo, hi, min: +a.min, max: +a.max };
+    };
+    const paintRange = form => {
+      const { lo, hi, min, max } = years(form);
+      const range = form.querySelector('.range');
+      range.style.setProperty('--a', `${((lo - min) / (max - min)) * 100}%`);
+      range.style.setProperty('--b', `${((hi - min) / (max - min)) * 100}%`);
+      form.querySelector('[data-range-label]').textContent = lo === min && hi === max ? 'Any year'
+        : lo === hi ? String(lo) : lo === min ? `${hi} and earlier` : hi === max ? `${lo} and later` : `${lo} – ${hi}`;
+      form.querySelectorAll('[data-years]').forEach(c => c.classList.toggle('on', c.dataset.years === `${lo}-${hi}`));
+    };
+    const formUrl = form => {
+      const p = new URLSearchParams([...new FormData(form)].filter(([, v]) => v));
+      const { lo, hi, min, max } = years(form);
+      p.delete('from'); p.delete('to');
+      if (lo > min) p.set('from', lo);
+      if (hi < max) p.set('to', hi);
+      const s = p.toString();
+      return form.getAttribute('action') + (s ? `?${s}` : '');
+    };
+    const ready = () => { browse.querySelectorAll('[data-browse-form]').forEach(paintRange); watchRows(browse); watchMore(browse); };
+
+    const go = async (url, push = true) => {
+      closeDrops();
+      browse.classList.add('is-loading');
+      try {
+        const html = await load('browse', withParam(url, 'partial', 'grid'));
+        browse.innerHTML = html;
+        if (push) history.pushState({ browse: true }, '', url);
+        document.title = `${browse.querySelector('.b-title .drop-btn')?.textContent.trim() || 'Browse'} · CineBase`;
+        ready();
+        const top = browse.getBoundingClientRect().top + scrollY - 84;
+        if (scrollY > top) scrollTo({ top, behavior: 'instant' });
+        browse.classList.remove('is-loading');
+      } catch (e) {
+        failed(e);
+        if (e.name !== 'AbortError') browse.classList.remove('is-loading');
+      }
+    };
+    browse.addEventListener('click', e => {
+      const a = e.target.closest('a[data-browse], a.theme-tile');
+      if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(a.getAttribute('href')); return; }
+      const decade = e.target.closest('[data-years]');
+      if (decade) {
+        const form = decade.closest('form');
+        const { a: from, b: to, min, max } = years(form);
+        const [lo, hi] = decade.classList.contains('on') ? [min, max] : decade.dataset.years.split('-');
+        from.value = lo; to.value = hi;
+        paintRange(form);
+        count(form);
+      }
+    });
+    browse.addEventListener('submit', e => {
+      if (!e.target.matches('[data-browse-form]')) return;
+      e.preventDefault();
+      go(formUrl(e.target));
+    });
+    // The button says how many titles the current choices would show
+    let countTimer = null;
+    const count = form => {
+      clearTimeout(countTimer);
+      countTimer = setTimeout(async () => {
+        const btn = form.querySelector('[data-show-count]');
+        const noun = btn.textContent.trim().split(' ').pop();
+        try {
+          const { total, more } = JSON.parse(await load('count', withParam(formUrl(form), 'partial', 'count')));
+          btn.textContent = `Show ${more ? '10,000+' : total.toLocaleString('en-US')} ${noun}`;
+        } catch { /* the button still works without a number */ }
+      }, 300);
+    };
+    browse.addEventListener('input', e => {
+      const form = e.target.closest('[data-browse-form]');
+      if (!form) return;
+      paintRange(form);
+      count(form);
+    });
+    addEventListener('popstate', () => go(location.pathname + location.search, false));
+    browse.querySelectorAll('[data-browse-form]').forEach(paintRange);
+  }
+
+  // ---------- Search ----------
+  const input = document.getElementById('search-q');
+  if (input) {
+    const form = document.getElementById('search-form'), out = document.getElementById('search-results');
+    const clear = document.getElementById('search-clear'), recents = document.getElementById('search-recents');
+    const KEY = 'cb_recent_searches';
+    const read = () => { try { return JSON.parse(store.get(KEY) || '[]').filter(x => typeof x === 'string'); } catch { return []; } };
+    const drawRecents = () => {
+      const list = read();
+      recents.replaceChildren(...list.map(q => {
+        const chip = document.createElement('span');
+        chip.className = 'recent';
+        const again = document.createElement('button');
+        again.type = 'button';
+        again.textContent = q;
+        again.onclick = () => { input.value = q; search(0); };
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.setAttribute('aria-label', `Forget ${q}`);
+        x.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+        x.onclick = () => { store.set(KEY, JSON.stringify(read().filter(r => r !== q))); drawRecents(); };
+        chip.append(again, x);
+        return chip;
+      }));
+      recents.hidden = !list.length;
+    };
+    const remember = () => {
+      const q = input.value.trim();
+      if (q.length < 2) return;
+      store.set(KEY, JSON.stringify([q, ...read().filter(r => r.toLowerCase() !== q.toLowerCase())].slice(0, 6)));
+      drawRecents();
+    };
+    let shown = input.value.trim(), timer = null;
+    const search = (delay = 260) => {
+      const q = input.value.trim();
+      clear.hidden = !input.value;
+      clearTimeout(timer);
+      if (q === shown) { latest.get('search')?.abort(); out.classList.remove('is-loading'); return; }
+      if (q.length === 1) return;
+      timer = setTimeout(async () => {
+        const url = q ? `/search?${new URLSearchParams({ q })}` : '/search';
+        out.classList.add('is-loading');
+        try {
+          out.innerHTML = await load('search', withParam(url, 'partial', '1'));
+          shown = q;
+          history.replaceState(null, '', url);
+          document.title = `${q ? `Search: ${q}` : 'Search'} · CineBase`;
+          watchMore(out);
+          setAmbientFrom(out.querySelector('.card-p[data-pv-img]'));
+          out.classList.remove('is-loading');
+        } catch (e) {
+          failed(e);
+          if (e.name !== 'AbortError') out.classList.remove('is-loading');
+        }
+      }, delay);
+    };
+    input.addEventListener('input', () => search());
+    form.addEventListener('submit', e => { e.preventDefault(); remember(); search(0); if (matchMedia('(hover: none)').matches) input.blur(); });
+    clear.addEventListener('click', () => { input.value = ''; search(0); input.focus(); });
+    out.addEventListener('click', e => { if (e.target.closest('.card-p')) remember(); }); // you found it: worth remembering
+    drawRecents();
+    if (shown) input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  // ---------- Calendar ----------
+  const cal = document.getElementById('cal-body');
+  if (cal) {
+    let filter = store.get('cb_cal_filter') || 'all';
+    const days = [...document.querySelectorAll('.cal-day')], filters = [...document.querySelectorAll('[data-cal-filter]')];
+    if (!filters.some(b => b.dataset.calFilter === filter)) filter = 'all';
+    const paint = () => {
+      filters.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.calFilter === filter)));
+      cal.querySelectorAll('[data-cal-group]').forEach(g => { g.hidden = filter !== 'all' && g.dataset.calGroup !== filter; });
+      cal.querySelectorAll('[data-time]').forEach(t => {
+        t.textContent = new Date(t.dataset.time * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      });
+    };
+    const html = new Map();
+    const fetchDay = date => {
+      if (!html.has(date)) {
+        html.set(date, fetch(`/calendar/day/${date}`).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.text(); })
+          .catch(e => { html.delete(date); throw e; }));
+      }
+      return html.get(date);
+    };
+    let want = cal.dataset.date;
+    const show = async (date, push) => {
+      want = date;
+      days.forEach(d => (d.dataset.day === date ? d.setAttribute('aria-current', 'date') : d.removeAttribute('aria-current')));
+      cal.classList.add('is-loading');
+      try {
+        const body = await fetchDay(date);
+        if (want !== date) return;
+        cal.innerHTML = body;
+        cal.dataset.date = date;
+        if (push) history.replaceState(null, '', `/calendar?d=${date}`);
+        paint();
+        setAmbient(cal.querySelector('.cal-item img')?.src);
+      } catch { if (want === date) toast('Could not load that day. Please try again.'); }
+      if (want === date) cal.classList.remove('is-loading');
+    };
+    days.forEach(d => {
+      d.addEventListener('click', e => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); show(d.dataset.day, true); } });
+      d.addEventListener('pointerenter', () => fetchDay(d.dataset.day).catch(() => {}));
+    });
+    filters.forEach(b => b.addEventListener('click', () => { filter = b.dataset.calFilter; store.set('cb_cal_filter', filter); paint(); }));
+    if (cal.querySelector('[data-cal-load]')) {
+      cal.innerHTML = `<span class="sk sk-h" style="margin-bottom:24px"></span><div class="cal-list">${'<span class="sk" style="height:112px"></span>'.repeat(8)}</div>`;
+      show(want, false);
+    } else paint();
+  }
+})();

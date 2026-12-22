@@ -1,0 +1,2 @@
+<% items.forEach(c => { %><%- include('_card', { c, noType: typeof media !== 'undefined' }) %><% }) %>
+<% if (next) { %><a class="more" data-more="<%= next.includes('click=1') ? 'click' : '' %>" href="<%= next %>" rel="next">Load more</a><% } %>

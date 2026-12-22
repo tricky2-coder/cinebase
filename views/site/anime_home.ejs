@@ -1,112 +1,27 @@
 <%- include('_head') %>
+<h1 class="sr-only">Anime</h1>
+<% const heroItems = hub.hero || []; %>
+<% if (heroItems.length) { %><%- include('_hero', { slides: heroItems, badge: 'in Anime today', compact: false }) %><% } %>
 
-<% const heroItems = (hub.hero || []); %>
-<% if (heroItems.length) { %>
-<section class="hero" id="hero">
-  <% heroItems.forEach((h, i) => { %>
-  <article class="slide <%= i === 0 ? 'on' : '' %>" style="<%= h.backdrop_url ? `--img:url('${h.backdrop_url}')` : '' %>" data-i="<%= i %>">
-    <div class="slide-bg <%= h.backdrop_url ? '' : 'fb' %>" style="--h:<%= (h.id * 47) % 360 %>"></div>
-    <div class="slide-body">
-      <h1 data-an-title data-en="<%= h.title_en %>" data-jp="<%= h.title_jp %>"><%= h.title_en %></h1>
-      <p class="cj-hero-meta">
-        <% if (h.rating) { %><span><span class="cj-meta-star">★</span> <%= h.rating %></span><span class="cj-meta-dot">•</span><% } %>
-        <% if (h.release_year) { %><span><%= h.release_year %></span><span class="cj-meta-dot">•</span><% } %>
-        <span><%= ['Anime', h.format_label || 'TV', h.episodes_total ? `${h.episodes_total} ep` : null].filter(Boolean).join(' · ') %></span>
-      </p>
-      <div class="cj-rank-badge">
-        <span class="cj-rank-badge-num">#<%= i + 1 %></span>
-        <span>in Anime today</span>
-      </div>
-      <% if (h.synopsis) { %><p class="lede"><%= h.synopsis %></p><% } %>
-      <div class="cta">
-        <a class="sbtn sbtn-play" href="<%= h.href %>#watch">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
-          Play
-        </a>
-        <div class="cj-joined-pill">
-          <a href="/anime/random" class="cj-joined-btn" title="Random anime" aria-label="Random anime">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
-          </a>
-          <span class="cj-joined-sep" aria-hidden="true"></span>
-          <a href="<%= h.href %>" class="cj-joined-btn" title="More info" aria-label="More info">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
-          </a>
-        </div>
-        <% if (h.trailer_key) { %><button class="sbtn sbtn-glass" data-trailer="<%= h.trailer_key %>">Trailer</button><% } %>
-      </div>
-    </div>
-  </article>
-  <% }) %>
-  <% if (heroItems.length > 1) { %>
-  <div class="dots"><% heroItems.forEach((h, i) => { %><button class="<%= i === 0 ? 'on' : '' %>" data-i="<%= i %>" aria-label="Show <%= h.title_en %>"></button><% }) %></div>
-  <% } %>
-</section>
-<% } %>
-
-<div class="rows an-rows">
+<main class="rows an-rows<%= heroItems.length ? '' : ' rows-top' %>">
   <%- include('_anime_subnav') %>
 
-  <!-- 1. Netflix-style Top 10 Anime Row (unified with Home Top 10) -->
-  <% if ((hub.trending?.day || []).length) { %>
-  <section class="row">
-    <div class="row-head">
-      <h2>Top 10 in Anime Today</h2>
-      <a href="/anime/browse?sort=trending">See all ›</a>
-    </div>
-    <div class="row-body">
-      <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
-      <div class="track cj-top10-track">
-        <% hub.trending.day.slice(0, 10).forEach((c, idx) => { %>
-        <a class="cj-top10-card card-p <%= idx + 1 >= 10 ? 'is-rank-10' : '' %>" href="<%= c.href %>"
-           data-pv-title="<%= c.title_en %>"
-           data-pv-meta="<%= [c.release_year, c.format_label, c.rating ? `★ ${c.rating}` : null].filter(Boolean).join(' · ') %>"
-           data-pv-media="anime"
-           data-pv-id="<%= c.anilist_id %>"
-           <% if (c.trailer_key) { %>data-pv-yt="<%= c.trailer_key %>"<% } %>
-           <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
-          <svg class="cj-top10-svg" viewBox="0 0 <%= idx + 1 >= 10 ? 156 : 92 %> 170" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-            <text x="<%= idx + 1 >= 10 ? 150 : 88 %>" y="158" text-anchor="end" class="cj-top10-glyph"><%= idx + 1 %></text>
-          </svg>
-          <div class="poster cj-top10-poster">
-            <% if (c.poster_url) { %>
-              <img src="<%= c.poster_url %>" alt="<%= c.title_en %>" loading="lazy" decoding="async">
-            <% } else { %>
-              <div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title_en %></span></div>
-            <% } %>
-            <div class="cj-card-overlay" aria-hidden="true">
-              <span class="cj-play-circle"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg></span>
-              <span class="cj-ov-title" data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"><%= c.title_en %></span>
-              <span class="cj-ov-meta"><%= c.release_year %><% if (c.rating) { %> · <span class="cj-ov-star">★ <%= c.rating %></span><% } %></span>
-            </div>
-          </div>
-          <div class="p-meta cj-top10-meta">
-            <b data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"><%= c.title_en %></b>
-            <small><%= [c.format_label, c.episodes_aired ? `EP ${c.episodes_aired}` : c.release_year].filter(Boolean).join(' · ') %></small>
-          </div>
-        </a>
-        <% }) %>
-      </div>
-      <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
-    </div>
-  </section>
-  <% } %>
+  <% if ((hub.trending?.day || []).length) { %><%- include('_top10', { items: hub.trending.day, name: 'Top 10 in Anime Today', link: '/anime/browse?sort=trending' }) %><% } %>
 
-  <!-- 2. Airing Today Preview Row linking straight to full /anime/schedule -->
+  <!-- Airing today, linking to the full anime calendar -->
   <% if ((todaySchedule || []).length) { %>
   <section class="row">
     <div class="row-head">
-      <h2>Airing Today</h2>
-      <a href="/anime/schedule">Full weekly schedule ›</a>
+      <h2><a class="cj-row-link" href="/anime/schedule">Airing Today<%- icon('right', 20) %></a></h2>
+      <a href="/anime/schedule" class="cj-see-all">Anime calendar</a>
     </div>
     <div class="row-body">
-      <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
+      <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
       <div class="track an-today-track">
         <% todaySchedule.forEach(ep => { %>
         <a class="an-today-card" href="<%= ep.href %>" data-today-airing="<%= ep.airingAt %>">
           <div class="an-today-thumb">
-            <% if (ep.backdrop_url || ep.poster_url) { %>
-              <img src="<%= ep.backdrop_url || ep.poster_url %>" alt="<%= ep.title_en %>" loading="lazy" decoding="async">
-            <% } %>
+            <% if (ep.backdrop_url || ep.poster_url) { %><img src="<%= ep.backdrop_url || ep.poster_url %>" alt="" loading="lazy" decoding="async"><% } %>
             <span class="an-today-badge" data-today-badge>EP <%= ep.episode %></span>
             <span class="an-today-time" data-local-time="<%= ep.airingAt %>">--:--</span>
           </div>
@@ -117,53 +32,33 @@
         </a>
         <% }) %>
       </div>
-      <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+      <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
     </div>
   </section>
   <% } %>
 
-  <!-- 3. Standard Netflix-style Horizontal Poster Rows -->
   <%
-    const netflixRows = [
+    [
       { name: 'Currently Airing', link: '/anime/browse?status=RELEASING', items: hub.latest || [] },
       { name: 'New Releases', link: '/anime/browse?sort=newest', items: hub.newest || [] },
       { name: 'Anime Movies', link: '/anime/browse?format=MOVIE', items: hub.movies || [] },
       { name: 'Most Popular', link: '/anime/browse?sort=popular', items: hub.trending?.week || [] },
       { name: 'Top Rated All-Time', link: '/anime/browse?sort=rating', items: hub.trending?.month || [] },
       { name: 'Upcoming Anime', link: '/anime/browse?status=NOT_YET_RELEASED', items: hub.upcoming || [] }
-    ];
-  %>
-  <% netflixRows.forEach(r => { %>
-    <% if (r.items.length) { %>
-    <section class="row">
-      <div class="row-head"><h2><%= r.name %></h2><a href="<%= r.link %>">See all ›</a></div>
-      <div class="row-body">
-        <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
-        <div class="track">
-          <% r.items.forEach(c => { %>
-            <% const card = { ...c, type: c.format === 'MOVIE' ? 'Anime Movie' : (c.is_airing ? 'Airing' : c.format_label || 'Anime') }; %>
-            <%- include('_card', { c: card }) %>
-          <% }) %>
-        </div>
-        <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
-      </div>
-    </section>
-    <% } %>
-  <% }) %>
+    ].filter(r => r.items.length).forEach(r => {
+      const items = r.items.map(c => ({ ...c, type: c.format === 'MOVIE' ? 'Movie' : c.format_label || 'Anime' }));
+  %><%- include('_row', { r: { ...r, items, text: true } }) %><% }) %>
 
-  <!-- 4. Browse by Genre Pills -->
   <section class="row an-genres-row">
     <div class="row-head">
       <h2>Browse by Genre</h2>
-      <a href="/anime/browse">All anime ›</a>
+      <a href="/anime/browse" class="cj-see-all">All anime</a>
     </div>
     <div class="an-genres-list">
-      <% (genres || []).forEach(g => { %>
-      <a href="/anime/browse?genre=<%= encodeURIComponent(g) %>" class="cat-chip"><%= g %></a>
-      <% }) %>
+      <% (genres || []).forEach(g => { %><a href="/anime/browse?genre=<%= encodeURIComponent(g) %>" class="cat-chip"><%= g %></a><% }) %>
     </div>
   </section>
-</div>
+</main>
 
-<script src="/js/anime.js?v=cj4" defer></script>
+<script src="/js/anime.js?v=<%= v %>" defer></script>
 <%- include('_foot') %>

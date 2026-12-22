@@ -15,6 +15,8 @@ const SqlStore = require('./services/session-store');
 const { requireUser, requireAdmin } = require('./middleware/auth');
 const tmdb = require('./services/tmdb');
 const plex = require('./services/plex');
+const appSettings = require('./services/app-settings');
+const assetVersion = require('./services/asset-version');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -54,9 +56,12 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(methodOverride('_method'));
 app.use(express.static(path.join(__dirname, 'public'), {
-  maxAge: IS_PROD ? '7d' : '1h',
-  etag: true
+  etag: true,
+  // Versioned files (?v=…) never change; everything else is checked again after a while
+  setHeaders: res => res.set('Cache-Control', res.req.query.v ? 'public, max-age=31536000, immutable' : `public, max-age=${IS_PROD ? 604800 : 3600}`)
 }));
+app.locals.v = assetVersion; // for asset links in every view
+app.locals.icon = require('./services/icons');
 
 // Safe default view locals on every incoming request
 app.use((req, res, next) => {
@@ -66,6 +71,7 @@ app.use((req, res, next) => {
   res.locals.flash = null;
   res.locals.path = req.path || '/';
   res.locals.showWhosWatching = false;
+  res.locals.christmas = false;
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
   res.locals.kariApiUrl = (process.env.KARI_API_URL || '').trim().replace(/\/+$/, '');
@@ -91,7 +97,7 @@ app.use(session({
 }));
 
 // Re-read the signed-in account on page/profile requests (skip redundant DB round-trips on high-frequency media/stream/proxy endpoints)
-const LIGHT_ENDPOINTS_RE = /^\/(?:api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/skip$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$)/;
+const LIGHT_ENDPOINTS_RE = /^\/(?:rows$|calendar\/day\/|api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/skip$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$)/;
 app.use(async (req, res, next) => {
   if (req.session.user && !LIGHT_ENDPOINTS_RE.test(req.path)) {
     const [fresh, profilesList] = await Promise.all([
@@ -121,7 +127,8 @@ app.use(async (req, res, next) => {
 });
 
 // Flash messages + current user + active profile available in every view
-app.use((req, res, next) => {
+app.use(async (req, res, next) => {
+  res.locals.christmas = await appSettings.christmas();
   res.locals.user = req.session.user || null;
   res.locals.activeProfile = req.session.activeProfile || null;
   res.locals.userProfiles = res.locals.userProfiles || [];
@@ -144,6 +151,7 @@ app.use('/titles', requireAdmin, require('./routes/titles'));
 app.use('/users', requireAdmin, require('./routes/users'));
 app.use('/plex', requireAdmin, require('./routes/plex'));
 app.use('/', require('./routes/profiles'));
+app.use('/', requireUser, require('./routes/catalogue')); // home, movies, series, calendar
 app.use('/', requireUser, require('./routes/site')); // the movie site — any signed-in account
 
 app.use((req, res) => res.status(404).render('error', { title: 'Not found', message: 'Page not found.' }));

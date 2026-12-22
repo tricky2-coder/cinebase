@@ -152,50 +152,6 @@ body[data-an-lang="jp"] .an-lang-thumb { transform: translateX(100%); }
 }
 
 /* ---------- Netflix-style Top 10 Row with Giant Rank Numerals ---------- */
-.an-top10-track {
-  grid-auto-columns: clamp(238px, 22vw, 286px) !important;
-  gap: 22px !important;
-}
-.an-top10-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-items: end;
-  gap: 0;
-}
-.an-top10-num {
-  grid-row: 1;
-  grid-column: 1;
-  min-width: 58px;
-  text-align: right;
-  font-family: 'Bebas Neue', 'Inter', sans-serif;
-  font-size: clamp(6.6rem, 9.2vw, 8.8rem);
-  line-height: 0.78;
-  letter-spacing: -0.02em;
-  color: #0b0b0e;
-  -webkit-text-stroke: 3px rgba(255, 255, 255, 0.62);
-  margin-right: -8px;
-  padding-bottom: 4px;
-  z-index: 1;
-  user-select: none;
-  pointer-events: none;
-  transition: -webkit-text-stroke-color 0.2s ease, transform 0.2s ease;
-}
-.an-top10-card:hover .an-top10-num {
-  -webkit-text-stroke-color: var(--gold);
-  transform: translateX(-4px);
-}
-.an-top10-poster {
-  grid-row: 1;
-  grid-column: 2;
-  position: relative;
-  z-index: 2;
-}
-.an-top10-meta {
-  grid-row: 2;
-  grid-column: 2;
-}
 
 /* ---------- Airing Today Horizontal Preview Row ---------- */
 .an-today-track {

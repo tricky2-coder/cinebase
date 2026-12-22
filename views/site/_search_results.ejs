@@ -1,0 +1,15 @@
+<%
+  const groups = q
+    ? [['Movies & shows', items, next], ['Anime', anime, null], ['Also in your library', local, null]]
+    : [['Trending Today', items, null]];
+  const shown = groups.filter(g => g[1].length);
+%>
+<% if (!shown.length) { %>
+<p class="empty-s"><% if (q) { %>No results for &ldquo;<%= q %>&rdquo;. Check the spelling, or try a shorter title.<% } else { %>Start typing to search.<% } %></p>
+<% } %>
+<% shown.forEach(([name, list, more]) => { %>
+<section class="search-group">
+  <div class="b-subrow"><h2 class="b-sub"><%= name %></h2><% if (name === 'Anime') { %><a href="/anime/browse?q=<%= encodeURIComponent(q) %>">See all</a><% } else if (!q && tmdbEnabled) { %><a class="pill" href="/surprise" data-no-prefetch><%- icon('shuffle', 15) %><span>Surprise me</span></a><% } %></div>
+  <div class="grid"><%- include('_grid_page', { items: list, next: more }) %></div>
+</section>
+<% }) %>

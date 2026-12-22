@@ -1,46 +1,10 @@
 <%- include('_head') %>
-<main class="s-page">
-  <div class="browse-head">
-    <h1><%= heading %></h1>
-    <p class="muted-s"><%= total %> title<%= total === 1 ? '' : 's' %></p>
+<main class="b-page">
+  <div class="b-head">
+    <h1 class="b-title"><%= heading %></h1>
+    <p class="b-count"><%= total %> title<%= total === 1 ? '' : 's' %></p>
   </div>
-  <% if (typeof showFilterbar === 'undefined' || showFilterbar) { %>
-  <form class="filterbar" method="GET" action="/browse">
-    <% if (q) { %><input type="hidden" name="q" value="<%= q %>"><% } %>
-    <% if (query.source) { %><input type="hidden" name="source" value="<%= query.source %>"><% } %>
-    <select name="type" aria-label="Type">
-      <option value="">All types</option>
-      <option <%= query.type === 'Movie' ? 'selected' : '' %>>Movie</option>
-      <option <%= query.type === 'Series' ? 'selected' : '' %>>Series</option>
-    </select>
-    <select name="genre" aria-label="Genre">
-      <option value="">All genres</option>
-      <% genres.forEach(g => { %><option <%= query.genre === g ? 'selected' : '' %>><%= g %></option><% }) %>
-    </select>
-    <select name="language" aria-label="Language">
-      <option value="">All languages</option>
-      <% languages.forEach(l => { %><option <%= query.language === l ? 'selected' : '' %>><%= l %></option><% }) %>
-    </select>
-    <select name="sort" aria-label="Sort">
-      <option value="rating" <%= sort === 'rating' ? 'selected' : '' %>>Top rated</option>
-      <option value="new" <%= sort === 'new' ? 'selected' : '' %>>Recently added</option>
-      <option value="year" <%= sort === 'year' ? 'selected' : '' %>>Newest release</option>
-      <option value="title" <%= sort === 'title' ? 'selected' : '' %>>A–Z</option>
-    </select>
-    <noscript><button class="sbtn sbtn-glass" type="submit">Apply</button></noscript>
-    <% if (Object.keys(query).length) { %><a href="/browse" class="clear">Clear</a><% } %>
-  </form>
-  <% } %>
-  <div class="grid">
-    <% items.forEach(c => { %><%- include('_card', { c }) %><% }) %>
-  </div>
-  <% if (!items.length) { %><p class="empty-s"><%= typeof emptyMsg !== 'undefined' && emptyMsg ? emptyMsg : 'Nothing matches.' %> <a href="/discover">Discover titles</a></p><% } %>
-  <% if (pages > 1) { %>
-  <nav class="s-pager" aria-label="Pagination">
-    <% if (page > 1) { %><a class="sbtn sbtn-glass" href="?<%= qs %>&page=<%= page - 1 %>">‹ Prev</a><% } %>
-    <span>Page <%= page %> of <%= pages %></span>
-    <% if (page < pages) { %><a class="sbtn sbtn-glass" href="?<%= qs %>&page=<%= page + 1 %>">Next ›</a><% } %>
-  </nav>
-  <% } %>
+  <% if (items.length) { %><div class="grid"><% items.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
+  <% } else { %><p class="empty-s"><%= emptyMsg %> <a href="/movies">Find something to watch</a></p><% } %>
 </main>
 <%- include('_foot') %>

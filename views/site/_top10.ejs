@@ -1,0 +1,27 @@
+<%# items: up to ten cards · name · link (optional) %>
+<section class="row">
+  <div class="row-head"><h2><%= name %></h2><% if (link) { %><a href="<%= link %>" class="cj-see-all">See all</a><% } %></div>
+  <div class="row-body">
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+    <div class="track t10-track">
+      <% items.slice(0, 10).forEach((c, i) => {
+        const n = i + 1;
+        const w = n === 10 ? 158 : n === 1 ? 72 : 92; // every rank is drawn at the same height; only the width differs
+      %>
+      <a class="t10 card-p" href="<%= c.href || `/t/${c.id}` %>" aria-label="Number <%= n %>: <%= c.title %>"
+        data-pv-title="<%= c.title_en || c.title %>"
+        data-pv-meta="<%= [c.release_year, c.format_label || c.type, c.rating ? `★ ${c.rating}` : null].filter(Boolean).join(' · ') %>"
+        data-pv-media="<%= c.anilist_id ? 'anime' : (c.href && c.href.startsWith('/tv/') ? 'tv' : 'movie') %>"
+        <% if (c.anilist_id || c.tmdb_id) { %>data-pv-id="<%= c.anilist_id || c.tmdb_id %>"<% } %>
+        <% if (c.trailer_key) { %>data-pv-yt="<%= c.trailer_key %>"<% } %>
+        <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
+        <svg class="t10-num" viewBox="0 0 <%= w %> 142" style="--r:<%= (w / 142).toFixed(4) %>" aria-hidden="true"><text x="<%= w / 2 %>" y="138" text-anchor="middle"><%= n %></text></svg>
+        <div class="poster">
+          <% if (c.poster_url) { %><img src="<%= c.poster_url %>" alt="" loading="lazy" decoding="async"><% } else { %><div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div><% } %>
+        </div>
+      </a>
+      <% }) %>
+    </div>
+    <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
+  </div>
+</section>

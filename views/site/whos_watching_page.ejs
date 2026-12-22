@@ -4,8 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= title %> · CineBase</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400..900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/css/site.css">
   <style>
     body.ww-standalone-page {
@@ -34,9 +35,9 @@
       will-change: transform;
     }
     .ww-standalone-brand {
-      font-family: 'Bebas Neue', sans-serif;
+      font-family: 'Inter', system-ui, sans-serif; font-weight: 900;
       font-size: 2rem;
-      letter-spacing: .08em;
+      letter-spacing: -.075em;
       color: var(--gold, #f5b301);
       text-decoration: none;
       line-height: 1;
@@ -92,7 +93,7 @@
 </head>
 <body class="site ww-standalone-page">
   <header class="ww-standalone-header">
-    <a href="/" class="ww-standalone-brand">CINEBASE</a>
+    <a href="/" class="ww-standalone-brand">CB</a>
   </header>
 
   <%- include('_whos_watching', { standalone: true }) %>

@@ -1,0 +1,15 @@
+<%# items: titles this profile has started. Clicking a card resumes it; data-info is its title page. %>
+<% items.forEach(c => {
+  const ep = c.type !== 'Movie' && c.episode ? (c.type === 'Anime' ? `Episode ${c.episode}` : `S${c.season || 1} E${c.episode}`) : '';
+  const left = c.duration_seconds > 0 ? Math.round((c.duration_seconds - c.progress_seconds) / 60) : 0;
+  const facts = [ep || c.type, left > 0 ? `${left >= 60 ? `${Math.floor(left / 60)}h ${left % 60}m` : `${left} min`} left` : ''].filter(Boolean).join(' · ');
+  const watch = watchHref(c.href, c.type === 'Movie' ? null : c.season, c.type === 'Movie' ? null : c.episode);
+%>
+<div class="cw-item">
+  <a class="card-p" href="<%= watch %>" data-watch="<%= watch %>" data-info="<%= c.href %>" data-pv-title="<%= c.title %>" data-pv-meta="<%= facts %>"<% if (c.backdrop_url || c.poster_url) { %> data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
+    <%- include('_poster', { c }) %>
+    <div class="p-meta"><b><%= c.title %></b><small><span><%= facts %></span></small></div>
+  </a>
+  <button type="button" class="cw-x" data-href="<%= c.href %>" aria-label="Remove <%= c.title %>" title="Remove"><%- icon('close', 20) %></button>
+</div>
+<% }) %>

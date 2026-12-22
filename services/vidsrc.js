@@ -183,4 +183,13 @@ function player(item, { seasons = null, tvId = null, initialEpisodes = null } = 
   };
 }
 
-module.exports = { domains, player, VIDY };
+// A title page address -> its player page, at an episode when one is given.
+// Anime pages number episodes straight through, everything else has season and episode.
+function watchHref(href, season, episode) {
+  const path = String(href || '/').split(/[?#]/)[0];
+  if (!/^\/(m|tv|a|t)\/\d+$/.test(path)) return path;
+  if (!episode) return `/watch${path}`;
+  return `/watch${path}/${path.startsWith('/a/') ? '' : `${season || 1}/`}${episode}`;
+}
+
+module.exports = { domains, player, watchHref, VIDY };

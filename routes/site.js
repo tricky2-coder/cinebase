@@ -37,6 +37,12 @@ const tmdbDown = (res, e) => {
   console.error('TMDB request failed:', e.message);
   res.status(502).render('error', { title: 'TMDB unavailable', message: 'Could not load titles from TMDB right now. Please try again.' });
 };
+// The promise's value, or null if it fails or takes longer than `ms`
+const within = (ms, p) => Promise.race([
+  Promise.resolve(p).catch(e => { console.error('Page extra failed:', e.message); return null; }),
+  new Promise(r => setTimeout(r, ms, null))
+]);
+const animeArt = item => tmdb.animeArt(item.title_en || item.title, item.release_year, /Movie$/.test(item.type));
 const pageParam = (v, max = 500) => Math.min(Math.max(1, parseInt(v, 10) || 1), max);
 const localCards = (sql, ...args) => db.all(sql, ...args);
 
@@ -91,9 +97,12 @@ router.get('/anime', async (req, res) => {
       })
     ]);
     const todayItems = schedRes?.days?.[schedRes.todayIndex]?.items || [];
+    // AniList's banners are too narrow for a full-height slide: use TMDB's picture and logo where the show is there too
+    const art = await Promise.all(hubData.hero.map(h => (tmdb.enabled() ? within(1200, animeArt(h)) : null)));
+    const hero = hubData.hero.map((h, i) => (art[i] ? { ...h, backdrop_url: art[i].backdrop_url, logo_url: art[i].logo_url } : h));
     res.render('site/anime_home', {
       title: 'Anime',
-      hub: hubData,
+      hub: { ...hubData, hero },
       todaySchedule: todayItems,
       schedule: schedRes,
       genres: anilist.GENRES,
@@ -168,18 +177,23 @@ async function renderAnimeBrowse(req, res, { type = 'anime', basePath = '/anime/
   const allowedStatuses = ['RELEASING', 'FINISHED', 'NOT_YET_RELEASED'];
   const rawStatus = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : '';
   const status = allowedStatuses.includes(rawStatus) ? rawStatus : '';
+  const rawSeason = String(req.query.season || '').toUpperCase();
+  const season = anilist.SEASONS.includes(rawSeason) ? rawSeason : '';
   const sort = ANIME_SORTS[req.query.sort] ? req.query.sort : 'popular';
   const search = (req.query.q || '').trim().slice(0, 120);
   const page = pageParam(req.query.page);
 
   try {
-    const result = await anilist.browseHub({ sort, genre, format: format || undefined, year, status: status || undefined, search: search || undefined, page, perPage: 24 });
-    const heading = search ? `Results for "${search}"` : [genre, format === 'MOVIE' ? 'Anime Movies' : 'Anime Catalogue'].filter(Boolean).join(' ') + (year ? ` (${year})` : '');
+    const result = await anilist.browseHub({ sort, genre, format: format || undefined, year, season, status: status || undefined, search: search || undefined, page, perPage: 24 });
+    const heading = search ? `Results for "${search}"` : season
+      ? [season[0] + season.slice(1).toLowerCase(), year, genre, format === 'MOVIE' ? 'Anime Movies' : 'Anime'].filter(Boolean).join(' ')
+      : [genre, format === 'MOVIE' ? 'Anime Movies' : 'Anime Catalogue'].filter(Boolean).join(' ') + (year ? ` (${year})` : '');
     const qsObj = {
       ...(search && { q: search }),
       ...(genre && { genre }),
       ...(format && { format }),
       ...(status && { status }),
+      ...(season && { season }),
       ...(year && { year }),
       ...(sort !== 'popular' && { sort })
     };
@@ -191,6 +205,7 @@ async function renderAnimeBrowse(req, res, { type = 'anime', basePath = '/anime/
       genres: anilist.GENRES,
       genre,
       year,
+      season,
       format,
       status,
       sort,
@@ -238,10 +253,6 @@ router.get('/search', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
   const page = pageParam(req.query.page);
   const none = { items: [], page: 1, pages: 1, total: 0 };
-  const within = (ms, p) => Promise.race([p, new Promise(r => setTimeout(r, ms, none))]).catch(e => {
-    console.error('Search source failed:', e.message);
-    return none;
-  });
   const like = `%${q}%`;
   try {
     let result = none, anime = [], local = [];
@@ -252,18 +263,18 @@ router.get('/search', async (req, res) => {
       let animeRes;
       [result, animeRes, local] = await Promise.all([
         tmdb.searchAll(q, page),
-        first ? within(1500, anilist.list({ search: q, perPage: 12 })) : none,
+        first ? within(1500, anilist.list({ search: q, perPage: 12 })) : null,
         // Titles TMDB knows are in its results already; only add ones that exist nowhere else
         first ? localCards(`SELECT ${CARD_COLS} FROM titles WHERE tmdb_id IS NULL AND anilist_id IS NULL AND (title LIKE ? OR director LIKE ? OR cast_members LIKE ?) ORDER BY rating DESC LIMIT 24`, like, like, like) : []
       ]);
-      anime = animeRes.items;
+      anime = animeRes?.items || [];
     } else {
-      [local, result] = await Promise.all([
+      let animeRes;
+      [local, animeRes] = await Promise.all([
         localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like),
         within(4000, anilist.list({ search: q, perPage: 24, page }))
       ]);
-      anime = result.items;
-      result = none;
+      anime = animeRes?.items || [];
     }
     const data = {
       title: q ? `Search: ${q}` : 'Search', q, local, anime, items: result.items,
@@ -276,36 +287,22 @@ router.get('/search', async (req, res) => {
   } catch (e) { tmdbDown(res, e); }
 });
 
-// Live search suggestions for the header search box (JSON). Links open the title page at its player.
+// Title suggestions while typing (JSON), used by "Add title" on Continue Watching and the lists
 router.get('/suggest', async (req, res) => {
-  const q = (req.query.q || '').trim();
+  const q = String(req.query.q || '').trim().slice(0, 100);
   res.set('Cache-Control', 'private, max-age=300');
   if (q.length < 2) return res.json([]);
-  if (!tmdb.enabled()) {
-    try {
-      const list = await anilist.list({ search: q, perPage: 6 });
-      return res.json((list.items || []).map(i => ({
-        title: i.title,
-        year: i.release_year,
-        type: i.type,
-        poster: i.poster_url,
-        href: `${i.href}#watch`
-      })));
-    } catch { return res.json([]); }
-  }
-  try {
-    const { items } = await tmdb.searchAll(q.slice(0, 100), 1);
-    res.json(items.slice(0, 8).map(i => ({
-      title: i.title,
-      year: i.release_year,
-      type: i.type,
-      poster: i.poster_url ? i.poster_url.replace('/w342/', '/w92/') : null,
-      href: `${i.href}#watch`
-    })));
-  } catch (e) {
-    console.error('TMDB suggest failed:', e.message);
-    res.status(502).json([]);
-  }
+  const [found, anime] = await Promise.all([
+    tmdb.enabled() ? tmdb.searchAll(q, 1).catch(e => { console.error('TMDB suggest failed:', e.message); return null; }) : null,
+    within(1500, anilist.list({ search: q, perPage: 12 })) // the same query as the search page, so the two share a cached answer
+  ]);
+  if (!found && !anime) return res.status(502).json([]);
+  const map = type => i => ({
+    title: i.title, year: i.release_year || '', type: i.type, rating: i.rating,
+    poster: i.poster_url ? i.poster_url.replace('/w342/', '/w185/') : null, poster_url: i.poster_url || '',
+    href: i.href, media_type: type || (i.type === 'Series' ? 'series' : 'movie'), media_id: String(i.id)
+  });
+  res.json([...(found?.items || []).slice(0, 8).map(map()), ...(anime?.items || []).slice(0, found ? 4 : 10).map(map('anime'))]);
 });
 
 // ON YOUR PLEX — the only part of the old catalogue page that is left
@@ -341,44 +338,31 @@ router.get('/watchlist', async (req, res) => {
   });
 });
 
-// WATCH HISTORY — active profile's playback progress
+// CONTINUE WATCHING — everything the active profile has started, with editing.
+// ?partial=1 returns just the cards.
 router.get('/history', async (req, res) => {
   const profileId = req.session.activeProfileId;
-  const items = profileId
-    ? await db.all('SELECT * FROM watch_history WHERE profile_id = ? ORDER BY updated_at DESC', profileId)
-    : [];
-
-  const mapped = items.map(h => ({
-    id: h.media_id,
-    title: h.title,
-    poster_url: h.poster_url,
-    href: h.href,
-    season: h.season,
-    episode: h.episode,
-    progress_seconds: h.progress_seconds,
-    duration_seconds: h.duration_seconds,
+  const rows = profileId ? await db.all('SELECT * FROM watch_history WHERE profile_id = ? ORDER BY updated_at DESC', profileId) : [];
+  const items = rows.map(h => ({
+    id: h.media_id, title: h.title, poster_url: h.poster_url, href: h.href, season: h.season, episode: h.episode,
+    progress_seconds: h.progress_seconds, duration_seconds: h.duration_seconds,
     type: h.media_type === 'movie' ? 'Movie' : (h.media_type === 'anime' ? 'Anime' : 'Series')
   }));
-
-  res.render('site/browse', {
-    title: 'Watch History',
-    heading: 'Continue Watching',
-    items: mapped,
-    total: mapped.length,
-    emptyMsg: 'Nothing watched yet. Titles you start show up here so you can pick up where you left off.'
-  });
+  if (req.query.partial) return res.set('Cache-Control', 'no-store').render('site/_cw_cards', { items });
+  res.render('site/history', { title: 'Continue Watching', items });
 });
 
-// Trailer for the hover preview on poster cards (JSON)
+// Wide picture of a title for the Continue Watching pop-up (JSON): the row itself only stores the poster
 router.get('/preview/:media/:id', async (req, res) => {
-  const { media, id } = req.params;
-  if (!['movie', 'tv', 'anime'].includes(media) || !/^\d+$/.test(id) || (media !== 'anime' && !tmdb.enabled())) return res.status(404).json({ trailer: null });
-  res.set('Cache-Control', 'private, max-age=21600');
+  const kind = { movie: 'm', tv: 'tv', anime: 'a' }[req.params.media], { id } = req.params;
+  if (!kind || !/^\d+$/.test(id) || (kind !== 'a' && !tmdb.enabled())) return res.status(404).json({ image: null });
   try {
-    const trailer_key = media === 'anime' ? await anilist.trailer(id) : await tmdb.trailer(media, id);
-    res.json({ trailer: /^[\w-]{11}$/.test(trailer_key) ? trailer_key : null });
+    const { item } = await loadTitle(kind, id);
+    const art = kind === 'a' && tmdb.enabled() ? await within(1500, animeArt(item)) : null;
+    res.set('Cache-Control', 'private, max-age=21600');
+    res.json({ image: ((art || item).backdrop_url || '').replace('/t/p/w1280/', '/t/p/w780/') || null });
   } catch (e) {
-    res.status(e.status === 404 ? 404 : 502).json({ trailer: null });
+    res.status(e.status === 404 ? 404 : 502).json({ image: null });
   }
 });
 
@@ -680,19 +664,6 @@ router.get('/api/anime/proxy', async (req, res) => {
   }
 });
 
-// DETAIL — an anime from AniList; plays via Vidy /anime/{anilistId}/{episode}
-router.get('/a/:id', async (req, res, next) => {
-  if (!/^\d+$/.test(req.params.id)) return next();
-  let data;
-  try { data = await anilist.titlePage(req.params.id); }
-  catch (e) { return e.status === 404 ? next() : aniDown(res, e); }
-  const player = vidsrc.player(data.item, { seasons: data.seasons, initialEpisodes: data.initialEpisodes });
-  res.render('site/detail', {
-    title: data.item.title, item: data.item, player, similar: data.similar, cast: data.cast, castTitle: 'Characters',
-    related: data.related, source: { media: 'anime', localId: null }
-  });
-});
-
 // Episodes of a season (JSON) for the series player
 router.get('/episodes/:tvId/:season', async (req, res) => {
   const { tvId, season } = req.params;
@@ -705,72 +676,172 @@ router.get('/episodes/:tvId/:season', async (req, res) => {
   }
 });
 
-// DETAIL — a title in your CineBase
-router.get('/t/:id', async (req, res, next) => {
-  const item = (await db.get('SELECT * FROM titles WHERE id = ?', req.params.id));
-  // My List used to save TMDB series as /t/<tmdb id>; send those old links to the right page
-  if (!item) return tmdb.enabled() && /^\d+$/.test(req.params.id) ? res.redirect(`/tv/${req.params.id}`) : next();
-  const similar = (await db.all(`SELECT ${CARD_COLS} FROM titles WHERE genre = ? AND id != ? ORDER BY rating DESC LIMIT 12`, item.genre, item.id));
-  // Titles linked to AniList or TMDB get the cast row and, for series, the full season/episode picker
-  let seasons = null, cast = [], initialEpisodes = null;
-  if (item.anilist_id) {
-    try {
-      const extra = await anilist.titlePage(item.anilist_id);
-      seasons = extra.seasons;
-      cast = extra.cast;
-      initialEpisodes = extra.initialEpisodes;
-      if (!item.poster_url && extra.item.poster_url) item.poster_url = extra.item.poster_url;
-      if (!item.backdrop_url && extra.item.backdrop_url) item.backdrop_url = extra.item.backdrop_url;
-      if (!item.episode_count && extra.item.episode_count) item.episode_count = extra.item.episode_count;
-    } catch (e) { console.error('AniList extras failed:', e.message); }
-  } else if (item.tmdb_id && tmdb.enabled()) {
-    try {
-      const extra = await tmdb.titlePage(item.type === 'Series' ? 'tv' : 'movie', item.tmdb_id);
-      seasons = extra.seasons;
-      cast = extra.cast;
-    } catch (e) { console.error('TMDB extras failed:', e.message); }
-  }
-  const player = vidsrc.player(item, { seasons, tvId: item.anilist_id ? null : (seasons ? item.tmdb_id : null), initialEpisodes });
-  res.render('site/detail', { title: item.title, item, player, similar, cast, source: null });
-});
+// ---------- Title pages and the player page ----------
+// /a/:id AniList anime · /m/:id TMDB film · /tv/:id TMDB series · /t/:id a title from this site's own library
+const downFor = kind => (kind === 'a' ? aniDown : tmdbDown);
 
-// DETAIL — any TMDB title (/m/:id for movies, /tv/:id for series)
-async function tmdbTitle(req, res, next, media) {
-  if (!tmdb.enabled() || !/^\d+$/.test(req.params.id)) return next();
-  let data;
-  try {
-    data = await tmdb.titlePage(media, req.params.id);
-  } catch (e) {
-    return e.status === 404 ? next() : tmdbDown(res, e);
+// One title from any source, in the shape both pages use; null when there is no such title
+async function loadTitle(kind, id) {
+  if (kind === 'a') {
+    return { ...await anilist.titlePage(id), castTitle: 'Characters', source: { media: 'anime', localId: null } };
   }
-  const t = data.item;
-  // Same title already in CineBase? Link it (Plex button, admin shortcut)
-  const local = (await db.get('SELECT id, plex_rating_key FROM titles WHERE tmdb_id = ? AND type = ?', t.tmdb_id, t.type))
-    || (t.imdb_id ? (await db.get('SELECT id, plex_rating_key FROM titles WHERE imdb_id = ?', t.imdb_id)) : null);
+  if (kind === 't') {
+    const item = await db.get('SELECT * FROM titles WHERE id = ?', id);
+    if (!item) return null;
+    const title = { item, seasons: null, initialEpisodes: null, cast: [], source: null };
+    title.similar = await db.all(`SELECT ${CARD_COLS} FROM titles WHERE genre = ? AND id != ? ORDER BY rating DESC LIMIT 12`, item.genre, item.id);
+    // Titles linked to AniList or TMDB get the cast, the facts and the full episode list from there
+    try {
+      const x = item.anilist_id ? await anilist.titlePage(item.anilist_id)
+        : item.tmdb_id && tmdb.enabled() ? await tmdb.titlePage(item.type === 'Series' ? 'tv' : 'movie', item.tmdb_id) : null;
+      if (x) {
+        Object.assign(title, { seasons: x.seasons, cast: x.cast, facts: x.facts, initialEpisodes: x.initialEpisodes || null });
+        for (const k of ['poster_url', 'backdrop_url', 'trailer_key', 'episode_count', 'art_color']) item[k] ||= x.item[k];
+      }
+    } catch (e) { console.error('Title extras failed:', e.message); }
+    return title;
+  }
+  const media = kind === 'tv' ? 'tv' : 'movie';
+  const d = await tmdb.titlePage(media, id);
+  const t = d.item;
+  // Same title already in the library? Link it (Plex button, admin shortcut)
+  const local = await db.get('SELECT id, plex_rating_key FROM titles WHERE (tmdb_id = ? AND type = ?) OR (imdb_id = ? AND imdb_id IS NOT NULL) LIMIT 1', t.tmdb_id, t.type, t.imdb_id || null);
   const blank = v => (v === '' ? null : v);
   const item = {
-    ...t,
-    id: local?.id ?? t.tmdb_id,
-    imdb_id: blank(t.imdb_id),
-    rating: blank(t.rating),
-    seasons: blank(t.seasons),
-    duration_min: blank(t.duration_min),
-    plex_rating_key: local?.plex_rating_key || null
+    ...t, id: local?.id ?? t.tmdb_id, plex_rating_key: local?.plex_rating_key || null,
+    imdb_id: blank(t.imdb_id), rating: blank(t.rating), seasons: blank(t.seasons), duration_min: blank(t.duration_min)
   };
-  await tmdb.attachLogos([item]);
-  const player = vidsrc.player(item, { seasons: data.seasons, tvId: media === 'tv' ? t.tmdb_id : null });
-  let animeHref = null;
-  if (data.isAnime) {
-    try { const aid = await anilist.match(t.title, t.release_year); if (aid) animeHref = `/a/${aid}#watch`; }
-    catch (e) { console.error('AniList match failed:', e.message); }
+  return { ...d, item, source: { media, tmdbId: t.tmdb_id, localId: local?.id || null } };
+}
+
+const mediaTypeOf = item => (item.anilist_id ? 'anime' : item.type === 'Series' ? 'series' : 'movie');
+const playerFor = (kind, t) => vidsrc.player(t.item, {
+  seasons: t.seasons,
+  tvId: kind === 'tv' || (t.seasons && !t.item.anilist_id) ? t.item.tmdb_id : null,
+  initialEpisodes: t.initialEpisodes
+});
+
+// Where this profile is in a title: { s, e, t, d, label }, or null when it was never started.
+// A finished episode moves on to the next one.
+async function progressOf(req, path, t) {
+  const profileId = req.session.activeProfileId;
+  if (!profileId) return null;
+  const { item } = t;
+  const row = await db.get(
+    `SELECT season, episode, progress_seconds AS t, duration_seconds AS d FROM watch_history
+     WHERE profile_id = ? AND (href = ? OR (media_type = ? AND media_id = ?)) ORDER BY updated_at DESC LIMIT 1`,
+    profileId, path, mediaTypeOf(item), String(item.anilist_id || item.tmdb_id || item.imdb_id || item.id)
+  );
+  if (!row) return null;
+  const done = row.d > 0 && row.t / row.d >= 0.9;
+  if (item.type !== 'Series') return { t: done ? 0 : row.t, d: row.d, label: !done && row.t > 30 ? 'Resume' : 'Play' };
+  let s = row.season || 1, e = row.episode || 1, verb = 'Resume';
+  if (done) {
+    const list = t.seasons || [], latest = t.facts?.latest;
+    // Anime episodes are numbered straight through, so the number alone says which range it is in
+    const i = list.findIndex(x => (item.anilist_id ? e >= x.start && e < x.start + x.episodes : x.n === s));
+    const last = i >= 0 && list[i].episodes ? (list[i].start || 1) + list[i].episodes - 1 : Infinity;
+    const next = e < last ? { s, e: e + 1 } : list[i + 1] ? { s: list[i + 1].n, e: list[i + 1].start || 1 } : null;
+    const out = next && (!latest || next.s < latest.s || (next.s === latest.s && next.e <= latest.e)); // already aired
+    verb = out ? 'Play' : 'Watch again';
+    if (out) ({ s, e } = next);
+  }
+  return { s, e, t: done ? 0 : row.t, d: done ? 0 : row.d, label: `${verb} ${item.anilist_id ? `episode ${e}` : `S${s} E${e}`}` };
+}
+
+async function rankOf(kind, path) {
+  const top = kind === 'a' ? (await anilist.hub()).trending?.day : tmdb.enabled() ? (await tmdb.trendingToday()).items : [];
+  const i = (top || []).slice(0, 10).findIndex(x => x.href === path);
+  return i < 0 ? null : i + 1;
+}
+
+async function titlePage(kind, req, res, next) {
+  const { id } = req.params;
+  if (!/^\d+$/.test(id) || (['m', 'tv'].includes(kind) && !tmdb.enabled())) return next();
+  let t;
+  try { t = await loadTitle(kind, id); }
+  catch (e) { return e.status === 404 ? next() : downFor(kind)(res, e); }
+  // My List used to save TMDB series as /t/<tmdb id>; send those old links to the right page
+  if (!t) return tmdb.enabled() ? res.redirect(`/tv/${id}`) : next();
+
+  const path = `/${kind}/${id}`;
+  const { item } = t;
+  const isAnime = Boolean(item.anilist_id);
+  const profileId = req.session.activeProfileId;
+  const [progress, art, rank, animeId, saved] = await Promise.all([
+    progressOf(req, path, t).catch(() => null),
+    !tmdb.enabled() ? null : within(1200, isAnime ? animeArt(item) : tmdb.attachLogos([item], 1100)),
+    within(300, rankOf(kind, path)),
+    t.isAnime ? within(2500, anilist.match(item.title, item.release_year)) : null,
+    profileId ? db.get('SELECT id FROM watchlists WHERE profile_id = ? AND ((media_type = ? AND media_id = ?) OR href = ?)',
+      profileId, mediaTypeOf(item), String(item.anilist_id || (t.source ? item.tmdb_id : item.id)), path) : null
+  ]);
+  if (isAnime && art) Object.assign(item, { backdrop_url: art.backdrop_url, logo_url: art.logo_url || item.logo_url });
+
+  const player = playerFor(kind, t);
+  let eps = null;
+  if (player?.isSeries) {
+    const { key, epBase, anime, seasons } = player.cfg;
+    const at = seasons.find(x => (isAnime ? progress?.e >= x.start && progress?.e < x.start + x.episodes : x.n === progress?.s)) || seasons[0];
+    eps = {
+      epBase, anime, seasons, season: at.n, watch: `/watch${path}`, art: item.backdrop_url || item.poster_url || '',
+      key, watched: watchedKey(req, key),
+      at: progress && { s: progress.s, e: progress.e, t: progress.t, d: progress.d },
+      // Usually cached; when it isn't, the page comes first and the browser asks for the episodes itself
+      list: anime ? await within(300, anilist.episodes(item.anilist_id, at.n)) : epBase ? await within(450, tmdb.season(item.tmdb_id, at.n)) : null
+    };
   }
   res.render('site/detail', {
-    title: item.title, item, player, similar: data.similar, cast: data.cast, animeHref,
-    source: { media, tmdbId: t.tmdb_id, localId: local?.id || null }
+    title: item.title, item, eps, rank, mediaType: mediaTypeOf(item), saved: Boolean(saved), playable: Boolean(player),
+    play: { href: vidsrc.watchHref(path, progress?.s, progress?.e), label: progress?.label || 'Play' },
+    facts: t.facts || { genres: [{ name: item.genre }], status: item.status, networks: [], videos: item.trailer_key ? [{ key: item.trailer_key, name: 'Trailer', type: 'Trailer' }] : [] },
+    cast: t.cast, castTitle: t.castTitle || 'Cast', related: t.related || [], similar: t.similar, source: t.source,
+    animeHref: animeId ? `/a/${animeId}` : null
   });
 }
-router.get('/m/:id', async (req, res, next) => tmdbTitle(req, res, next, 'movie'));
-router.get('/tv/:id', async (req, res, next) => tmdbTitle(req, res, next, 'tv'));
+for (const kind of ['a', 'm', 'tv', 't']) router.get(`/${kind}/:id`, (req, res, next) => titlePage(kind, req, res, next));
+
+// Episodes a profile has seen are remembered in the browser under this name
+const watchedKey = (req, key) => `cinebase.watched.${req.session.activeProfileId || 0}.${key}`;
+
+// PLAYER — /watch/m/:id · /watch/tv/:id/:season/:episode · /watch/a/:id/:episode · /watch/t/:id/:season/:episode
+// Without an episode it opens where this profile left off.
+router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y'], async (req, res, next) => {
+  const { kind, id, x, y } = req.params;
+  const num = v => (/^[1-9]\d{0,4}$/.test(v) ? Number(v) : null);
+  if (!['a', 'm', 'tv', 't'].includes(kind) || !/^\d+$/.test(id) || (['m', 'tv'].includes(kind) && !tmdb.enabled())) return next();
+  if ((x && !num(x)) || (y && !num(y)) || (kind === 'a' ? y : x && !y)) return next();
+  let t;
+  try { t = await loadTitle(kind, id); }
+  catch (e) { return e.status === 404 ? next() : downFor(kind)(res, e); }
+  if (!t || (x && t.item.type !== 'Series')) return next();
+  const player = playerFor(kind, t);
+  const isAnime = Boolean(t.item.anilist_id);
+  const asked = x ? { s: kind === 'a' ? 1 : num(x), e: num(kind === 'a' ? x : y) } : null;
+  if (asked && !isAnime && player && !player.cfg.seasons.some(s => s.n === asked.s)) return next();
+
+  const path = `/${kind}/${id}`;
+  const progress = await progressOf(req, path, t).catch(() => null);
+  if (player) {
+    // The saved time only counts for the episode it belongs to
+    const same = asked && progress && progress.e === asked.e && (isAnime || progress.s === asked.s);
+    Object.assign(player.cfg, {
+      href: path, watch: `/watch${path}`, poster: t.item.poster_url || '', watched: watchedKey(req, player.cfg.key),
+      start: asked ? { ...asked, ...(same && { t: progress.t, d: progress.d }) } : progress
+    });
+  }
+  res.render('site/watch', { title: `Watch ${t.item.title}`, item: t.item, player, back: path });
+});
+
+// Seasons of a series (JSON), for picking an episode in "Add title"
+router.get('/api/seasons/:kind/:id', async (req, res) => {
+  const { kind, id } = req.params;
+  if (!['a', 'tv', 't'].includes(kind) || !/^\d+$/.test(id) || (kind === 'tv' && !tmdb.enabled())) return res.status(404).json([]);
+  try {
+    const t = await loadTitle(kind, id);
+    res.set('Cache-Control', 'private, max-age=3600').json(t?.seasons || []);
+  } catch (e) { res.status(e.status === 404 ? 404 : 502).json([]); }
+});
 
 // PERSON — actor / crew detail page (AniList voice actor/staff or TMDB person)
 async function isPersonFollowed(req, source, id) {

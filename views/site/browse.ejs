@@ -1,7 +1,12 @@
 <%- include('_head') %>
 <main class="b-page">
-  <div class="b-head">
+  <div class="b-head b-split">
+    <% if (path === '/watchlist') { %>
+    <h1 class="sr-only"><%= heading %></h1>
+    <nav class="cj-bigtabs" aria-label="Lists"><a class="on" href="/watchlist" aria-current="page">My List</a><a href="/lists">Discover</a></nav>
+    <% } else { %>
     <h1 class="b-title"><%= heading %></h1>
+    <% } %>
     <p class="b-count"><%= total %> title<%= total === 1 ? '' : 's' %></p>
   </div>
   <% if (items.length) { %><div class="grid"><% items.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>

@@ -1,0 +1,31 @@
+<%- include('_head') %>
+<main class="b-page" id="list" data-id="<%= list.id %>" data-name="<%= list.name %>" data-description="<%= list.description %>"<% if (list.isPublic) { %> data-public<% } %>>
+  <div class="b-head l-top">
+    <a class="l-up" href="/lists<%= own ? '?tab=yours' : '' %>"><%- icon('left', 16) %><%= own ? 'Your lists' : 'Discover' %></a>
+    <h1 class="b-title"><%= list.name %></h1>
+    <p class="b-count">by <%= list.by %> • <span id="l-total"><%= items.length %></span> title<%= items.length === 1 ? '' : 's' %><% if (own) { %> • <%= list.isPublic ? 'Public' : 'Private' %><% } %></p>
+    <% if (list.description) { %><p class="l-desc"><%= list.description %></p><% } %>
+    <div class="l-tools">
+      <% if (canSave) { %><button type="button" class="pill on" data-list-do="save"><%- icon('plus', 17) %>Save to my lists</button><% } %>
+      <% if (own) { %>
+      <button type="button" class="pill on" data-list-do="add"><%- icon('plus', 17) %>Add title</button>
+      <% if (items.length) { %><button type="button" class="pill" data-list-do="edit" aria-pressed="false"><%- icon('edit', 16) %><span>Edit titles</span></button><% } %>
+      <button type="button" class="pill" data-list-do="settings"><%- icon(list.isPublic ? 'globe' : 'lock', 16) %>Name and privacy</button>
+      <% } %>
+      <% if (canDelete) { %><button type="button" class="pill" data-list-do="delete"><%- icon('trash', 16) %><span>Delete list</span></button><% } %>
+    </div>
+  </div>
+  <% if (items.length) { %>
+  <div class="grid l-items"><% items.forEach(c => { %>
+    <div class="l-item"<% if (own) { %> data-item="<%= c.item_id %>" data-type="<%= c.type === 'Movie' ? 'movie' : c.type === 'Anime' ? 'anime' : 'series' %>" data-media="<%= c.id %>"<% } %>>
+      <%- include('_card', { c }) %>
+      <% if (own) { %><div class="l-edit" hidden>
+        <button type="button" class="l-mv" data-mv="-1" aria-label="Move <%= c.title %> earlier"><%- icon('left', 18) %></button>
+        <button type="button" class="l-rm" aria-label="Remove <%= c.title %> from this list"><%- icon('close', 18) %></button>
+        <button type="button" class="l-mv" data-mv="1" aria-label="Move <%= c.title %> later"><%- icon('right', 18) %></button>
+      </div><% } %>
+    </div><% }) %>
+  </div>
+  <% } else { %><p class="empty-s">This list is empty.<% if (own) { %> Use “Add title”, or the list button on any title page.<% } %></p><% } %>
+</main>
+<%- include('_foot') %>

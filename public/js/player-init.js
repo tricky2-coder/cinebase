@@ -18,11 +18,14 @@
   var s = 1, e = 1;
   if (cfg.isSeries) {
     try {
-      var savedEp = JSON.parse(localStorage.getItem('cinebase.ep.' + cfg.key) || 'null');
+      // From the address or this profile's history (server); otherwise what this browser remembers
+      var savedEp = cfg.start || JSON.parse(localStorage.getItem('cinebase.ep.' + cfg.key) || 'null');
       if (savedEp && savedEp.s >= 1 && savedEp.e >= 1) {
         s = Number(savedEp.s) || 1;
         e = Number(savedEp.e) || 1;
       }
+      // Anime episodes are numbered straight through; positions are kept per range of 100
+      if (cfg.anime) s = (cfg.seasons.find(function (x) { return e >= x.start && e < x.start + x.episodes; }) || cfg.seasons[0]).n;
     } catch (err) {}
   }
 
@@ -30,6 +33,10 @@
   try {
     var posKey = 'cinebase.pos.' + cfg.key + (cfg.isSeries ? '.' + s + '.' + e : '');
     var p = JSON.parse(localStorage.getItem(posKey) || 'null');
+    if (!p && cfg.start && cfg.start.t > 30) { // started on another device
+      p = { t: cfg.start.t, d: cfg.start.d || null };
+      localStorage.setItem(posKey, JSON.stringify(p));
+    }
     if (p && typeof p.t === 'number' && p.t > 30) {
       var finished = (p.d && (p.t >= p.d - 90 || (p.d > 120 && p.t / p.d >= 0.90))) ||
                      (!p.d && cfg.isSeries && p.t > (cfg.anime ? 1100 : 2100));

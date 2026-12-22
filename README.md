@@ -41,9 +41,11 @@ A web application that replaces Excel-sheet record keeping for a movie & series 
   - **Anime:** powered by [AniList](https://anilist.co) (no key needed) and played through Vidy's `/anime/{anilistId}/{episode}` route. Genre chips, trending / popular / top-rated sorting, anime movies, character & voice-actor cast, "Seasons & related", and an episode picker that splits long shows into tabs of 100 with a jump-to-episode box. TMDB pages for Japanese animation get a **Watch as anime** button. AniList allows ~30 requests/minute, so responses are cached for hours.
   - **Categories:** genre chips on every Movies / Series / Anime page, a Categories page (genres for movies, series and anime, plus languages), and category rows on the home page (Action, Hindi, Comedy, Horror, Korean Series, ...).
   - **Search:** finds any title on TMDB; matches from your own CineBase are listed first.
-  - **Title pages** (`/m/:id`, `/tv/:id`): backdrop, cast, trailer, player and recommendations for any TMDB title.
+  - **Title pages** (`/m/:id`, `/tv/:id`): backdrop, cast, trailer, episodes and recommendations for any TMDB title. Play or an episode opens a separate full-screen player page.
   - Logged-in admins get **+ Add to CineBase** on any title page to save it into the catalogue in one click.
   - TMDB responses are cached in memory for a few hours.
+- **Discover** (`/lists`): ready-made lists (watch orders, franchises, genres) and lists people make, private or public.
+- **Continue Watching:** edit the row to remove titles, clear it, undo, or add a title and episode.
 - **Themes and Christmas mode** (`/settings`): five colour themes per device. Admins can switch Christmas mode on for everyone, and each viewer can turn the effects off for themselves.
 - **Title page:** backdrop, poster, cast, trailer (YouTube, privacy mode), "More like this", a **▶ Play on Plex** button for titles on your server, and an embedded player with a **Player** menu: [Vidy](https://www.vidy.st) by default, or a VidSrc mirror (choice remembered per browser). With Vidy, playback resumes where you stopped and series continue to the next episode automatically. Series get season tabs and episode cards from TMDB (thumbnail, title, runtime; unaired episodes greyed out), Prev/Next across seasons, and resume where each viewer left off.
 - Signing in is required to browse; editing stays admin-only.

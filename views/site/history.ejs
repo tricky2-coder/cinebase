@@ -1,0 +1,10 @@
+<%- include('_head') %>
+<main class="b-page" data-cw>
+  <div class="b-head b-split">
+    <h1 class="b-title">Continue Watching</h1>
+    <% if (typeof activeProfile !== 'undefined' && activeProfile) { %><%- include('_cw_tools', { always: true }) %><% } %>
+  </div>
+  <div class="grid" data-cw-list><%- include('_cw_cards', { items }) %></div>
+  <p class="empty-s cw-empty">Nothing here yet. Play something and it will wait for you here, or add a title yourself.</p>
+</main>
+<%- include('_foot') %>

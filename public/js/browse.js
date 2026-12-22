@@ -75,7 +75,75 @@
       const s = p.toString();
       return form.getAttribute('action') + (s ? `?${s}` : '');
     };
-    const ready = () => { browse.querySelectorAll('[data-browse-form]').forEach(paintRange); watchRows(browse); watchMore(browse); };
+    // ---------- Floating filter bar ----------
+    const dock = document.getElementById('browse-dock');
+    const tabs = dock.querySelector('.cj-dock-tabs'), pill = dock.querySelector('.cj-dock-ind');
+    const filtersBtn = dock.querySelector('[data-dock-filters]'), arrows = [...dock.querySelectorAll('[data-dock-scroll]')];
+    const syncEdges = () => {
+      const l = tabs.scrollLeft > 4, r = tabs.scrollLeft < tabs.scrollWidth - tabs.clientWidth - 4;
+      tabs.classList.toggle('more-l', l); tabs.classList.toggle('more-r', r);
+      arrows[0].classList.toggle('is-off', !l); arrows[1].classList.toggle('is-off', !r);
+    };
+    // Follows the page: which genre is on, where each tab leads, how many filters are set
+    const syncDock = () => {
+      const here = new URL(location.href), genre = here.searchParams.get('genre') || '';
+      here.searchParams.delete('page');
+      let on = null;
+      tabs.querySelectorAll('a').forEach(a => {
+        const u = new URL(here);
+        if (a.dataset.genre) u.searchParams.set('genre', a.dataset.genre); else u.searchParams.delete('genre');
+        a.href = u.pathname + u.search;
+        a.setAttribute('aria-current', String(a.dataset.genre === genre));
+        if (a.dataset.genre === genre) on = a;
+      });
+      pill.style.width = `${on?.offsetWidth || 0}px`;
+      if (on) {
+        pill.style.transform = `translateX(${on.offsetLeft}px)`;
+        tabs.scrollTo({ left: on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2 });
+      }
+      const set = browse.querySelectorAll('.active-chips .chip-x').length, badge = filtersBtn.querySelector('b');
+      badge.hidden = !set;
+      badge.textContent = set;
+      syncEdges();
+    };
+    const dockWatch = new IntersectionObserver(([e]) => {
+      const show = !e.isIntersecting && e.boundingClientRect.top < 0;
+      dock.classList.toggle('is-there', show);
+      dock.inert = !show;
+      if (!show && browse.querySelector('.at-dock:not([hidden])')) closeDrops();
+    });
+    tabs.addEventListener('scroll', syncEdges, { passive: true });
+    arrows.forEach(b => b.addEventListener('click', () => tabs.scrollBy({ left: b.dataset.dockScroll * tabs.clientWidth * 0.7 })));
+    tabs.addEventListener('click', e => {
+      const a = e.target.closest('a');
+      if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      go(a.getAttribute('href'));
+    });
+    filtersBtn.addEventListener('click', e => {
+      e.stopPropagation(); // the page-wide menu code would close it again
+      const menu = browse.querySelector('.all-menu');
+      const open = menu.hidden || !menu.classList.contains('at-dock');
+      closeDrops();
+      if (!open) return;
+      menu.style.translate = '';
+      menu.classList.add('at-dock');
+      menu.hidden = false;
+      filtersBtn.setAttribute('aria-expanded', 'true');
+      if (e.detail === 0) menu.querySelector('input:not([type="hidden"])').focus();
+    });
+    document.addEventListener('cb:drops-closed', () => {
+      filtersBtn.setAttribute('aria-expanded', 'false');
+      browse.querySelector('.at-dock[hidden]')?.classList.remove('at-dock');
+    });
+
+    const ready = () => {
+      browse.querySelectorAll('[data-browse-form]').forEach(paintRange);
+      watchRows(browse); watchMore(browse);
+      dockWatch.disconnect();
+      dockWatch.observe(browse.querySelector('.pills'));
+      syncDock();
+    };
 
     const go = async (url, push = true) => {
       closeDrops();
@@ -132,7 +200,9 @@
       count(form);
     });
     addEventListener('popstate', () => go(location.pathname + location.search, false));
-    browse.querySelectorAll('[data-browse-form]').forEach(paintRange);
+    ready();
+    requestAnimationFrame(() => requestAnimationFrame(() => tabs.classList.add('is-live')));
+    addEventListener('resize', syncDock);
   }
 
   // ---------- Search ----------

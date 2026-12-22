@@ -1,0 +1,68 @@
+<%- include('_head') %>
+<main class="watch" id="watch">
+  <header class="w-bar">
+    <a class="w-btn w-back" href="<%= back %>" aria-label="Back to <%= item.title %>" title="Back"><%- icon('back', 22) %></a>
+    <div class="w-title"><h1><%= item.title %></h1><% if (player && player.isSeries) { %><span id="ep-now" aria-live="polite"></span><% } else if (item.release_year) { %><span><%= item.release_year %></span><% } %></div>
+    <% if (player) { %>
+    <div class="w-tools">
+      <% if (player.isSeries) { %>
+      <div class="w-pair" id="p-quick-nav">
+        <button type="button" class="w-btn" id="ep-prev" aria-label="Previous episode" title="Previous episode"><%- icon('prev', 20) %></button>
+        <button type="button" class="w-btn" id="ep-next" aria-label="Next episode" title="Next episode"><%- icon('next', 20) %></button>
+      </div>
+      <% } %>
+      <% if (player.cfg.anime) { %>
+      <div class="w-seg" id="anime-audio" role="group" aria-label="Audio">
+        <button type="button" class="on" data-audio="sub">Sub</button><button type="button" data-audio="dub">Dub</button>
+      </div>
+      <label class="w-select"><%- icon('server', 17) %><select id="anime-server" aria-label="Server">
+        <% [['vidy', 'Vidy (Default)'], ['pstream', 'Server 1'], ['auto', 'Artplayer (Auto)'], ['anizone', 'Server 2'], ['anikoto', 'Server 3'], ['anipm', 'Server 4'], ['animegg', 'Server 5'], ['animedunya', 'Server 6'], ['aniwaves', 'Server 7'], ['pahenime', 'Server 8'], ['animenosub', 'Server 9'], ['anihq', 'Server 10'], ['reanime', 'Server 11']].forEach(([value, name]) => { %><option value="<%= value %>"><%= name %></option><% }) %>
+      </select><%- icon('chevron', 15) %></label>
+      <% } else if (player.options.length > 1) { %>
+      <label class="w-select"><%- icon('server', 17) %><select id="p-mirror" aria-label="Server"><% player.options.forEach(o => { %><option value="<%= o.domain %>"><%= o.label %></option><% }) %></select><%- icon('chevron', 15) %></label>
+      <% } %>
+      <span class="drop" data-drop>
+        <button type="button" class="w-btn" aria-haspopup="menu" aria-expanded="false" aria-label="More options" title="More options"><%- icon('dots', 22) %></button>
+        <span class="drop-menu w-menu" role="menu" hidden>
+          <% if (player.isSeries) { %><button type="button" class="drop-opt" role="menuitemcheckbox" id="p-autonext"><%- icon('repeat') %><span>Auto-play next episode</span><i class="w-switch"></i></button><% } %>
+          <button type="button" class="drop-opt" role="menuitemcheckbox" id="w-ads"><%- icon('shield') %><span>Turn off ads</span><i class="w-switch"></i></button>
+          <button type="button" class="drop-opt" role="menuitem" id="<%= player.cfg.anime ? 'btn-anime-backup' : 'btn-backup-player' %>"><%- icon('server') %><span>Not playing? Try another</span></button>
+          <button type="button" class="drop-opt" role="menuitem" id="p-popout" title="Keep watching in a small window that stays on top"><%- icon('popout') %><span data-label>Pop out</span></button>
+          <button type="button" class="drop-opt" role="menuitem" id="w-party"><%- icon('party') %><span>Watch party</span></button>
+          <% if (item.plex_rating_key && plexEnabled) { %><a class="drop-opt" role="menuitem" href="/t/<%= item.id %>/plex" target="_blank" rel="noopener"><%- icon('play') %><span>Play on Plex</span></a><% } %>
+        </span>
+      </span>
+      <button type="button" class="w-btn ep-fs-btn" id="p-fullscreen" title="Full screen (F)" aria-label="Full screen"><%- icon('expand', 20) %></button>
+      <% if (player.isSeries) { %><button type="button" class="w-btn w-eps-btn" id="w-eps-btn" aria-controls="w-eps" aria-expanded="false"><%- icon('list', 20) %><span>Episodes</span></button><% } %>
+    </div>
+    <% } %>
+  </header>
+  <div class="w-stage">
+    <div class="player"<% if (player) { %> id="player" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>"<% } %><% } %>>
+      <% if (player) { %>
+      <div class="anime-artplayer" id="<%= player.cfg.anime ? 'anime' : 'media' %>-artplayer" hidden></div>
+      <div class="anime-player-msg" id="<%= player.cfg.anime ? 'anime' : 'media' %>-player-msg" hidden></div>
+      <iframe<%- player.cfg.anime ? ' id="anime-vidy-frame"' : '' %> data-src="<%= player.src %>" title="<%= item.title %> player" loading="eager" fetchpriority="high"
+        allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *" referrerpolicy="no-referrer" allowfullscreen></iframe>
+      <div class="popped-msg" id="p-popped" hidden>
+        <p><b>Playing in the pop-out window</b><span>Close it or bring it back to keep watching here.</span></p>
+        <button type="button" class="sbtn sbtn-play" id="p-bringback">Bring back</button>
+      </div>
+      <button type="button" class="backup-pill" id="btn-allow-ads-retry" hidden>Server blocked? Allow ads and try again</button>
+      <% } else { %><p class="player-empty">There is no stream for this title: it needs an IMDb or TMDB number.</p><% } %>
+    </div>
+    <% if (player) { %><script src="/js/player-init.js?v=<%= v %>"></script><% } %>
+    <% if (player && player.isSeries) { %>
+    <aside class="w-eps" id="w-eps" aria-label="Episodes">
+      <div class="w-eps-head">
+        <h2>Episodes</h2>
+        <% if (player.cfg.anime) { %><label class="w-jump">Go to <input type="number" id="ep-jump" min="1" value="1" inputmode="numeric" aria-label="Go to episode"></label><% } %>
+        <button type="button" class="w-btn" id="w-eps-close" aria-label="Close episodes"><%- icon('close', 20) %></button>
+      </div>
+      <% if (player.seasons.length > 1) { %><div class="season-tabs" role="tablist" aria-label="Seasons"><% player.seasons.forEach(s => { %><button type="button" role="tab" class="season-tab" data-season="<%= s.n %>" aria-selected="false"><%= s.name %></button><% }) %></div><% } %>
+      <div class="ep-list" id="ep-list"></div>
+    </aside>
+    <% } %>
+  </div>
+</main>
+<%- include('_foot') %>

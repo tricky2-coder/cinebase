@@ -109,7 +109,7 @@ const ignoreRace = re => e => { if (!re.test(e.message)) throw e; };
 
 // Bump when anything in init() changes. A database that is already at this version skips the ~25
 // round trips below, which is most of a serverless cold start.
-const SCHEMA_VERSION = `2026-12-22:${process.env.ADMIN_USERNAME || 'admin'}`;
+const SCHEMA_VERSION = `2026-12-22-lists:${process.env.ADMIN_USERNAME || 'admin'}`;
 
 async function init() {
   const at = await db.get("SELECT value FROM app_settings WHERE key = 'schema_version'").catch(e => {
@@ -273,6 +273,41 @@ async function init() {
   }
   await db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_titles_plex ON titles(plex_rating_key) WHERE plex_rating_key IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS lists (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      profile_id  INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name        TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      is_public   INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS list_items (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      list_id    INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+      media_type TEXT NOT NULL,
+      media_id   TEXT NOT NULL,
+      title      TEXT NOT NULL,
+      poster_url TEXT,
+      href       TEXT NOT NULL,
+      year       TEXT,
+      rating     REAL,
+      position   INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(list_id, media_type, media_id)
+    );
+    -- What the ready-made lists held when they were last put together (services/lists.js)
+    CREATE TABLE IF NOT EXISTS ready_lists (
+      slug       TEXT PRIMARY KEY,
+      count      INTEGER NOT NULL,
+      posters    TEXT NOT NULL,
+      titles     TEXT NOT NULL,
+      items      TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lists_profile ON lists(profile_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_lists_public ON lists(is_public, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_list_items_list ON list_items(list_id, position);
     CREATE INDEX IF NOT EXISTS idx_titles_genre ON titles(genre);
     CREATE INDEX IF NOT EXISTS idx_titles_type ON titles(type);
     CREATE INDEX IF NOT EXISTS idx_titles_rating ON titles(rating);

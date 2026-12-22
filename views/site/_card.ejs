@@ -1,22 +1,11 @@
+<%# c: title · bare / noType: everything in the list is the same kind, so the card doesn't say it %>
 <%
-  // Hover preview data: TMDB cards link to /m/:id or /tv/:id; local cards use their tmdb_id / trailer_key
-  const pvMedia = c.anilist_id ? 'anime' : c.href ? (c.href.startsWith('/tv/') ? 'tv' : 'movie') : (c.type === 'Series' ? 'tv' : 'movie');
-  const pvId = c.anilist_id || c.tmdb_id;
-  const pvMeta = [c.release_year, c.type, c.rating != null ? `★ ${c.rating}` : null].filter(Boolean).join(' · ');
   const ep = c.season && c.episode ? (c.type === 'Anime' ? `Ep ${c.episode}` : `S${c.season} E${c.episode}`) : null;
-  const kind = typeof noType !== 'undefined' && noType ? null : c.type; // the page already says which kind it lists
-  const text = typeof bare === 'undefined' || !bare; // bare: artwork only, the title is in the poster and the hover card
+  const sameKind = (typeof bare !== 'undefined' && bare) || (typeof noType !== 'undefined' && noType);
+  const facts = ep ? [ep] : [c.release_year, sameKind ? null : c.type].filter(Boolean);
+  const art = c.backdrop_url || c.poster_url;
 %>
-<a class="card-p" href="<%= c.href || `/t/${c.id}` %>"<% if (!text) { %> aria-label="<%= c.title %>"<% } %>
-  data-pv-title="<%= c.title %>" data-pv-meta="<%= pvMeta %>" data-pv-media="<%= pvMedia %>"
-  <% if (pvId) { %>data-pv-id="<%= pvId %>"<% } %>
-  <% if (c.trailer_key) { %>data-pv-yt="<%= c.trailer_key %>"<% } %>
-  <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %><% if (c.art_color) { %> data-art="<%= c.art_color %>"<% } %>>
-  <div class="poster">
-    <% if (c.poster_url) { %><img src="<%= c.poster_url %>" alt="" loading="lazy" decoding="async"><% } else { %><div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div><% } %>
-    <% if (c.rating != null) { %><span class="p-rate">★ <%= c.rating %></span><% } %>
-    <% if (c.plex_rating_key) { %><span class="p-plex" title="On your Plex">▶</span><% } %>
-    <% if (c.progress_seconds && c.duration_seconds > 0) { %><div class="card-progress"><div class="card-progress-bar" style="width:<%= Math.min(100, Math.max(5, Math.round((c.progress_seconds / c.duration_seconds) * 100))) %>%"></div></div><% } %>
-  </div>
-  <% if (text) { %><div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title %></b><small><% if (ep) { %><%= ep %><% } else { %><% if (c.rating != null) { %><span class="p-star">★ <%= c.rating %></span><% } %><span><%= [c.release_year, kind].filter(Boolean).join(' · ') %></span><% } %></small></div><% } %>
+<a class="card-p" href="<%= c.href || `/t/${c.id}` %>" data-pv-title="<%= c.title %>" data-pv-meta="<%= [c.rating ? `★ ${c.rating}` : null, ...facts].filter(Boolean).join(' · ') %>"<% if (art) { %> data-pv-img="<%= art %>"<% } %><% if (c.art_color) { %> data-art="<%= c.art_color %>"<% } %><% if (c.watch_href) { %> data-watch="<%= c.watch_href %>"<% } %>>
+  <%- include('_poster', { c }) %>
+  <div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title %></b><small><% if (c.rating) { %><span class="p-score"><%- icon('star', 13) %><%= c.rating %></span><% } %><% facts.forEach(f => { %><span><%= f %></span><% }) %></small></div>
 </a>

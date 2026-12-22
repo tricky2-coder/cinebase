@@ -38,6 +38,8 @@
 - `profiles`: Per-account Netflix-style profiles (`user_id`, `name`, `avatar`, `is_kids`, `pin` bcrypt hash, `created_at`) — max 6 profiles, Kids mode lock requires ≥1 PIN-locked adult profile
 - `watchlists`: Per-profile saved titles (`profile_id`, `user_id`, `media_type`, `media_id`, `title`, `poster_url`, `release_year`, `rating`, `href`)
 - `watch_history`: Per-profile resume progress (`profile_id`, `media_type`, `media_id`, `season`, `episode`, `progress_seconds`, `duration_seconds`, `updated_at`)
+- `lists` / `list_items`: Lists people make on Discover (`profile_id`, `name`, `description`, `is_public`; items hold `media_type`, `media_id`, `title`, `poster_url`, `href`, `position`)
+- `ready_lists`: What each ready-made list held when it was last put together (cache for `services/lists.js`)
 - `followed_people`: Per-profile actor/staff follows (`profile_id`, `source` `'tmdb'|'anime'`, `person_id`, `name`, `photo`, `href`, `notify_enabled`, `last_known_work_id`, `last_known_work_title`, `last_known_work_date`, `last_checked_at`)
 - `person_notifications`: New release alerts for followed cast/crew (`profile_id`, `source`, `person_id`, `person_name`, `media_type`, `media_id`, `work_title`, `poster_url`, `release_date`, `href`, `is_read`)
 
@@ -59,9 +61,13 @@
   - Home `/`, Movies `/movies`, Shows `/series` (`?partial=grid|page|count`), Calendar `/calendar` + `/calendar/day/:date` (movies, shows and anime; `/anime/schedule` stays anime-only).
   - `/rows?keys=` returns the rows that load on scroll: `home:*`, `prov:movie|tv`, `because`, `picks`, `themes:movie|tv`, `items:prov:<media>:<id>`, `items:because:<media>:<id>`. "Because you watched" and "Top Picks" come from `services/recommend.js` (history, then My List).
   - `/discover` and `/browse` redirect to the pages above. `/browse?source=plex` still lists Plex titles.
+- **Discover (`routes/lists.js`, `services/lists.js`):** `/lists`, `/lists/:id`, `/lists/cards?ids=` and the JSON API `/api/lists*`. Ready-made lists are defined in `services/lists.js`; private lists answer 404 to other profiles, and kids profiles see only children's lists and their own.
+- **Continue Watching:** `DELETE /api/history?href=|all=1` and `POST /api/history/restore` (undo). Editing lives in `pages.js`; the row is `_continue.ejs`.
 - **Public Streaming & Catalog (`routes/site.js`, `views/site/*`):**
   - `/categories`, `/search`, `/suggest`, `/watchlist`, `/history`, `/preview/:media/:id`, `/episodes/:tvId/:season`, `/episodes/anime/:id/:chunk`.
-  - Detail pages: `/m/:id` (TMDB movie), `/tv/:id` (TMDB series), `/a/:id` (AniList anime), `/t/:id` (local DB title).
+  - Title pages (`detail.ejs`): `/m/:id` (TMDB movie), `/tv/:id` (TMDB series), `/a/:id` (AniList anime), `/t/:id` (local DB title). Information, episodes and cast only; no player.
+  - Player page (`watch.ejs`): `/watch/m/:id`, `/watch/tv/:id/:season/:episode`, `/watch/a/:id/:episode`, `/watch/t/:id`. Old `#watch` links redirect there.
+  - `/preview/:media/:id` returns a title's wide picture for the Continue Watching pop-up.
   - Cast / VA / Staff pages: `/person/:id` (TMDB) & `/person/anime/:id` (AniList) with formatted bios, Known For, Frequent Collaborators, Filmography (`Acting`, `Production`, `Crew`, `Appearances`, sorting, expand-only `Show all`, `Upcoming` white pills), Films, TV Shows, Collections, and optimistic Follow button.
   - Direct stream endpoints: `GET /api/media/watch`, `GET /api/anime/watch/:anilistId/:ep`, and `GET /api/anime/proxy` (SSRF-hardened HLS/FlixCloud decrypt/VTT proxy with `isSafeProxyUrl`, manual redirect validation, and 50MB cap).
 - **External API Services:**
@@ -80,12 +86,15 @@
   - `/api/anime/proxy` caches buffered video segments (`private, max-age=300`); poster cards use `loading="lazy" decoding="async"`.
   - Avoided `content-visibility: auto` on `.row` / `.person-sect` so pill glows, hover pop-outs, and tab overshoot animations are never clipped.
 - **Look:**
-  - `public/css/cinejoy.css` holds the theme variables (`--glass`, `--wash`, `--art`, `--cj-accent`) and spacing tokens. `boot.js` applies the saved theme before first paint. `cinejoy.js` `setAmbient()` paints the blurred artwork background and sets `--art` (read from TMDB images; AniList supplies its own colour because its images can't be read).
+  - Styles load in this order: `site.css`, `anime.css`, `cinejoy.css` (tokens, themes, header, slideshow, cards), `pages.css` (title, player, lists), `christmas.css` (only while Christmas mode is on).
+  - Scripts: `boot.js` applies the saved theme before first paint, `cinejoy.js` runs the artwork background and header, `cards.js` the slideshow and the Continue Watching pop-up, `browse.js` the filters, `pages.js` title pages, player page, lists and history editing, `site.js` the player engines.
+  - A theme sets `--hue`, `--cj-accent` and `--cj-bg`. Midnight shows the artwork's own colours; the other four recolour it.
   - Christmas mode: admins switch it for the whole site in `/settings` (`app_settings` table); each viewer can turn the effects off for their device.
+- **Watch Party** only shares the page link. Playback is not synced.
 - **Mobile UI:**
   - Who's Watching & PIN lock uses `interactive-widget=resizes-content`, frozen `.ww-container` (`lockPinContainer`), debounced `resize` (`>= 48px`), `preventScroll` focus, and post-PIN full-screen center completion animation.
   - Known For / Collaborators carousels hide left/right edge arrows dynamically (`at-start` / `at-end`).
-- **Verification:** `scripts/verify-prod.js` runs 24 end-to-end HTTP/auth/DB/player/SSR assertions (`Passed: 24 Failed: 0`). Note that `npm start` / `verify-prod.js` expects `.env` loaded (`--env-file-if-exists=.env`).
+- **Verification:** `scripts/verify-prod.js` runs 29 end-to-end HTTP/auth/DB/player/SSR assertions (`Passed: 29 Failed: 0`). Note that `npm start` / `verify-prod.js` expects `.env` loaded (`--env-file-if-exists=.env`).
 
 ---
 

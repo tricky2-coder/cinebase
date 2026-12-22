@@ -1,6 +1,28 @@
 <%- include('_head') %>
-<% if (hero.length) { %><%- include('_hero', { slides: hero, badge: media === 'tv' ? 'in Shows this week' : 'in Movies this week', compact: true }) %><% } %>
+<% if (hero.length) { %><%- include('_hero', { slides: hero }) %><% } %>
 <main class="b-page<%= hero.length ? ' has-hero' : '' %>" id="browse-root" data-base="<%= base %>">
   <%- include('_browse_root') %>
 </main>
+<%
+  // Favourites first, the rest in the order TMDB gives them
+  const lead = ['Drama', 'Comedy', 'Crime', 'Action', 'Action & Adventure', 'Sci-Fi & Fantasy', 'Science Fiction', 'Thriller', 'Horror', 'Romance', 'Animation'];
+  const rank = g => (lead.indexOf(g.name) + 1) || 99;
+  const tabs = [{ id: '', name: 'All' }, ...[...genres].sort((a, b) => rank(a) - rank(b))];
+%>
+<div class="cj-dock" id="browse-dock" inert>
+  <div class="cj-dock-bar">
+    <button type="button" class="cj-dock-btn" data-dock-filters aria-haspopup="dialog" aria-expanded="false"><%- icon('filters', 17) %><span>Filters</span><b hidden></b></button>
+    <span class="cj-dock-sep"></span>
+    <div class="cj-dock-genres">
+      <button type="button" class="cj-dock-btn cj-dock-arrow is-off" data-dock-scroll="-1" aria-label="Earlier genres" tabindex="-1"><%- icon('left', 17) %></button>
+      <nav class="cj-dock-tabs" aria-label="Genre">
+        <span class="cj-dock-ind" aria-hidden="true"></span>
+        <% tabs.forEach(g => { %><a data-genre="<%= g.id %>" aria-current="<%= String((f.genre && f.genre.id) || '') === String(g.id) %>" href="<%= url({ genre: g.id }) %>"><%= g.name %></a><% }) %>
+      </nav>
+      <button type="button" class="cj-dock-btn cj-dock-arrow" data-dock-scroll="1" aria-label="More genres" tabindex="-1"><%- icon('right', 17) %></button>
+    </div>
+    <span class="cj-dock-sep"></span>
+    <a class="cj-dock-btn" href="/surprise?type=<%= media %>" title="Surprise me" aria-label="Surprise me: open a random title" data-no-prefetch><%- icon('shuffle', 17) %></a>
+  </div>
+</div>
 <%- include('_foot') %>

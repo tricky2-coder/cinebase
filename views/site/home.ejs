@@ -1,9 +1,9 @@
 <%- include('_head') %>
 <h1 class="sr-only">CineBase</h1>
-<% if (hero.length) { %><%- include('_hero', { slides: hero, badge: 'on CineBase today', compact: false }) %><% } %>
+<% if (hero.length) { %><%- include('_hero', { slides: hero }) %><% } %>
 
 <main class="rows<%= hero.length ? '' : ' rows-top' %>">
-  <% personal.slice(0, 1).forEach(r => { %><%- include('_row', { r: { ...r, text: true } }) %><% }) %>
+  <% const cw = personal.find(r => r.name === 'Continue Watching'); if (cw) { %><%- include('_continue', { r: cw }) %><% } %>
 
   <% if (providers.length) { %>
   <section class="row">
@@ -13,7 +13,7 @@
       <div class="track cj-providers-track">
         <% providers.forEach(p => { %>
         <a href="<%= p.href || `/movies?provider=${p.id}` %>" class="cj-prov-tile"<% if (p.href === '/anime') { %> data-anime-enter<% } %>>
-          <img class="cj-prov-icon" src="<%= p.logo %>" alt="" width="84" height="84" loading="lazy" decoding="async">
+          <img class="cj-prov-icon" src="<%= p.logo %>" alt="" width="78" height="78" loading="lazy" decoding="async">
           <span class="cj-prov-name"><%= p.name %></span>
         </a>
         <% }) %>
@@ -25,7 +25,7 @@
 
   <% if (top10.length >= 3) { %><%- include('_top10', { items: top10, name: 'Top 10 Today', link: '' }) %><% } %>
 
-  <% personal.slice(1).forEach(r => { %><%- include('_row', { r: { ...r, text: true } }) %><% }) %>
+  <% personal.filter(r => r !== cw).forEach(r => { %><%- include('_row', { r: { ...r, text: true } }) %><% }) %>
 
   <% rows.forEach(r => { %><% if (r.html === null) { %><%- include('_lazy_row', { key: r.key }) %><% } else { %><%- r.html %><% } %><% }) %>
   <% if (offline) { %><p class="empty-s">Some titles could not be loaded right now. Please refresh in a moment.</p>

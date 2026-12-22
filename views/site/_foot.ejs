@@ -24,7 +24,7 @@
         </svg>
       </div>
       <h2>Watch Party</h2>
-      <p>Invite friends to watch movies and series together in real time. Share this link:</p>
+      <p>Send friends this page’s link so you can all open the same title. Players don’t sync, so count down and press Play together.</p>
       <div class="wp-link-row">
         <input type="text" id="wp-room-link" readonly value="">
         <button type="button" id="btn-wp-copy">Copy</button>
@@ -39,7 +39,9 @@
 <% } %>
 <%- include('_anime_loader') %>
 <script src="/js/site.js?v=<%= v %>"></script>
+<script src="/js/cards.js?v=<%= v %>"></script>
 <script src="/js/cinejoy.js?v=<%= v %>"></script>
+<script src="/js/pages.js?v=<%= v %>"></script>
 <% if (['/movies', '/series', '/search', '/calendar'].includes(path)) { %>
 <script src="/js/browse.js?v=<%= v %>"></script>
 <% } %>

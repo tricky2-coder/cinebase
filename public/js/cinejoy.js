@@ -7,6 +7,8 @@
     set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
   };
 
+  const calm = () => root.dataset.cjMotion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   // ---------- Toast ----------
   let toastTimer = null;
   function showToast(msg) {
@@ -24,6 +26,12 @@
     toastTimer = setTimeout(() => el.classList.remove('is-on'), 2400);
   }
 
+  // ---------- Missing pictures ----------
+  // Some posters have no large copy: use the small one instead of showing a broken picture
+  const useSmall = img => { if (img.srcset) img.removeAttribute('srcset'); };
+  document.addEventListener('error', e => { if (e.target.tagName === 'IMG') useSmall(e.target); }, true);
+  document.querySelectorAll('.poster img[srcset]').forEach(img => { if (img.complete && !img.naturalWidth && img.currentSrc) useSmall(img); });
+
   // ---------- Artwork colours behind the page ----------
   // The picture is blurred once into a tiny canvas; CSS stretches it over the page. The same pixels
   // give the colour (--art) that tints the glass.
@@ -37,8 +45,7 @@
     img.onerror = fail;
     img.src = src;
   });
-  function mainColour(ctx, w, h) {
-    const { data } = ctx.getImageData(0, 0, w, h);
+  function mainColour(data) {
     let r = 0, g = 0, b = 0, n = 0;
     for (let i = 0; i < data.length; i += 16) {
       const max = Math.max(data[i], data[i + 1], data[i + 2]), min = Math.min(data[i], data[i + 1], data[i + 2]);
@@ -49,10 +56,17 @@
     const lift = Math.min(2.4, 175 / Math.max(r, g, b, 1)); // keep it visible on glass even for dark artwork
     return `rgb(${[r, g, b].map(v => Math.round(v * lift)).join(' ')})`;
   }
+  // How far to turn down a bright picture, so white text stays easy to read on it (1 = not at all)
+  function dimFor(data) {
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 16) sum += data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+    return Math.min(1, 92 / (sum / (data.length / 16) || 1));
+  }
   // art: a known main colour, for hosts whose pictures can be shown but not read
   async function setAmbient(url, art) {
     if (!ambient || !url || url === ambientUrl) return;
     ambientUrl = url;
+    try { sessionStorage.setItem('cb_art', JSON.stringify([url, art])); } catch {}
     const readable = url.includes('/t/p/');
     // ?c keeps this apart from copies cached without permission to read pixels
     const src = readable ? `${url.replace(/\/t\/p\/\w+\//, '/t/p/w300/')}?c=1` : url;
@@ -68,8 +82,16 @@
     ctx.imageSmoothingQuality = 'high';
     ctx.filter = 'blur(7px) saturate(1.35)'; // ignored by older Safari, where the upscale alone blurs it
     ctx.drawImage(small, -14, -9, 124, 78);
+    let dim = 0.8;
+    if (readable) {
+      try {
+        const { data } = ctx.getImageData(0, 0, 96, 60);
+        art = mainColour(data);
+        dim = dimFor(data);
+      } catch {}
+    }
+    c.style.filter = `brightness(${dim.toFixed(2)})`;
     ambientArt.append(c);
-    if (readable) { try { art = mainColour(ctx, 96, 60); } catch {} }
     if (art) root.style.setProperty('--art', art); else root.style.removeProperty('--art');
     requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('on')));
     const old = [...ambientArt.children].slice(0, -1);
@@ -77,8 +99,11 @@
   }
   const setAmbientFrom = el => el && setAmbient(el.dataset.ambient || el.dataset.pvImg, el.dataset.art);
   const heroSlide = () => document.querySelector('.slide.on[data-ambient]');
-  const lead = heroSlide() || document.querySelector('.d-hero[data-ambient]') || document.querySelector('.card-p[data-pv-img]');
-  if (lead) setAmbientFrom(lead); else setAmbient(document.querySelector('main img[src*="/"]')?.src);
+  const lead = heroSlide() || document.querySelector('main [data-ambient]') || document.querySelector('.card-p[data-pv-img]');
+  const anyImg = document.querySelector('main img[src*="/"]')?.src;
+  if (lead) setAmbientFrom(lead);
+  else if (anyImg) setAmbient(anyImg);
+  else try { setAmbient(...JSON.parse(sessionStorage.getItem('cb_art'))); } catch {} // a page without pictures keeps the last mood
   document.addEventListener('cb:slide', e => { if (scrollY < innerHeight * 0.7) setAmbientFrom(e.detail); });
   // Further down the page, the poster you rest on sets the mood
   if (matchMedia('(hover: hover)').matches) {
@@ -97,7 +122,7 @@
   let ticking = false, wasTop = true;
   const syncScroll = () => {
     ticking = false;
-    hdr?.classList.toggle('solid', scrollY > 28);
+    hdr?.classList.toggle('solid', scrollY > 24);
     topBtn?.classList.toggle('is-visible', scrollY > 700);
     const atTop = scrollY < innerHeight * 0.4;
     if (atTop && !wasTop) setAmbientFrom(heroSlide());
@@ -107,21 +132,59 @@
   syncScroll();
   topBtn?.addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
 
+  // ---------- Menu ----------
+  // The pill slides to the item you pick while the next page loads
+  const navs = [...document.querySelectorAll('.cj-nav-pill, .cj-dock-nav')];
+  const current = navs.map(n => n.querySelector('.on'));
+  const pick = (nav, item) => {
+    const old = nav.querySelector('.on');
+    const swap = (from, to) => { from?.classList.remove('on'); to?.classList.add('on'); };
+    if (old === item) return;
+    // Measure where things end up, step back, then let the icons and the pill move there together
+    nav.classList.add('no-anim');
+    swap(old, item);
+    const left = item?.offsetLeft, width = item?.offsetWidth;
+    swap(item, old);
+    void nav.offsetWidth;
+    nav.classList.remove('no-anim');
+    swap(old, item);
+    nav.classList.toggle('is-placed', Boolean(width));
+    const pill = nav.querySelector('.cj-nav-ind');
+    pill.style.width = `${width}px`;
+    pill.style.transform = `translateX(${left}px)`;
+  };
+  window.cbPlaceNav();
+  requestAnimationFrame(() => requestAnimationFrame(() => navs.forEach(n => n.classList.add('is-live'))));
+  navs.forEach(nav => nav.addEventListener('click', e => {
+    const a = e.target.closest('a[href]');
+    if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) pick(nav, a);
+  }));
+  addEventListener('resize', () => window.cbPlaceNav());
+  addEventListener('pageshow', e => { if (e.persisted) navs.forEach((n, i) => pick(n, current[i])); }); // came back with the browser's Back button
+  // Phones open the same settings menu from the bottom bar
+  const gear = document.getElementById('btn-settings-toggle'), phoneGear = document.getElementById('btn-settings-phone');
+  phoneGear?.addEventListener('click', e => { e.stopPropagation(); gear.click(); });
+  if (gear && phoneGear) new MutationObserver(() => phoneGear.setAttribute('aria-expanded', gear.getAttribute('aria-expanded'))).observe(gear, { attributeFilter: ['aria-expanded'] });
+
   document.getElementById('cj-back-btn')?.addEventListener('click', () => {
     if (history.length > 1 && document.referrer.startsWith(location.origin)) history.back();
     else location.href = '/';
   });
 
   // ---------- Dropdown menus ----------
-  const closeDrops = except => document.querySelectorAll('.drop-menu:not([hidden])').forEach(m => {
-    if (m === except) return;
-    m.hidden = true;
-    m.previousElementSibling?.setAttribute('aria-expanded', 'false');
-  });
+  const closeDrops = except => {
+    document.querySelectorAll('.drop-menu:not([hidden])').forEach(m => {
+      if (m === except) return;
+      m.hidden = true;
+      m.previousElementSibling?.setAttribute('aria-expanded', 'false');
+    });
+    document.dispatchEvent(new Event('cb:drops-closed'));
+  };
   document.addEventListener('click', e => {
     const btn = e.target.closest('[data-drop] > button[aria-expanded]');
     if (!btn) { if (!e.target.closest('.drop-menu')) closeDrops(); return; }
     const menu = btn.nextElementSibling;
+    if (menu.classList.contains('at-dock')) { menu.hidden = true; menu.classList.remove('at-dock'); } // was open from the floating bar
     closeDrops(menu);
     menu.hidden = !menu.hidden;
     btn.setAttribute('aria-expanded', String(!menu.hidden));
@@ -308,12 +371,20 @@
   // ---------- Settings ----------
   const themeBtns = [...document.querySelectorAll('[data-cj-set-theme]')];
   const markTheme = () => themeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cjSetTheme === root.dataset.cjTheme)));
+  const setTheme = (id = 'default') => {
+    if (id === root.dataset.cjTheme) return;
+    const apply = () => { root.dataset.cjTheme = id; markTheme(); };
+    if (!document.startViewTransition || calm() || document.hidden) return apply();
+    root.classList.add('vt-theme');
+    const t = document.startViewTransition(apply);
+    t.ready.catch(() => {}); // skipped when you switch again quickly: the theme itself still changes
+    t.finished.finally(() => root.classList.remove('vt-theme'));
+  };
   markTheme();
-  themeBtns.forEach(b => b.addEventListener('click', () => {
-    root.dataset.cjTheme = b.dataset.cjSetTheme;
-    store.set('cb_cj_theme', b.dataset.cjSetTheme);
-    markTheme();
-  }));
+  themeBtns.forEach(b => b.addEventListener('click', () => { store.set('cb_cj_theme', b.dataset.cjSetTheme); setTheme(b.dataset.cjSetTheme); }));
+  // Changed in another tab, or on the page you are coming back to
+  addEventListener('storage', e => { if (e.key === 'cb_cj_theme') setTheme(e.newValue || undefined); });
+  addEventListener('pageshow', e => { if (e.persisted) setTheme(store.get('cb_cj_theme') || undefined); });
   const bindSwitch = (id, isOn, set) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -321,7 +392,6 @@
     el.addEventListener('change', () => set(el.checked));
   };
   bindSwitch('cj-pref-motion', () => root.dataset.cjMotion === 'reduce', on => { root.dataset.cjMotion = on ? 'reduce' : 'normal'; store.set('cb_cj_motion', root.dataset.cjMotion); });
-  bindSwitch('cj-pref-badges', () => root.dataset.cjBadges === 'show', on => { root.dataset.cjBadges = on ? 'show' : 'clean'; store.set('cb_cj_badges', root.dataset.cjBadges); });
   bindSwitch('cj-pref-xmas', () => root.dataset.xmas === 'on', on => {
     store.set('cb_xmas', on ? 'on' : 'off');
     if (on) root.dataset.xmas = 'on'; else delete root.dataset.xmas;

@@ -4,9 +4,22 @@
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
   root.dataset.cjTheme = get('cb_cj_theme') || 'default';
   root.dataset.cjMotion = get('cb_cj_motion') || 'normal';
-  root.dataset.cjBadges = get('cb_cj_badges') || 'clean';
   // Christmas look: an admin allows it for the site, then each person can switch it off for themselves
   if (root.hasAttribute('data-xmas-allowed') && get('cb_xmas') !== 'off') root.dataset.xmas = 'on';
   // Lets the server work out what "today" is for this visitor (calendar)
   document.cookie = `cb_tz=${-new Date().getTimezoneOffset()};path=/;max-age=31536000;samesite=lax`;
+
+  // The pill behind the current menu item. Placed before the first paint, so it can glide over from the last page.
+  window.cbPlaceNav = () => document.querySelectorAll('.cj-nav-items').forEach(items => {
+    const nav = items.parentElement, on = items.querySelector('.on'), pill = nav.querySelector('.cj-nav-ind');
+    nav.classList.toggle('is-placed', Boolean(on && items.offsetWidth));
+    if (!on || !items.offsetWidth) return;
+    pill.style.width = `${on.offsetWidth}px`;
+    pill.style.transform = `translateX(${on.offsetLeft}px)`;
+  });
+  const first = () => {
+    if (document.querySelector('.cj-dock-nav')) window.cbPlaceNav();
+    else if (document.readyState === 'loading') requestAnimationFrame(first);
+  };
+  requestAnimationFrame(first);
 })();

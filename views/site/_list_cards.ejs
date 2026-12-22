@@ -1,0 +1,12 @@
+<%# cards: folder-style cards of lists. A card with `load` has not been put together yet; pages.js asks for it. %>
+<% cards.forEach(c => { const small = p => p.replace(/\/t\/p\/w\d+\//, '/t/p/w342/'); %>
+<a class="l-card" href="<%= c.href %>" data-id="<%= c.id %>"<% if (c.load) { %> data-load<% } %>>
+  <span class="l-stack" aria-hidden="true">
+    <% for (let n = 3; n >= 0; n--) { %><span class="l-p l-p<%= n %>"><% if (c.posters[n]) { %><img src="<%= small(c.posters[n]) %>" alt="" loading="lazy" decoding="async"><% } %></span><% } %>
+    <% if (c.count != null) { %><span class="l-count"><%= c.count %></span><% } %>
+  </span>
+  <b><%= c.name %></b>
+  <small>by <%= c.by %><% if (c.count != null) { %> • <%= c.count %> title<%= c.count === 1 ? '' : 's' %><% } %><% if (c.priv) { %><%- icon('lock', 12) %><span class="sr-only">Private</span><% } %></small>
+</a>
+<% }) %>
+<% if (!cards.length && (tab || q)) { %><p class="empty-s l-empty"><%= q ? `No list has “${q}” in it.` : tab === 'yours' ? 'You have no lists yet. Make one with “New list”, or add a title from its page.' : 'Nothing here yet.' %></p><% } %>

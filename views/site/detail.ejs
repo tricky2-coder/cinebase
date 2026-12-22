@@ -1,303 +1,137 @@
 <%- include('_head') %>
-<section class="d-hero"<% if (item.backdrop_url || item.poster_url) { %> data-ambient="<%= item.backdrop_url || item.poster_url %>"<% } %><% if (item.art_color) { %> data-art="<%= item.art_color %>"<% } %>>
-  <div class="d-bg<%= item.backdrop_url ? '' : ' fb' %>" style="--h:<%= (item.id * 47) % 360 %>"><% if (item.backdrop_url) { %><img src="<%= item.backdrop_url %>" alt="" decoding="async" fetchpriority="high"><% } %></div>
-  <div class="d-wrap">
-    <div class="d-poster">
-      <% if (item.poster_url) { %>
-        <img src="<%= item.poster_url %>" alt="<%= item.title %> poster" fetchpriority="high">
-      <% } else { %>
-        <div class="poster-fb" style="--h:<%= (item.id * 47) % 360 %>"><span><%= item.title %></span></div>
-      <% } %>
-    </div>
-    <div class="d-info">
-      <p class="eyebrow"><%= [item.kind || item.type, item.genre].filter(Boolean).join(' · ') %></p>
-      <% if (item.logo_url) { %>
-      <h1 class="cj-d-logo"><img src="<%= item.logo_url %>" alt="<%= item.title %>" fetchpriority="high" decoding="async"><% if (item.release_year) { %><span class="d-year"><%= item.release_year %></span><% } %></h1>
-      <% } else { %>
-      <h1><%= item.title %> <span class="d-year"><%= item.release_year %></span></h1>
-      <% } %>
-      <p class="chips">
-        <% if (item.rating != null) { %><span class="chip gold">★ <%= item.rating %></span><% } %>
-        <% if (item.language) { %><span class="chip"><%= item.language %></span><% } %>
-        <% if (item.type === 'Series' && item.seasons) { %><span class="chip"><%= item.seasons %> season<%= item.seasons > 1 ? 's' : '' %></span><% } %>
-        <% if (item.anilist_id && item.type === 'Series' && item.episode_count) { %><span class="chip"><%= item.episode_count %> episode<%= item.episode_count > 1 ? 's' : '' %></span><% } %>
-        <% if (item.duration_min) { %><span class="chip"><%= item.type === 'Movie' ? `${Math.floor(item.duration_min / 60)}h ${item.duration_min % 60}m` : `${item.duration_min} min / ep` %></span><% } %>
-        <span class="chip"><%= item.status %></span>
-        <% if (item.platform) { %><span class="chip"><%= item.platform %></span><% } %>
-      </p>
-      <div class="cta">
-        <% if (typeof animeHref !== 'undefined' && animeHref) { %><a class="sbtn sbtn-play" href="<%= animeHref %>"><%- icon('play') %>Watch as anime</a><% } %>
-        <% if (player) { %><a class="sbtn <%= typeof animeHref !== 'undefined' && animeHref ? 'sbtn-glass' : 'sbtn-play' %>" href="#watch">
-          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
-          Play
-        </a><% } %>
+<%
+  const isSeries = item.type === 'Series', isAnime = Boolean(item.anilist_id), isAdmin = user && user.role === 'admin';
+  const time = m => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
+  const day = d => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const art = item.backdrop_url || item.poster_url;
+  const genres = facts.genres.filter(g => g.name);
+%>
+<section class="t-hero"<% if (art) { %> data-ambient="<%= art %>"<% } %><% if (item.art_color) { %> data-art="<%= item.art_color %>"<% } %>>
+  <div class="t-art<%= item.backdrop_url ? '' : ' is-poster' %>" style="--h:<%= (item.id * 47) % 360 %>" aria-hidden="true"><% if (art) { %><img src="<%= art %>" alt="" decoding="async" fetchpriority="high"><% } %></div>
+  <div class="t-main">
+    <div class="t-info">
+      <h1<%- item.logo_url ? ' class="t-logo"' : '' %>><% if (item.logo_url) { %><img src="<%= item.logo_url %>" alt="<%= item.title %>" fetchpriority="high" decoding="async"><% } else { %><%= item.title %><% } %></h1>
+      <% if (rank) { %><p class="t-rank"><span>TOP 10</span>#<%= rank %> in <%= isAnime ? 'Anime' : isSeries ? 'Shows' : 'Movies' %> today</p><% } %>
+      <% if (genres.length) { %><p class="t-genres"><% genres.slice(0, 4).forEach(g => { %><% if (g.href) { %><a href="<%= g.href %>"><%= g.name %></a><% } else { %><span><%= g.name %></span><% } %><% }) %></p><% } %>
+      <div class="t-cta">
+        <% if (playable) { %><a class="sbtn sbtn-play" href="<%= play.href %>"><%- icon('play', 22) %><%= play.label %></a><% } %>
         <% if (user) { %>
-        <button type="button" class="sbtn sbtn-glass btn-watchlist-toggle" id="btn-watchlist-toggle"
-          data-media-type="<%= (item.type === 'Movie' ? 'movie' : (item.type === 'Series' && (item.genre === 'Anime' || item.anilist_id) ? 'anime' : 'series')) %>"
-          data-media-id="<%= source ? (item.anilist_id || item.tmdb_id) : item.id %>"
-          data-title="<%= item.title %>"
-          data-poster="<%= item.poster_url || '' %>"
-          data-year="<%= item.release_year || '' %>"
-          data-rating="<%= item.rating || '' %>"
-          data-href="<%= path %>">
-          <svg class="sbtn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
-          </svg>
-          <span class="btn-watchlist-text">My List</span>
-        </button>
+        <button type="button" class="sbtn sbtn-glass cj-round-btn<%= saved ? ' is-saved' : '' %>" data-cj-add-list aria-pressed="<%= saved %>" aria-label="My List" title="My List"
+          data-media-type="<%= mediaType %>" data-media-id="<%= isAnime ? item.anilist_id : source ? item.tmdb_id : item.id %>" data-title="<%= item.title %>"
+          data-poster="<%= item.poster_url || '' %>" data-year="<%= item.release_year || '' %>" data-rating="<%= item.rating ?? '' %>" data-href="<%= path %>"><%- icon(saved ? 'check' : 'plus', 22) %></button>
+        <span class="drop" data-drop>
+          <button type="button" class="sbtn sbtn-glass cj-round-btn" id="t-lists-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Add to a list" title="Add to a list"><%- icon('list', 20) %></button>
+          <span class="drop-menu" id="t-lists" role="menu" aria-label="Add to a list" hidden><span class="t-lists-msg">Loading your lists…</span></span>
+        </span>
         <% } %>
-        <% if (item.plex_rating_key && plexEnabled) { %><a class="sbtn <%= player ? 'sbtn-glass' : 'sbtn-play' %>" href="/t/<%= item.id %>/plex" target="_blank" rel="noopener">▶ Play on Plex</a><% } %>
-        <% if (item.trailer_key) { %><button class="sbtn sbtn-glass" data-trailer="<%= item.trailer_key %>">Trailer</button><% } %>
-        <button type="button" class="sbtn sbtn-glass cj-round-btn" id="cj-share-btn" title="Share link" aria-label="Share link">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
-        </button>
-        <% if (user && user.role === 'admin') { %>
-          <% if (!source) { %>
-            <a class="sbtn sbtn-glass" href="/titles/<%= item.id %>/edit">Edit</a>
-          <% } else if (source.media === 'anime') { %>
-          <% } else if (source.localId) { %>
-            <a class="sbtn sbtn-glass" href="/titles/<%= source.localId %>">In your library</a>
-          <% } else { %>
-            <form method="POST" action="/titles/import-tmdb">
-              <input type="hidden" name="media" value="<%= source.media %>">
-              <input type="hidden" name="id" value="<%= source.tmdbId %>">
-              <button class="sbtn sbtn-glass" type="submit">Add to library</button>
-            </form>
-          <% } %>
+        <% if (item.trailer_key) { %><button type="button" class="sbtn sbtn-glass" data-trailer="<%= item.trailer_key %>"><%- icon('now', 20) %>Trailer</button><% } %>
+        <button type="button" class="sbtn sbtn-glass cj-round-btn" id="cj-share-btn" title="Share link" aria-label="Share link"><%- icon('share', 20) %></button>
+      </div>
+      <p class="t-meta">
+        <% if (item.release_year) { %><span><%= item.release_year %></span><% } %>
+        <% if (facts.certificate) { %><span class="t-cert"><%= facts.certificate %></span><% } %>
+        <% if (item.rating != null) { %><span class="t-score"><%- icon('star', 15) %><%= item.rating %></span><% } %>
+        <% if (item.duration_min) { %><span><%= time(item.duration_min) %><%= isSeries ? ' per episode' : '' %></span><% } %>
+        <% if (item.kind) { %><span><%= item.kind %></span><% } %>
+      </p>
+      <% if (item.director) { %><p class="t-by"><%= isSeries ? 'Created by' : 'Directed by' %> <b><%= item.director %></b></p><% } %>
+      <% if (item.synopsis) { %><div class="t-syn"><p id="t-syn"><%= item.synopsis %></p><button type="button" id="t-more" aria-controls="t-syn" aria-expanded="false" hidden>Read more</button></div><% } %>
+      <% if (animeHref || (item.plex_rating_key && plexEnabled) || (isAdmin && !isAnime) || (isAdmin && !source)) { %>
+      <div class="t-extra">
+        <% if (animeHref) { %><a class="pill" href="<%= animeHref %>"><%- icon('hat', 20) %>Watch as anime</a><% } %>
+        <% if (item.plex_rating_key && plexEnabled) { %><a class="pill" href="/t/<%= item.id %>/plex" target="_blank" rel="noopener"><%- icon('play', 16) %>Play on Plex</a><% } %>
+        <% if (isAdmin && !source) { %><a class="pill" href="/titles/<%= item.id %>/edit"><%- icon('edit', 16) %>Edit</a>
+        <% } else if (isAdmin && source.media !== 'anime' && source.localId) { %><a class="pill" href="/titles/<%= source.localId %>"><%- icon('check', 16) %>In your library</a>
+        <% } else if (isAdmin && source.media !== 'anime') { %>
+        <form method="POST" action="/titles/import-tmdb"><input type="hidden" name="media" value="<%= source.media %>"><input type="hidden" name="id" value="<%= source.tmdbId %>"><button class="pill" type="submit"><%- icon('plus', 16) %>Add to library</button></form>
         <% } %>
       </div>
-      <% if (item.synopsis) { %><p class="d-syn"><%= item.synopsis %></p><% } %>
-      <dl class="d-facts">
-        <% if (item.director) { %><div><dt><%= item.type === 'Series' ? 'Created by' : 'Director' %></dt><dd><%= item.director %></dd></div><% } %>
-        <% if (item.cast_members) { %><div><dt>Cast</dt><dd><%= item.cast_members %></dd></div><% } %>
-      </dl>
+      <% } %>
     </div>
 
-    <!-- Cinejoy-style translucent right metadata card -->
-    <aside class="cj-detail-card" aria-label="Title information">
-      <% if (item.type === 'Movie' && item.duration_min) { %>
-      <div class="cj-detail-card-row">
-        <dt>Runtime</dt>
-        <dd><%= Math.floor(item.duration_min / 60) %>h <%= item.duration_min % 60 %>m</dd>
-      </div>
-      <div class="cj-detail-card-row">
-        <dt>Finish time</dt>
-        <dd><span class="cj-ends-pill" id="cj-ends-time" data-runtime="<%= item.duration_min %>">Calculating…</span></dd>
-      </div>
-      <% } %>
-      <% if (item.status) { %>
-      <div class="cj-detail-card-row">
-        <dt>Status</dt>
-        <dd><%= item.status %></dd>
-      </div>
-      <% } %>
-      <% if (item.type === 'Series' && item.seasons) { %>
-      <div class="cj-detail-card-row">
-        <dt>Seasons</dt>
-        <dd><%= item.seasons %></dd>
-      </div>
-      <% } %>
-      <% if (item.anilist_id && item.episode_count) { %>
-      <div class="cj-detail-card-row">
-        <dt>Episodes</dt>
-        <dd><%= item.episode_count %></dd>
-      </div>
-      <% } %>
-      <% if (item.language) { %>
-      <div class="cj-detail-card-row">
-        <dt>Language</dt>
-        <dd><%= item.language %></dd>
-      </div>
-      <% } %>
-      <% if (item.release_year) { %>
-      <div class="cj-detail-card-row">
-        <dt>Release</dt>
-        <dd><%= item.release_year %></dd>
-      </div>
-      <% } %>
-      <% if (item.rating != null) { %>
-      <div class="cj-detail-card-row">
-        <dt>Rating</dt>
-        <dd><span style="color: var(--cj-star);">★</span> <%= item.rating %> / 10</dd>
-      </div>
-      <% } %>
-      <% if (item.platform) { %>
-      <div class="cj-detail-card-row">
-        <dt>Network</dt>
-        <dd><%= item.platform %></dd>
-      </div>
-      <% } %>
-    </aside>
+    <dl class="t-facts" aria-label="Facts">
+      <% if (facts.status) { %><div><dt>Status</dt><dd><%= facts.status %></dd></div><% } %>
+      <% if (item.language) { %><div><dt>Language</dt><dd><%= item.language %></dd></div><% } %>
+      <% if (facts.from) { %><div><dt><%= isSeries ? 'First aired' : 'Released' %></dt><dd><%= day(facts.from) %></dd></div><% } %>
+      <% if (facts.to && facts.to !== facts.from) { %><div><dt><%= facts.running ? 'Latest episode' : 'Last aired' %></dt><dd><%= day(facts.to) %></dd></div><% } %>
+      <% if (isSeries && item.seasons) { %><div><dt>Seasons</dt><dd><%= item.seasons %></dd></div><% } %>
+      <% if (isSeries && facts.episodes) { %><div><dt>Episodes</dt><dd><%= facts.episodes %></dd></div><% } %>
+      <% if (!isSeries && item.duration_min) { %><div><dt>Runtime</dt><dd><%= time(item.duration_min) %></dd></div><div><dt>Finishes at</dt><dd id="cj-ends-time" data-runtime="<%= item.duration_min %>">–</dd></div><% } %>
+      <% if (isAnime && item.platform) { %><div><dt>Studio</dt><dd><%= item.platform %></dd></div>
+      <% } else if (item.platform && !facts.networks.some(n => n.name === item.platform)) { %><div><dt>Streaming on</dt><dd><%= item.platform %></dd></div><% } %>
+      <% if (facts.networks.length) { %><div class="t-nets"><% facts.networks.forEach(n => { %><% if (n.logo) { %><img src="<%= n.logo %>" alt="<%= n.name %>" title="<%= n.name %>" loading="lazy"><% } else { %><span><%= n.name %></span><% } %><% }) %></div><% } %>
+    </dl>
   </div>
 </section>
 
-<section class="d-sect" id="watch">
-  <div class="player-bar">
-    <div class="player-title">
-      <h2>Watch</h2>
-      <% if (player && player.isSeries) { %><span class="now-playing" id="ep-now"><%= player.cfg.anime ? 'Episode 1' : 'Season 1 · Episode 1' %></span><% } %>
+<div class="t-body">
+<% if (eps) { %>
+<section class="t-sect" id="episodes" data-eps="<%= JSON.stringify(eps) %>">
+  <div class="row-head t-eps-head">
+    <h2><% if (eps.seasons.length > 1) { %>
+      <span class="drop" data-drop>
+        <button type="button" class="drop-btn" aria-haspopup="listbox" aria-expanded="false"><span data-drop-label><%= (isAnime ? 'Episodes ' : '') + eps.seasons.find(s => s.n === eps.season).name %></span><%- icon('chevron', 24) %></button>
+        <span class="drop-menu" role="listbox" aria-label="<%= isAnime ? 'Episodes' : 'Season' %>" hidden>
+          <% eps.seasons.forEach(s => { %><button type="button" class="drop-opt" role="option" data-season="<%= s.n %>" aria-selected="<%= s.n === eps.season %>"><span><%= (isAnime ? 'Episodes ' : '') + s.name %></span><% if (!isAnime && s.episodes) { %><small><%= s.episodes %></small><% } %><%- icon('check', 16) %></button><% }) %>
+        </span>
+      </span>
+    <% } else { %><%= eps.seasons[0].name %><% } %></h2>
+    <div class="t-tools">
+      <label class="t-find"><%- icon('search', 17) %><input type="search" id="e-find" placeholder="<%= isAnime ? 'Number or name' : 'Search episodes' %>" aria-label="Search episodes" autocomplete="off"></label>
+      <button type="button" class="pill" id="e-sort"><%- icon('sort', 17) %><span>Oldest</span></button>
+      <button type="button" class="pill" id="e-seen"><%- icon('eye', 17) %><span>Mark watched</span></button>
+      <button type="button" class="pill" id="e-all" aria-pressed="false"><%- icon('grid', 17) %><span>All episodes</span></button>
     </div>
-    <% if (player) { %>
-    <div class="player-tools">
-      <% if (player.isSeries) { %>
-      <div class="player-quick-nav" id="p-quick-nav">
-        <button type="button" class="ep-step ep-quick-btn" id="p-quick-prev" title="Previous episode" aria-label="Previous episode">‹</button>
-        <select class="ep-quick-select" id="p-quick-select" aria-label="Select episode"></select>
-        <button type="button" class="ep-step ep-quick-btn" id="p-quick-next" title="Next episode" aria-label="Next episode">›</button>
-        <button type="button" class="ep-step ep-autonext-btn" id="p-autonext" title="Toggle auto-play next episode">Auto-next: ON</button>
-      </div>
-      <% } %>
-      <% if (player.cfg.anime) { %>
-      <div class="anime-audio-switch" id="anime-audio" role="group" aria-label="Audio type">
-        <button type="button" class="ep-step on" data-audio="sub">Sub</button>
-        <button type="button" class="ep-step" data-audio="dub">Dub</button>
-      </div>
-      <select class="ep-quick-select anime-server-select" id="anime-server" aria-label="Select server">
-        <option value="vidy">Vidy (Default)</option>
-        <option value="pstream">Server 1</option>
-        <option value="auto">Artplayer (Auto)</option>
-        <option value="anizone">Server 2</option>
-        <option value="anikoto">Server 3</option>
-        <option value="anipm">Server 4</option>
-        <option value="animegg">Server 5</option>
-        <option value="animedunya">Server 6</option>
-        <option value="aniwaves">Server 7</option>
-        <option value="pahenime">Server 8</option>
-        <option value="animenosub">Server 9</option>
-        <option value="anihq">Server 10</option>
-        <option value="reanime">Server 11</option>
-      </select>
-      <% } else if (player.options && player.options.length > 1) { %>
-      <label class="mirror">
-        <span>Player</span>
-        <select id="p-mirror" class="ep-quick-select" aria-label="Select player">
-          <% player.options.forEach(o => { %><option value="<%= o.domain %>"><%= o.label %></option><% }) %>
-        </select>
-      </label>
-      <% } %>
-      <button type="button" class="ep-step ep-fs-btn" id="p-fullscreen" title="Full screen">⛶ Fullscreen</button>
-      <button type="button" class="ep-step pop-btn" id="p-popout" title="Keep watching in a small always-on-top window">⧉ Pop out</button>
-    </div>
-    <% } %>
   </div>
-  <div class="player" <% if (player) { %>id="player" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>"<% } %><% } %>>
-    <% if (player) { %>
-      <% if (player.cfg.anime) { %>
-        <div class="anime-artplayer" id="anime-artplayer" hidden></div>
-        <div class="anime-player-msg" id="anime-player-msg" hidden></div>
-        <iframe
-          id="anime-vidy-frame"
-          data-src="<%= player.src %>"
-          title="<%= item.title %> player"
-          loading="eager"
-          fetchpriority="high"
-          allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
-          referrerpolicy="no-referrer"
-          allowfullscreen></iframe>
-        <div class="popped-msg" id="p-popped" hidden>
-          <p><b>Playing in the pop-out window</b><span>Close it or bring it back to keep watching here.</span></p>
-          <button type="button" class="sbtn sbtn-play" id="p-bringback">⤓ Bring back</button>
-        </div>
-      <% } else { %>
-        <div class="anime-artplayer" id="media-artplayer" hidden></div>
-        <div class="anime-player-msg" id="media-player-msg" hidden></div>
-        <iframe
-          data-src="<%= player.src %>"
-          title="<%= item.title %> player"
-          loading="eager"
-          fetchpriority="high"
-          allow="autoplay *; encrypted-media *; fullscreen *; picture-in-picture *"
-          referrerpolicy="no-referrer"
-          allowfullscreen></iframe>
-        <div class="popped-msg" id="p-popped" hidden>
-          <p><b>Playing in the pop-out window</b><span>Close it or bring it back to keep watching here.</span></p>
-          <button type="button" class="sbtn sbtn-play" id="p-bringback">⤓ Bring back</button>
-        </div>
-      <% } %>
-    <% } else { %>
-      <p class="player-empty">No stream available for this title (it needs an IMDb or TMDB ID).</p>
-    <% } %>
-  </div>
-  <% if (player) { %><script src="/js/player-init.js?v=<%= v %>"></script><% } %>
-  <% if (player) { %>
-  <div class="backup-pill-row" style="gap:.5rem;flex-wrap:wrap">
-    <button type="button" class="backup-pill" id="btn-allow-ads-retry" hidden>Server blocked? Allow ads &amp; retry</button>
-    <button type="button" class="backup-pill" id="<%= player.cfg.anime ? 'btn-anime-backup' : 'btn-backup-player' %>">Not playing? Try Backup Player</button>
-  </div>
-  <% } %>
-
-  <% if (player && player.isSeries) { %>
-  <div class="episodes" id="episodes">
-    <div class="ep-head">
-      <div class="season-tabs" role="tablist" aria-label="Seasons">
-        <% player.seasons.forEach(s => { %>
-        <button type="button" role="tab" class="season-tab" data-season="<%= s.n %>" aria-selected="<%= s.n === player.seasons[0].n %>"><%= s.name %></button>
-        <% }) %>
-      </div>
-      <div class="ep-nav">
-        <% if (player.cfg.anime) { %><label class="ep-jump">Ep <input type="number" id="ep-jump" min="1" value="1" aria-label="Go to episode"></label><% } %>
-        <button type="button" class="ep-step" id="ep-prev" aria-label="Previous episode">‹ Prev</button>
-        <button type="button" class="ep-step" id="ep-next" aria-label="Next episode">Next ›</button>
-      </div>
-    </div>
-    <div class="ep-list" id="ep-list" aria-live="polite"></div>
-  </div>
-  <% } %>
-</section>
-
-<% if (typeof related !== 'undefined' && related.length) { %>
-<section class="row cast-row">
-  <div class="row-head"><h2>Seasons &amp; related</h2></div>
   <div class="row-body">
-    <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
-    <div class="track"><% related.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
-    <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+    <div class="track e-track" id="e-track"></div>
+    <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
   </div>
 </section>
 <% } %>
 
 <% if (cast.length) { %>
-<section class="row cast-row">
-  <div class="row-head"><h2><%= typeof castTitle !== 'undefined' ? castTitle : 'Cast' %></h2></div>
+<section class="t-sect">
+  <div class="row-head"><h2><%= castTitle %></h2></div>
   <div class="row-body">
-    <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
-    <div class="track cast-track">
-      <% cast.forEach(p => { %>
-      <% const personHref = p.id ? `/person/${p.id}` : (p.vaId ? `/person/anime/${p.vaId}` : null); %>
-      <% if (personHref) { %>
-      <a class="cast-card cast-link" href="<%= personHref %>">
-        <div class="cast-photo">
-          <% if (p.photo) { %><img src="<%= p.photo %>" alt="" loading="lazy"><% } else { %><span><%= p.name.split(' ').map(w => w[0]).slice(0, 2).join('') %></span><% } %>
-        </div>
-        <b><%= p.name %></b>
-        <% if (p.character) { %><small><%= p.character %></small><% } %>
-      </a>
-      <% } else { %>
-      <div class="cast-card">
-        <div class="cast-photo">
-          <% if (p.photo) { %><img src="<%= p.photo %>" alt="" loading="lazy"><% } else { %><span><%= p.name.split(' ').map(w => w[0]).slice(0, 2).join('') %></span><% } %>
-        </div>
-        <b><%= p.name %></b>
-        <% if (p.character) { %><small><%= p.character %></small><% } %>
-      </div>
-      <% } %>
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+    <div class="track t-cast">
+      <% cast.forEach(p => { const href = p.id ? `/person/${p.id}` : p.vaId ? `/person/anime/${p.vaId}` : null; %>
+      <<%- href ? `a href="${href}"` : 'div' %> class="t-person">
+        <span class="t-face"><% if (p.photo) { %><img src="<%= p.photo %>" alt="" loading="lazy" decoding="async"><% } else { %><%= p.name.split(' ').map(w => w[0]).slice(0, 2).join('') %><% } %></span>
+        <b><%= p.name %></b><% if (p.character) { %><small><%= p.character %></small><% } %>
+      </<%- href ? 'a' : 'div' %>>
       <% }) %>
     </div>
-    <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+    <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
   </div>
 </section>
 <% } %>
 
-<% if (similar.length) { %>
-<div class="rows">
-  <section class="row">
-    <div class="row-head"><h2>More like this</h2></div>
-    <div class="row-body">
-      <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
-      <div class="track"><% similar.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
-      <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+<% if (facts.videos.length) { %>
+<section class="t-sect">
+  <div class="row-head"><h2>Trailers &amp; videos</h2></div>
+  <div class="row-body">
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+    <div class="track t-videos">
+      <% facts.videos.forEach(v => { %>
+      <button type="button" class="t-video" data-trailer="<%= v.key %>">
+        <span class="t-shot"><img src="https://i.ytimg.com/vi/<%= v.key %>/mqdefault.jpg" alt="" loading="lazy" decoding="async"><i><%- icon('play', 24) %></i></span>
+        <b><%= v.name %></b><small><%= v.type %></small>
+      </button>
+      <% }) %>
     </div>
-  </section>
-</div>
+    <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
+  </div>
+</section>
 <% } %>
+
+<% [['Seasons & related', related], ['More like this', similar]].forEach(([name, items]) => { if (items.length) { %>
+<section class="t-sect">
+  <div class="row-head"><h2><%= name %></h2></div>
+  <%- include('_track', { items, bare: false }) %>
+</section>
+<% } }) %>
+</div>
 <%- include('_foot') %>

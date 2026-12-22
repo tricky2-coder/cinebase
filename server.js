@@ -62,6 +62,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 }));
 app.locals.v = assetVersion; // for asset links in every view
 app.locals.icon = require('./services/icons');
+app.locals.watchHref = require('./services/vidsrc').watchHref;
 
 // Safe default view locals on every incoming request
 app.use((req, res, next) => {
@@ -152,15 +153,18 @@ app.use('/users', requireAdmin, require('./routes/users'));
 app.use('/plex', requireAdmin, require('./routes/plex'));
 app.use('/', require('./routes/profiles'));
 app.use('/', requireUser, require('./routes/catalogue')); // home, movies, series, calendar
+app.use('/', requireUser, require('./routes/lists')); // Discover: ready-made and user lists
 app.use('/', requireUser, require('./routes/site')); // the movie site — any signed-in account
 
 app.use((req, res) => res.status(404).render('error', { title: 'Not found', message: 'Page not found.' }));
 app.use((err, req, res, next) => {
-  console.error('[CineBase 500 Error]', req.method, req.url, err);
-  res.status(500).render('error', {
-    title: 'Something Went Wrong',
-    message: err.message || 'An unexpected error occurred. Please try again.'
-  });
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500; // 4xx: the request itself was broken
+  if (status === 500) console.error('[CineBase 500 Error]', req.method, req.url, err);
+  if (res.headersSent) return next(err);
+  // Template errors quote file paths and code: only show them while developing
+  const message = status !== 500 ? 'That request could not be read.' : process.env.NODE_ENV === 'production' ? 'Please try again in a moment.' : err.message;
+  if (req.path.startsWith('/api/')) return res.status(status).json({ error: message });
+  res.status(status).render('error', { title: 'Something Went Wrong', message });
 });
 
 db.ready.catch(e => {

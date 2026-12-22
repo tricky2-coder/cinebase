@@ -1,7 +1,7 @@
 <%- include('_head') %>
 <h1 class="sr-only">Anime</h1>
 <% const heroItems = hub.hero || []; %>
-<% if (heroItems.length) { %><%- include('_hero', { slides: heroItems, badge: 'in Anime today', compact: false }) %><% } %>
+<% if (heroItems.length) { %><%- include('_hero', { slides: heroItems }) %><% } %>
 
 <main class="rows an-rows<%= heroItems.length ? '' : ' rows-top' %>">
   <%- include('_anime_subnav') %>

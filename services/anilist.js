@@ -7,6 +7,7 @@ const EPISODE_CHUNK = 100; // long shows get episode tabs 1–100, 101–200, �
 
 const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller'];
 const SORTS = { popular: 'POPULARITY_DESC', trending: 'TRENDING_DESC', rating: 'SCORE_DESC', newest: 'START_DATE_DESC' };
+const SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
 const FORMATS = { TV: 'TV', TV_SHORT: 'TV Short', MOVIE: 'Movie', SPECIAL: 'Special', OVA: 'OVA', ONA: 'ONA', MUSIC: 'Music' };
 
 const cache = new Map();
@@ -116,6 +117,7 @@ function toHubCard(m) {
     language: 'Japanese',
     synopsis: stripHtml(m.description) || null,
     poster_url: m.coverImage?.large || m.coverImage?.extraLarge || null,
+    poster_large: m.coverImage?.extraLarge || null,
     backdrop_url: m.bannerImage || m.coverImage?.extraLarge || m.coverImage?.large || null,
     has_banner: Boolean(m.bannerImage),
     art_color: artColor(m),
@@ -348,12 +350,13 @@ function schedule() {
 }
 
 // Re-export enhanced card list for browse/search in Re:ANIME style
-async function browseHub({ sort = 'popular', genre, format, year, status, search, page = 1, perPage = 24 } = {}) {
+async function browseHub({ sort = 'popular', genre, format, year, season, status, search, page = 1, perPage = 24 } = {}) {
   const filters = {
     genre: genre || null,
     format: format && FORMATS[format] ? format : null,
     formatIn: !format ? null : (format === 'series' ? ['TV', 'TV_SHORT', 'ONA'] : null),
     year: year ? Number(year) : null,
+    season: SEASONS.includes(season) ? season : null,
     search: search || null,
     status: status && ['RELEASING', 'FINISHED', 'NOT_YET_RELEASED'].includes(status) ? status : null,
     statusNot: !status ? null : null,
@@ -392,6 +395,7 @@ function toCard(m) {
     language: 'Japanese',
     synopsis: stripHtml(m.description) || null,
     poster_url: m.coverImage?.large || null,
+    poster_large: m.coverImage?.extraLarge || null, // its name can differ, so it can't be made up from poster_url
     backdrop_url: m.bannerImage || m.coverImage?.extraLarge || null,
     art_color: artColor(m),
     trailer_key: trailerKey
@@ -405,6 +409,7 @@ const FILTERS = {
   format: ['MediaFormat', 'format'],
   formatIn: ['[MediaFormat]', 'format_in'],
   year: ['Int', 'seasonYear'],
+  season: ['MediaSeason', 'season'],
   search: ['String', 'search'],
   statusNot: ['MediaStatus', 'status_not'],
   minPopularity: ['Int', 'popularity_greater']
@@ -441,6 +446,7 @@ const media = id => cached(`media:${id}`, 6 * HOUR, async () => (await gql(`quer
   Media(id: $id, type: ANIME) {
     ${CARD_FIELDS}
     title { romaji english native } status duration season
+    startDate { year month day } endDate { year month day }
     studios(isMain: true) { nodes { name } }
     nextAiringEpisode { episode }
     streamingEpisodes { title thumbnail }
@@ -496,6 +502,16 @@ async function titlePage(id) {
     const [, num, name] = e.title.match(/Episode\s+(\d+)\s*-\s*(.*)/i) || [];
     if (num) named.set(Number(num), { name: name.trim(), still: e.thumbnail });
   }
+  const day = d => (d?.year && d.month && d.day ? [d.year, String(d.month).padStart(2, '0'), String(d.day).padStart(2, '0')].join('-') : null);
+  const facts = {
+    genres: (m.genres || []).map(g => ({ name: g, href: `/anime/browse?genre=${encodeURIComponent(g)}` })),
+    certificate: '',
+    status: { FINISHED: 'Finished', RELEASING: 'Airing', NOT_YET_RELEASED: 'Not yet released', CANCELLED: 'Cancelled', HIATUS: 'On hiatus' }[m.status] || '',
+    from: day(m.startDate), to: isMovie ? null : day(m.endDate), running: m.status === 'RELEASING',
+    episodes: isMovie ? null : m.episodes || count,
+    networks: [],
+    videos: item.trailer_key ? [{ key: item.trailer_key, name: 'Trailer', type: 'Trailer' }] : []
+  };
   const firstChunkCount = Math.min(effectiveCount, EPISODE_CHUNK);
   const initialEpisodes = isMovie ? null : Array.from({ length: firstChunkCount }, (_, i) => {
     const n = i + 1;
@@ -504,6 +520,7 @@ async function titlePage(id) {
 
   return {
     item,
+    facts,
     seasons,
     initialEpisodes,
     cast: (m.characters?.edges || []).map(e => ({
@@ -536,11 +553,6 @@ async function episodes(id, chunk) {
     const n = start + i;
     return { n, name: named.get(n)?.name || `Episode ${n}`, still: named.get(n)?.still || null, runtime: m.duration || null, air_date: null, aired: true };
   });
-}
-
-async function trailer(id) {
-  const m = await media(id);
-  return m?.trailer?.site === 'youtube' && /^[\w-]{11}$/.test(m.trailer.id) ? m.trailer.id : null;
 }
 
 // Best AniList match for a TMDB title (used to link TMDB anime pages to the anime player)
@@ -801,4 +813,4 @@ async function staffPage(id) {
   };
 }
 
-module.exports = { GENRES, SORTS, list, hub, schedule, weeklySchedule, airingBetween, browseHub, titlePage, staffPage, episodes, trailer, match, toCard, toHubCard };
+module.exports = { GENRES, SORTS, SEASONS, list, hub, schedule, weeklySchedule, airingBetween, browseHub, titlePage, staffPage, episodes, match, toCard, toHubCard };

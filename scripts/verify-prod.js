@@ -52,7 +52,7 @@ async function verify() {
     if (r.status !== 200) throw new Error('Status ' + r.status);
   });
 
-  for (const path of ['/movies', '/series', '/calendar', '/search', '/settings', '/anime', '/anime/schedule']) {
+  for (const path of ['/movies', '/series', '/calendar', '/search', '/settings', '/lists', '/anime', '/anime/browse', '/anime/schedule']) {
     await check(`GET ${path} returns 200`, async () => {
       const r = await fetch(base + path, { headers: authHeaders });
       if (r.status !== 200) throw new Error('Status ' + r.status);
@@ -69,21 +69,37 @@ async function verify() {
     if (r.status !== 400) throw new Error('Status ' + r.status);
   });
 
-  await check('GET /t/1 (movie detail) returns 200 with no sandbox', async () => {
-    const r = await fetch(base + '/t/1', { headers: authHeaders });
+  // Title pages show information only; the player has its own page
+  for (const id of [1, 2]) {
+    await check(`GET /t/${id} (title page) links to the player`, async () => {
+      const r = await fetch(`${base}/t/${id}`, { headers: authHeaders });
+      if (r.status !== 200) throw new Error('Status ' + r.status);
+      const html = await r.text();
+      if (html.includes('id="player"')) throw new Error('Player is on the title page');
+      if (!html.includes(`/watch/t/${id}`)) throw new Error('No link to the player');
+    });
+  }
+
+  await check('GET /watch/t/1 (film) has the player and no sandbox', async () => {
+    const r = await fetch(base + '/watch/t/1', { headers: authHeaders });
     if (r.status !== 200) throw new Error('Status ' + r.status);
     const html = await r.text();
     if (!html.includes('id="player"')) throw new Error('Player element missing');
-    if (!html.includes('ep-fs-btn')) throw new Error('ep-fs-btn missing');
+    if (!html.includes('p-fullscreen')) throw new Error('Full screen button missing');
     if (html.includes('sandbox=')) throw new Error('Unexpected sandbox attribute found');
   });
 
-  await check('GET /t/2 (series detail) returns 200 with episode controls', async () => {
-    const r = await fetch(base + '/t/2', { headers: authHeaders });
+  await check('GET /watch/t/2 (series) has episode controls', async () => {
+    const r = await fetch(base + '/watch/t/2', { headers: authHeaders });
     if (r.status !== 200) throw new Error('Status ' + r.status);
     const html = await r.text();
     if (!html.includes('id="player"')) throw new Error('Player element missing');
     if (!html.includes('p-quick-nav')) throw new Error('Quick nav missing');
+  });
+
+  await check('GET /watch/t/99999999 (unknown title) is not found', async () => {
+    const r = await fetch(base + '/watch/t/99999999', { headers: authHeaders, redirect: 'manual' });
+    if (r.status === 200) throw new Error('Status 200');
   });
 
   // 4. API Endpoints

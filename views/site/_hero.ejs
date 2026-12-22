@@ -1,47 +1,53 @@
-<%# slides: titles with artwork · badge: text after "#1" · compact: shorter version used above the catalogue %>
+<%# slides: titles with artwork. Only the first picture loads with the page; cards.js gets each next one just before its turn. %>
 <%
-  const w780 = u => (u.includes('/t/p/w1280/') ? `${u.replace('/w1280/', '/w780/')} 780w, ${u} 1280w` : '');
+  const sizes = u => (u.includes('/t/p/w1280/')
+    ? [['w780', 780], ['w1280', 1280], ['w1920_and_h1080_multi_faces', 1920]].map(([s, w]) => `${u.replace('/w1280/', `/${s}/`)} ${w}w`).join(', ') : '');
+  const GENRE = [
+    [/crime|horror|thriller|mystery/i, '<path d="M9 17.500v3h6v-3c2.500-1.300 4-3.600 4-6.300C19 7 15.900 4 12 4s-7 3-7 7.200c0 2.700 1.500 5 4 6.300z"/><path d="M9 11.500h.01M15 11.500h.01M12 14.500v.5"/>'],
+    [/sci-?fi|science|adventure/i, '<path d="M5 15c-1.500 1.300-2 5-2 5s3.700-.5 5-2c.7-.8.7-2.100-.1-2.900a2.200 2.200 0 0 0-2.900-.1zM12 15l-3-3a22 22 0 0 1 2-4A13 13 0 0 1 22 2c0 2.700-.8 7.500-6 11a22 22 0 0 1-4 2z"/>'],
+    [/romance/i, '<path d="M12 20s-8-4.800-8-10.400A4.600 4.600 0 0 1 12 7a4.600 4.600 0 0 1 8 2.600C20 15.200 12 20 12 20z"/>'],
+    [/action|war/i, '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'],
+    [/./, '<path d="M4 5c3 1.200 7 1.200 10 0v6c0 3.500-2.200 6-5 6s-5-2.500-5-6zM7 9h.01M11 9h.01M7 12.500c1.200 1 2.800 1 4 0M16.500 8c1.200-.1 2.400-.4 3.500-1v6.500c0 3.300-2 5.500-4.500 5.500-1.200 0-2.300-.5-3.100-1.300"/>']
+  ];
+  const genreIcon = g => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GENRE.find(([re]) => re.test(g))[1]}</svg>`;
 %>
-<section class="hero<%= compact ? ' hero-s' : '' %>" id="hero" aria-label="Featured">
+<section class="hero" id="hero" aria-label="Featured">
   <% slides.forEach((h, i) => {
-    const art = h.backdrop_url;
-    const type = h.format_label ? `${h.format_label}${h.episodes_total ? ` · ${h.episodes_total} episodes` : ''}` : h.type;
+    const art = h.backdrop_url, name = h.title_en || h.title, lazy = i > 0 ? 'data-' : '';
   %>
   <article class="slide <%= i === 0 ? 'on' : '' %>" data-i="<%= i %>"<% if (art) { %> data-ambient="<%= art %>"<% } %><% if (h.art_color) { %> data-art="<%= h.art_color %>"<% } %>>
     <div class="slide-bg<%= art ? '' : ' fb' %>" style="--h:<%= (h.id * 47) % 360 %>">
-      <% if (art) { %><img alt="" decoding="async" sizes="100vw" <% if (i === 0) { %>src="<%= art %>"<% if (w780(art)) { %> srcset="<%= w780(art) %>"<% } %> fetchpriority="high"<% } else { %>data-src="<%= art %>"<% if (w780(art)) { %> data-srcset="<%= w780(art) %>"<% } } %>><% } %>
+      <% if (art) { %><img alt="" decoding="<%= i === 0 ? 'sync' : 'async' %>" sizes="100vw" <%= lazy %>src="<%= art %>"<% if (sizes(art)) { %> <%= lazy %>srcset="<%= sizes(art) %>"<% } %><% if (i === 0) { %> fetchpriority="high"<% } %>><% } %>
     </div>
     <div class="slide-body">
       <% if (h.logo_url) { %>
-      <h2 class="cj-hero-logo"><img src="<%= h.logo_url %>" alt="<%= h.title %>" <%= i === 0 ? 'fetchpriority=high' : 'loading=lazy' %> decoding="async"></h2>
+      <h2 class="cj-hero-logo"><img <%= lazy %>src="<%= h.logo_url %>" alt="<%= name %>" decoding="async"<% if (i === 0) { %> fetchpriority="high"<% } %>></h2>
       <% } else { %>
-      <h2<% if (h.title_en) { %> data-an-title data-en="<%= h.title_en %>" data-jp="<%= h.title_jp %>"<% } %>><%= h.title_en || h.title %></h2>
+      <h2<% if (h.title_en) { %> data-an-title data-en="<%= h.title_en %>" data-jp="<%= h.title_jp %>"<% } %>><%= name %></h2>
       <% } %>
-      <p class="cj-rank-badge"><span class="cj-top10-chip" aria-hidden="true"><small>TOP</small>10</span><span><b>#<%= i + 1 %></b> <%= badge %></span></p>
       <p class="cj-hero-meta">
-        <% if (h.rating) { %><span class="cj-meta-i cj-meta-star"><%- icon('star', 15) %><b><%= h.rating %></b></span><% } %>
-        <% if (h.release_year) { %><span><%= h.release_year %></span><% } %>
-        <% if (type) { %><span><%= type %></span><% } %>
-        <% if (h.genre) { %><span><%= h.genre %></span><% } %>
+        <% if (h.rating) { %><span><%- icon('star', 17) %><%= h.rating %></span><% } %>
+        <% if (h.release_year) { %><span><%- icon('calendar', 17) %><%= h.release_year %></span><% } %>
+        <% if (h.genre) { %><span><%- genreIcon(h.genre) %><%= h.genre %></span><% } %>
+        <% if (h.format_label) { %><span><%- icon('tv', 17) %><%= h.format_label %><%= h.episodes_total ? ` · ${h.episodes_total} episodes` : '' %></span><% } %>
       </p>
       <% if (h.synopsis) { %><p class="lede"><%= h.synopsis %></p><% } %>
       <div class="cta">
-        <a class="sbtn sbtn-play" href="<%= h.href %>#watch"><%- icon('play') %>Play</a>
+        <a class="sbtn sbtn-play" href="/watch<%= h.href %>"><%- icon('play', 22) %>Play</a>
         <div class="cj-joined-pill">
           <% if (user) { %>
           <button type="button" class="cj-joined-btn" title="Add to My List" aria-label="Add to My List" data-cj-add-list
             data-media-type="<%= h.anilist_id ? 'anime' : (h.type === 'Series' ? 'series' : 'movie') %>"
             data-media-id="<%= h.anilist_id || h.tmdb_id || h.id %>"
-            data-title="<%= h.title_en || h.title %>"
+            data-title="<%= name %>"
             data-poster="<%= h.poster_url || '' %>"
             data-year="<%= h.release_year || '' %>"
             data-rating="<%= h.rating || '' %>"
             data-href="<%= h.href %>"><%- icon('plus') %></button>
           <span class="cj-joined-sep" aria-hidden="true"></span>
           <% } %>
-          <a href="<%= h.href %>" class="cj-joined-btn" title="More info" aria-label="More info about <%= h.title_en || h.title %>"><%- icon('info') %></a>
+          <a href="<%= h.href %>" class="cj-joined-btn" title="More info" aria-label="More info about <%= name %>"><%- icon('info') %></a>
         </div>
-        <% if (h.trailer_key) { %><button type="button" class="sbtn sbtn-glass" data-trailer="<%= h.trailer_key %>">Trailer</button><% } %>
       </div>
     </div>
   </article>

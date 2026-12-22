@@ -17,7 +17,7 @@
   </h1>
 
   <div class="pills" role="group" aria-label="Filters">
-    <a class="pill pill-round" href="/surprise?type=<%= media %>" title="Surprise me" aria-label="Surprise me: open a random title" data-no-prefetch><%- icon('shuffle', 17) %></a>
+    <a class="pill pill-spin" href="/surprise?type=<%= media %>" aria-label="Surprise me: open a random title" data-no-prefetch><span>Surprise me</span><%- icon('shuffle', 16) %></a>
 
     <div class="drop" data-drop>
       <%- pill(f.genre ? esc(f.genre.name) : 'Genre', f.genre) %>

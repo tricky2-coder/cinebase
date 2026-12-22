@@ -9,7 +9,7 @@
   <%- include('_anime_subnav') %>
 
   <form class="filterbar an-browse-filterbar" method="GET" action="<%= basePath %>" id="an-filter-form">
-    <input type="search" name="q" value="<%= q %>" placeholder="Filter anime by title…" class="an-browse-search" aria-label="Filter anime by title">
+    <% if (q) { %><input type="hidden" name="q" value="<%= q %>"><% } %>
     <select name="genre" aria-label="Genre">
       <option value="">All genres</option>
       <% genres.forEach(g => { %><option value="<%= g %>" <%= genre === g ? 'selected' : '' %>><%= g %></option><% }) %>
@@ -29,6 +29,10 @@
       <option value="FINISHED" <%= status === 'FINISHED' ? 'selected' : '' %>>Finished</option>
       <option value="NOT_YET_RELEASED" <%= status === 'NOT_YET_RELEASED' ? 'selected' : '' %>>Upcoming</option>
     </select>
+    <select name="season" aria-label="Season">
+      <option value="">Any season</option>
+      <% ['WINTER', 'SPRING', 'SUMMER', 'FALL'].forEach(s => { %><option value="<%= s %>" <%= (typeof season !== 'undefined' && season === s) ? 'selected' : '' %>><%= s[0] + s.slice(1).toLowerCase() %></option><% }) %>
+    </select>
     <select name="year" aria-label="Year">
       <option value="">Any year</option>
       <% for (let y = new Date().getFullYear() + 1; y >= 1970; y--) { %><option value="<%= y %>" <%= year === String(y) ? 'selected' : '' %>><%= y %></option><% } %>
@@ -36,14 +40,16 @@
     <select name="sort" aria-label="Sort">
       <% Object.entries(sorts).forEach(([k, label]) => { %><option value="<%= k %>" <%= sort === k ? 'selected' : '' %>><%= label %></option><% }) %>
     </select>
-    <% if (q || genre || year || format || status || sort !== 'popular') { %><a href="<%= basePath %>" class="clear">Clear</a><% } %>
+    <% if (qs) { %><a href="<%= basePath %>" class="clear">Clear</a><% } %>
   </form>
 
+  <%
+    // The same filters with another genre
+    const withGenre = g => { const s = new URLSearchParams(qs); s.delete('genre'); if (g) s.set('genre', g); return basePath + (s.toString() ? `?${s}` : ''); };
+  %>
   <nav class="chips-bar an-browse-chips" aria-label="Anime genres">
-    <a href="<%= basePath %>?<%= new URLSearchParams({ ...(q && { q }), ...(year && { year }), ...(format && { format }), ...(status && { status }), ...(sort !== 'popular' && { sort }) }).toString() %>" class="cat-chip <%= !genre ? 'on' : '' %>">All</a>
-    <% genres.forEach(g => { %>
-    <a href="<%= basePath %>?<%= new URLSearchParams({ genre: g, ...(q && { q }), ...(year && { year }), ...(format && { format }), ...(status && { status }), ...(sort !== 'popular' && { sort }) }).toString() %>" class="cat-chip <%= genre === g ? 'on' : '' %>"><%= g %></a>
-    <% }) %>
+    <a href="<%= withGenre('') %>" class="cat-chip <%= !genre ? 'on' : '' %>">All</a>
+    <% genres.forEach(g => { %><a href="<%= withGenre(g) %>" class="cat-chip <%= genre === g ? 'on' : '' %>"><%= g %></a><% }) %>
   </nav>
 
   <% if (items && items.length) { %>

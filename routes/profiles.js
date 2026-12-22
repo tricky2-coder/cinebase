@@ -339,15 +339,12 @@ router.post('/api/watchlist', async (req, res) => {
     if (!media_type || !media_id || !title || !cleanHref) {
       return res.status(400).json({ error: 'Missing or invalid media fields' });
     }
-    // Check if exists -> toggle delete/insert
-    const exists = await db.get(
-      'SELECT id FROM watchlists WHERE profile_id = ? AND media_type = ? AND media_id = ?',
-      profileId, media_type, String(media_id)
+    // Already there -> take it off. The address also counts: older entries were saved under other ids.
+    const gone = await db.run(
+      'DELETE FROM watchlists WHERE profile_id = ? AND ((media_type = ? AND media_id = ?) OR href = ?)',
+      profileId, media_type, String(media_id), cleanHref
     );
-    if (exists) {
-      await db.run('DELETE FROM watchlists WHERE id = ?', exists.id);
-      return res.json({ saved: false, inWatchlist: false });
-    }
+    if (gone.changes) return res.json({ saved: false, inWatchlist: false });
     await db.run(
       `INSERT INTO watchlists (profile_id, user_id, media_type, media_id, title, poster_url, release_year, rating, href)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -637,6 +634,47 @@ router.post('/api/history', async (req, res) => {
       );
     }
     res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+const HISTORY_COLS = 'media_type, media_id, title, poster_url, href, season, episode, progress_seconds, duration_seconds, updated_at';
+
+// Takes one title (?href=/tv/123) or everything (?all=1) off Continue Watching.
+// Answers with what was removed, which is what /restore needs to undo it.
+router.delete('/api/history', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    const href = safeInternalHref(req.query.href);
+    if (!profileId || (!href && req.query.all !== '1')) return res.status(400).json({ error: 'Nothing to remove' });
+    const where = `profile_id = ?${href ? ' AND href = ?' : ''}`, args = href ? [profileId, href] : [profileId];
+    const removed = await db.all(`SELECT ${HISTORY_COLS} FROM watch_history WHERE ${where}`, ...args);
+    await db.run(`DELETE FROM watch_history WHERE ${where}`, ...args);
+    res.json({ removed });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post('/api/history/restore', async (req, res) => {
+  try {
+    const profileId = req.session.activeProfileId;
+    if (!profileId) return res.status(401).json({ error: 'No active profile' });
+    const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+    const items = (Array.isArray(req.body.items) ? req.body.items : []).slice(0, 500).filter(i =>
+      i && /^[a-z]{1,10}$/.test(i.media_type) && /^[\w-]{1,40}$/.test(i.media_id) && i.title && safeInternalHref(i.href) && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(i.updated_at));
+    await db.transaction(async tx => {
+      for (const i of items) {
+        await tx.run(
+          `INSERT INTO watch_history (profile_id, user_id, ${HISTORY_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(profile_id, media_type, media_id) DO NOTHING`,
+          profileId, req.session.user.id, i.media_type, String(i.media_id), String(i.title).slice(0, 240), safeMediaUrl(i.poster_url) || '', safeInternalHref(i.href),
+          num(i.season) || null, num(i.episode) || null, num(i.progress_seconds), num(i.duration_seconds), i.updated_at
+        );
+      }
+    });
+    res.json({ restored: items.length });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

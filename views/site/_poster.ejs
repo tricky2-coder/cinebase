@@ -1,0 +1,18 @@
+<%# c: title · en/jp: anime names for the language switch. The picture (sharp on any screen) and what shows when you point at it. %>
+<%
+  const p = c.poster_url;
+  const set = !p ? '' : p.includes('/t/p/')
+    ? [342, 500, 780].map(w => `${p.replace(/\/t\/p\/\w+\//, `/t/p/w${w}/`)} ${w}w`).join(', ')
+    : !p.includes('/cover/medium/') || c.poster_large === p ? '' // AniList: 230 wide, usually with a 460 one next to it (cinejoy.js drops a missing one)
+    : `${p} 230w, ${c.poster_large || p.replace('/cover/medium/', '/cover/large/')} 460w`;
+%>
+<div class="poster">
+  <% if (p) { %><img src="<%= p %>"<% if (set) { %> srcset="<%= set %>" sizes="auto, (max-width: 600px) 46vw, 240px"<% } %> alt="" loading="lazy" decoding="async"><% } else { %><div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div><% } %>
+  <% if (c.plex_rating_key) { %><span class="p-plex" title="On your Plex">▶</span><% } %>
+  <span class="p-hover" aria-hidden="true">
+    <span class="p-play"><%- icon('play') %></span>
+    <b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title %></b>
+    <small><% if (c.release_year) { %><span><%= c.release_year %></span><% } %><% if (c.rating) { %><span class="p-score"><%- icon('star', 12) %><%= c.rating %></span><% } %></small>
+  </span>
+  <% if (c.progress_seconds && c.duration_seconds > 0) { %><span class="card-progress"><span class="card-progress-bar" style="display:block;width:<%= Math.min(100, Math.max(5, Math.round((c.progress_seconds / c.duration_seconds) * 100))) %>%"></span></span><% } %>
+</div>

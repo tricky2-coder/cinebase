@@ -1,0 +1,9 @@
+<%# r: { name, link, items } of titles this profile has started. data-cw marks the row for the hover card and for editing. %>
+<section class="row cw-row" data-cw>
+  <div class="row-head"><h2><a class="cj-row-link" href="<%= r.link %>"><%= r.name %><%- icon('right', 20) %></a></h2><%- include('_cw_tools', { always: false }) %></div>
+  <div class="row-body">
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+    <div class="track" data-cw-list><%- include('_cw_cards', { items: r.items }) %></div>
+    <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
+  </div>
+</section>

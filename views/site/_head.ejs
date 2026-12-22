@@ -25,6 +25,8 @@
   <link rel="stylesheet" href="/css/anime.css?v=<%= v %>">
   <% } %>
   <link rel="stylesheet" href="/css/cinejoy.css?v=<%= v %>">
+  <link rel="stylesheet" href="/css/pages.css?v=<%= v %>">
+  <% if (christmas) { %><link rel="stylesheet" href="/css/christmas.css?v=<%= v %>"><% } %>
 </head>
 <body class="site <%= (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'ww-active' : '' %>" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'data-show-whos-watching="true"' : '' %>>
 <div class="cj-ambient" id="cj-ambient" aria-hidden="true"></div>
@@ -35,7 +37,12 @@
   const isMovies = path === '/movies' || path.startsWith('/m/');
   const isShows = path === '/series' || path.startsWith('/tv/');
   const isAnime = path === '/anime' || path.startsWith('/anime/') || path.startsWith('/a/');
-  const isMyList = path === '/watchlist' || path === '/history';
+  const isMyList = path === '/watchlist' || path === '/history' || path === '/lists' || path.startsWith('/lists/');
+  const isSearch = path === '/search';
+  const isCalendar = path === '/calendar';
+  const isSettings = path === '/settings';
+  const nav = [['/', 'Home', 'home', isHome], ['/movies', 'Movies', 'film', isMovies], ['/series', 'Shows', 'tv', isShows], ['/anime', 'Anime', 'hat', isAnime], ['/watchlist', 'My List', 'bookmark', isMyList]];
+  const gear = `<svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
 %>
 
 <header class="cj-hdr" id="s-top">
@@ -52,95 +59,94 @@
 
   <div class="cj-hdr-right">
     <nav class="cj-nav-pill" aria-label="Primary navigation">
-      <a href="/" class="cj-nav-item <%= isHome ? 'on' : '' %>"<% if (isHome) { %> aria-current="page"<% } %>><%- icon('home') %><span>Home</span></a>
-      <a href="/movies" class="cj-nav-item <%= isMovies ? 'on' : '' %>"<% if (isMovies) { %> aria-current="page"<% } %>><%- icon('film') %><span>Movies</span></a>
-      <a href="/series" class="cj-nav-item <%= isShows ? 'on' : '' %>"<% if (isShows) { %> aria-current="page"<% } %>><%- icon('tv') %><span>Shows</span></a>
-      <a href="/anime" data-anime-enter class="cj-nav-item <%= isAnime ? 'on' : '' %>"<% if (isAnime) { %> aria-current="page"<% } %>><%- icon('hat') %><span>Anime</span></a>
-      <a href="/watchlist" class="cj-nav-item <%= isMyList ? 'on' : '' %>"<% if (isMyList) { %> aria-current="page"<% } %>><%- icon('bookmark') %><span>My List</span></a>
-
-      <span class="cj-nav-divider" aria-hidden="true"></span>
-
-      <a href="/search" class="cj-nav-icon <%= path === '/search' ? 'on' : '' %>" aria-label="Search" title="Search"><%- icon('search') %></a>
-      <a href="/calendar" class="cj-nav-icon <%= path === '/calendar' ? 'on' : '' %>" aria-label="Calendar" title="Calendar"><%- icon('calendar') %></a>
-
-      <div class="s-settings-wrap">
-        <button type="button" class="cj-nav-icon <%= path === '/settings' ? 'on' : '' %>" id="btn-settings-toggle" title="Settings" aria-label="Settings" aria-expanded="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-          </svg>
-        </button>
-
-        <div class="s-settings-menu" id="s-settings-menu" hidden>
-          <% if (user) { %>
-          <div class="s-settings-user-header">
-            <div class="s-settings-user-name"><%= (typeof activeProfile !== 'undefined' && activeProfile) ? activeProfile.name : user.name %></div>
-            <div class="s-settings-user-role"><%= user.role === 'admin' ? 'Admin' : 'Viewer' %></div>
-          </div>
-          <div class="s-settings-divider"></div>
-          <% } %>
-
-          <a href="/settings" class="s-settings-item">
-            <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-            <span>Themes &amp; Settings</span>
-          </a>
-
-          <a href="/history" class="s-settings-item">
-            <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <span>Watch History</span>
-          </a>
-
-          <% if (tmdbEnabled) { %>
-          <a href="/categories" class="s-settings-item">
-            <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-            <span>Categories</span>
-          </a>
-          <% } %>
-
-          <% if (plexEnabled) { %>
-          <a href="/browse?source=plex" class="s-settings-item">
-            <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            <span>My Plex</span>
-          </a>
-          <% } %>
-
-          <button type="button" class="s-settings-item" id="btn-watch-party">
-            <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14l6-6 4 4 6-6"/><path d="M12 2l3 3-3 3"/><path d="M2 18l3-3"/><circle cx="18" cy="8" r="1"/></svg>
-            <span>Watch Party</span>
-          </button>
-
-          <div class="s-settings-divider"></div>
-
-          <div class="s-settings-item s-settings-toggle-row">
-            <div class="s-settings-toggle-label">
-              <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-              <span>Turn off ads</span>
-            </div>
-            <label class="s-ad-switch" title="Turn off ads (blocks popups &amp; redirects)">
-              <input type="checkbox" id="toggle-show-ads" checked>
-              <span class="s-ad-slider"></span>
-            </label>
-          </div>
-
-          <% if (user) { %>
-            <div class="s-settings-divider"></div>
-            <% if (user.role === 'admin') { %>
-              <a href="/dashboard" class="s-settings-item s-settings-admin-link">Dashboard</a>
-              <div class="s-settings-divider"></div>
-            <% } %>
-            <form action="/logout" method="POST" class="s-settings-logout-form">
-              <button type="submit" class="s-settings-signout-btn">Sign out</button>
-            </form>
-          <% } else { %>
-            <div class="s-settings-divider"></div>
-            <div class="s-settings-auth-row">
-              <a href="/login" class="s-auth-btn s-auth-login">Login</a>
-              <a href="/login?tab=register" class="s-auth-btn s-auth-signup">Sign up</a>
-            </div>
-          <% } %>
-        </div>
+      <span class="cj-nav-ind" aria-hidden="true"></span>
+      <div class="cj-nav-items">
+        <% nav.forEach(([href, name, ic, on]) => { %><a href="<%= href %>" class="cj-nav-item<%= on ? ' on' : '' %>"<% if (on) { %> aria-current="page"<% } %><% if (href === '/anime') { %> data-anime-enter<% } %>><%- icon(ic) %><span><%= name %></span></a><% }) %>
+        <span class="cj-nav-divider" aria-hidden="true"></span>
+        <a href="/search" class="cj-nav-icon<%= isSearch ? ' on' : '' %>" aria-label="Search" title="Search"><%- icon('search', 19) %></a>
+        <a href="/calendar" class="cj-nav-icon<%= isCalendar ? ' on' : '' %>" aria-label="Calendar" title="Calendar"><%- icon('calendar', 19) %></a>
+        <button type="button" class="cj-nav-icon<%= isSettings ? ' on' : '' %>" id="btn-settings-toggle" title="Settings" aria-label="Settings" aria-expanded="false"><%- gear %></button>
       </div>
     </nav>
+    <a href="/calendar" class="cj-hdr-cal" aria-label="Calendar" title="Calendar"><%- icon('calendar', 19) %></a>
+
+    <div class="s-settings-menu" id="s-settings-menu" hidden>
+      <% if (user) { %>
+      <div class="s-settings-user-header">
+        <div class="s-settings-user-name"><%= (typeof activeProfile !== 'undefined' && activeProfile) ? activeProfile.name : user.name %></div>
+        <div class="s-settings-user-role"><%= user.role === 'admin' ? 'Admin' : 'Viewer' %></div>
+      </div>
+      <div class="s-settings-divider"></div>
+      <% } %>
+
+      <p class="cj-menu-label" id="theme-label">Theme</p>
+      <div class="theme-dots" role="group" aria-labelledby="theme-label"><%- include('_theme_buttons', { dots: true }) %></div>
+      <div class="s-settings-divider"></div>
+
+      <a href="/settings" class="s-settings-item">
+        <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <span>All settings</span>
+      </a>
+
+      <a href="/lists" class="s-settings-item">
+        <span class="s-settings-icon"><%- icon('list', 17) %></span>
+        <span>Lists</span>
+      </a>
+
+      <a href="/history" class="s-settings-item">
+        <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span>Watch History</span>
+      </a>
+
+      <% if (tmdbEnabled) { %>
+      <a href="/categories" class="s-settings-item">
+        <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Categories</span>
+      </a>
+      <% } %>
+
+      <% if (plexEnabled) { %>
+      <a href="/browse?source=plex" class="s-settings-item">
+        <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        <span>My Plex</span>
+      </a>
+      <% } %>
+
+      <button type="button" class="s-settings-item" id="btn-watch-party">
+        <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14l6-6 4 4 6-6"/><path d="M12 2l3 3-3 3"/><path d="M2 18l3-3"/><circle cx="18" cy="8" r="1"/></svg>
+        <span>Watch Party</span>
+      </button>
+
+      <div class="s-settings-divider"></div>
+
+      <div class="s-settings-item s-settings-toggle-row">
+        <div class="s-settings-toggle-label">
+          <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Turn off ads</span>
+        </div>
+        <label class="s-ad-switch" title="Turn off ads (blocks popups &amp; redirects)">
+          <input type="checkbox" id="toggle-show-ads" checked>
+          <span class="s-ad-slider"></span>
+        </label>
+      </div>
+
+      <% if (user) { %>
+        <div class="s-settings-divider"></div>
+        <% if (user.role === 'admin') { %>
+          <a href="/dashboard" class="s-settings-item s-settings-admin-link">Dashboard</a>
+          <div class="s-settings-divider"></div>
+        <% } %>
+        <form action="/logout" method="POST" class="s-settings-logout-form">
+          <button type="submit" class="s-settings-signout-btn">Sign out</button>
+        </form>
+      <% } else { %>
+        <div class="s-settings-divider"></div>
+        <div class="s-settings-auth-row">
+          <a href="/login" class="s-auth-btn s-auth-login">Login</a>
+          <a href="/login?tab=register" class="s-auth-btn s-auth-signup">Sign up</a>
+        </div>
+      <% } %>
+    </div>
 
     <% if (user) { %>
     <button type="button" class="s-avatar-btn" id="btn-whos-watching" title="Who's watching?" aria-label="Who's watching?">
@@ -151,3 +157,12 @@
     <% } %>
   </div>
 </header>
+
+<%# Phones: the menu sits at the bottom, under the thumb %>
+<nav class="cj-dock-nav" aria-label="Menu">
+  <span class="cj-nav-ind" aria-hidden="true"></span>
+  <div class="cj-nav-items">
+  <% [...nav, ['/search', 'Search', 'search', isSearch]].forEach(([href, name, ic, on]) => { %><a href="<%= href %>"<% if (on) { %> class="on" aria-current="page"<% } %> aria-label="<%= name %>"<% if (href === '/anime') { %> data-anime-enter<% } %>><%- icon(ic, 22) %></a><% }) %>
+  <button type="button" id="btn-settings-phone" class="<%= isSettings ? 'on' : '' %>" aria-label="Settings" aria-expanded="false"><%- gear %></button>
+  </div>
+</nav>

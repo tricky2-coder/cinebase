@@ -1,33 +1,18 @@
 <%- include('_head') %>
-<%
-  const themes = [
-    ['default', 'Midnight', '#95ff50', '#26262b', '#0b0b0e'],
-    ['gold', 'Cinema Gold', '#f5b301', '#4a3608', '#120c02'],
-    ['ocean', 'Deep Ocean', '#38bdf8', '#0b3a63', '#03101d'],
-    ['emerald', 'Forest Night', '#34d399', '#0b4a34', '#03130c'],
-    ['purple', 'Amethyst', '#b69cff', '#3f2a72', '#0d0720']
-  ];
-  const isAdmin = user && user.role === 'admin';
-%>
+<% const isAdmin = user && user.role === 'admin'; %>
 <main class="b-page settings-page">
-  <div class="b-head"><div><h1 class="b-title">Settings</h1><p class="b-count">Saved on this device.</p></div></div>
+  <div class="b-head"><h1 class="b-title">Settings</h1><p class="b-count">Saved on this device.</p></div>
 
   <section class="panel">
     <h2>Theme</h2>
-    <p>Sets the buttons, highlights and the tint of the background and glass. Artwork colours still show through.</p>
+    <p>Midnight takes its colours from the artwork on screen. The others paint the whole site in their own colour. You can also switch from the gear menu.</p>
     <div class="theme-grid">
-      <% themes.forEach(([id, name, accent, glass, bg]) => { %>
-      <button type="button" class="theme-card" data-cj-set-theme="<%= id %>" aria-pressed="false">
-        <span class="theme-prev" style="background: linear-gradient(150deg, <%= glass %>, <%= bg %> 75%)"><i style="background: <%= accent %>"></i><i></i><i></i></span>
-        <b><%= name %></b>
-      </button>
-      <% }) %>
+      <%- include('_theme_buttons', { dots: false }) %>
     </div>
   </section>
 
   <section class="panel">
     <h2>Display</h2>
-    <label class="pref"><span><b>Always show ratings on posters</b><small>Otherwise they appear when you point at a poster.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-badges"><span class="s-ad-slider"></span></span></label>
     <label class="pref"><span><b>Reduce motion</b><small>Turns off zooms, fades and moving backgrounds.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-motion"><span class="s-ad-slider"></span></span></label>
     <label class="pref"><span><b>Turn off ads</b><small>Blocks pop-ups and redirects from the embedded players.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-ads" checked><span class="s-ad-slider"></span></span></label>
     <% if (christmas) { %>

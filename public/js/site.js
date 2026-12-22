@@ -1731,7 +1731,7 @@
     function updateWatchlistBtnUI(isIn) {
       watchlistBtn.classList.toggle('in-watchlist', isIn);
       if (btnText) {
-        btnText.textContent = isIn ? '✓ In Watchlist' : '+ Watchlist';
+        btnText.textContent = isIn ? 'In My List' : 'My List';
       }
     }
 

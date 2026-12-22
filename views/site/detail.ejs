@@ -11,7 +11,11 @@
     </div>
     <div class="d-info">
       <p class="eyebrow"><%= [item.kind || item.type, item.genre].filter(Boolean).join(' · ') %></p>
+      <% if (item.logo_url) { %>
+      <h1 class="cj-d-logo"><img src="<%= item.logo_url %>" alt="<%= item.title %>" fetchpriority="high" decoding="async"><% if (item.release_year) { %><span class="d-year"><%= item.release_year %></span><% } %></h1>
+      <% } else { %>
       <h1><%= item.title %> <span class="d-year"><%= item.release_year %></span></h1>
+      <% } %>
       <p class="chips">
         <% if (item.rating != null) { %><span class="chip gold">★ <%= item.rating %></span><% } %>
         <% if (item.language) { %><span class="chip"><%= item.language %></span><% } %>
@@ -39,7 +43,7 @@
           <svg class="sbtn-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
           </svg>
-          <span class="btn-watchlist-text">+ Watchlist</span>
+          <span class="btn-watchlist-text">My List</span>
         </button>
         <% } %>
         <% if (item.plex_rating_key && plexEnabled) { %><a class="sbtn <%= player ? 'sbtn-glass' : 'sbtn-play' %>" href="/t/<%= item.id %>/plex" target="_blank" rel="noopener">▶ Play on Plex</a><% } %>

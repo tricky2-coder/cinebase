@@ -240,6 +240,29 @@ const trailer = (media, id) => cached(`trailer:${media}:${id}`, 24 * HOUR, async
   return v?.key || null;
 });
 
+// Title-treatment logo (the stylised title art Netflix / Apple TV put on their heroes).
+// English first, then language-neutral; null when TMDB has none so views fall back to text.
+const logo = (media, id) => cached(`logo:${media}:${id}`, 24 * HOUR, async () => {
+  const d = await call(`/${media === 'tv' ? 'tv' : 'movie'}/${id}/images`, { include_image_language: 'en,null' });
+  const logos = d.logos || [];
+  const best = list => list.sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))[0];
+  const pick = best(logos.filter(l => l.iso_639_1 === 'en')) || best(logos.filter(l => !l.iso_639_1));
+  return pick ? `${IMG}/w500${pick.file_path}` : null;
+});
+
+// Adds logo_url to TMDB cards in place. Never holds a page up for long: a slow lookup
+// just leaves that title on its text heading.
+async function attachLogos(items, ms = 2500) {
+  if (!enabled() || !items?.length) return items;
+  const timeout = new Promise(r => setTimeout(r, ms, null));
+  await Promise.all(items.map(async it => {
+    if (!it || !it.tmdb_id || it.anilist_id || it.logo_url) return;
+    try { it.logo_url = await Promise.race([logo(it.type === 'Series' ? 'tv' : 'movie', it.tmdb_id), timeout]); }
+    catch { /* keep the text title */ }
+  }));
+  return items;
+}
+
 // Full actor / crew detail page: bio, external IDs, Known For, frequent collaborators, filmography tabs, films & TV grids
 async function personPage(id) {
   const [p, names] = await Promise.all([
@@ -446,4 +469,4 @@ async function personPage(id) {
   };
 }
 
-module.exports = { enabled, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, genreList, trending, popular, topRated, discover, searchAll, titlePage, personPage, season, trailer };
+module.exports = { enabled, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, genreList, trending, popular, topRated, discover, searchAll, titlePage, personPage, season, trailer, logo, attachLogos };

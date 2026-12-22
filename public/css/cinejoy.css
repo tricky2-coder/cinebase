@@ -1127,3 +1127,149 @@ html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
   .cj-browse-tools .filterbar { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
   .cj-browse-tools .filterbar select { width: 100%; }
 }
+
+/* ==========================================================================
+   Polish pass (Cinejoy reference + Netflix / Apple TV details)
+   ========================================================================== */
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+
+/* Title-treatment logos instead of plain text (Apple TV / Netflix heroes) */
+.slide-body h1.cj-hero-logo {
+  display: block;
+  overflow: visible;
+  margin: 0 0 18px;
+  line-height: 0;
+  text-shadow: none;
+}
+.cj-hero-logo img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(460px, 82%);
+  max-height: 160px;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 6px 26px rgba(0, 0, 0, 0.6));
+}
+.d-info h1.cj-d-logo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+  line-height: 1;
+}
+.cj-d-logo img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(440px, 100%);
+  max-height: 140px;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 6px 26px rgba(0, 0, 0, 0.6));
+}
+.cj-d-logo .d-year { font-size: 1.1rem; font-family: 'Inter', sans-serif; font-weight: 600; padding-bottom: 6px; }
+
+/* Hero meta row with small icons, like Cinejoy */
+.cj-hero-meta { gap: 6px 16px; font-size: 0.88rem; }
+.cj-meta-i { display: inline-flex; align-items: center; gap: 6px; }
+.cj-meta-i svg { width: 15px; height: 15px; flex: none; opacity: 0.8; }
+.cj-meta-i svg.cj-meta-star { opacity: 1; }
+
+/* "#1 on CineBase today": Netflix TOP 10 chip, no pill around it */
+.cj-rank-badge {
+  gap: 9px;
+  padding: 0;
+  background: none;
+  border: 0;
+  backdrop-filter: none;
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 2px 0 14px;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+.cj-rank-badge b { font-weight: 800; }
+.cj-top10-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: var(--cj-accent);
+  color: var(--cj-accent-ink);
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-weight: 900;
+  font-size: 0.7rem;
+  line-height: 0.85;
+  letter-spacing: -0.04em;
+  flex: none;
+}
+.cj-top10-chip small { font-size: 0.42rem; letter-spacing: 0.06em; line-height: 1; margin-bottom: 1px; }
+
+/* Row headings: the title is the link, with a chevron (Apple TV); "See all" shows on hover (Netflix) */
+.row-head { align-items: center; }
+.row-head h2 a.cj-row-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: #ffffff;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.cj-row-link svg { width: 20px; height: 20px; opacity: 0.55; transition: transform 0.2s ease, opacity 0.2s ease, color 0.2s ease; }
+.cj-row-link:hover svg, .cj-row-link:focus-visible svg { opacity: 1; color: var(--cj-accent); transform: translateX(3px); }
+@media (hover: hover) {
+  .row .cj-see-all { opacity: 0; transform: translateX(-6px); transition: opacity 0.2s ease, transform 0.2s ease, color 0.16s ease; }
+  .row:hover .cj-see-all, .row .cj-see-all:focus-visible { opacity: 1; transform: none; }
+}
+
+/* Top 10: big outlined numerals with the poster laid over them (Netflix / Cinejoy) */
+.cj-top10-track {
+  grid-auto-columns: clamp(200px, 17vw, 252px) !important;
+  gap: 6px !important;
+  padding-left: var(--pad) !important;
+}
+.cj-top10-card {
+  display: block;
+  position: relative;
+  padding-left: 36%;
+  container-type: inline-size;
+}
+.cj-top10-num {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  font-size: 108cqw;
+  line-height: 0.74;
+  letter-spacing: -0.06em;
+  color: rgba(0, 0, 0, 0.4);
+  -webkit-text-stroke: 3px rgba(255, 255, 255, 0.5);
+  text-shadow: none;
+}
+.cj-top10-card:nth-child(10) .cj-top10-num { font-size: 86cqw; letter-spacing: -0.14em; left: -4%; }
+.cj-top10-card:hover .cj-top10-num { transform: none; -webkit-text-stroke-color: var(--cj-accent); }
+.cj-top10-poster { box-shadow: -14px 0 26px -10px rgba(0, 0, 0, 0.75); }
+.cj-top10-meta { display: none; }
+
+@media (max-width: 600px) {
+  .cj-top10-track { grid-auto-columns: clamp(150px, 44vw, 190px) !important; padding-left: var(--pad) !important; }
+  .cj-top10-num { -webkit-text-stroke-width: 2px; }
+  .cj-hero-logo img { max-width: 78vw; max-height: 104px; }
+  .cj-d-logo img { max-height: 100px; }
+  .slide-body { bottom: 16%; }
+  .dots { bottom: 10.5%; }
+  .rows { margin-top: -6vh; }
+  .row-head h2 a.cj-row-link svg { width: 18px; height: 18px; }
+}

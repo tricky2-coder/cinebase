@@ -81,7 +81,8 @@ router.get('/', async (req, res) => {
       if (r.status === 'fulfilled') rows.push({ name: specs[i][0], link: specs[i][1], items: r.value.items });
       else console.error(`TMDB row "${specs[i][0]}" failed:`, r.reason?.message);
     });
-    if (results[0].status === 'fulfilled') hero = results[0].value.items.filter(i => i.backdrop_url).slice(0, 7);
+    if (results[0].status === 'fulfilled') hero = results[0].value.items.filter(i => i.backdrop_url).slice(0, 7).map(i => ({ ...i }));
+    await tmdb.attachLogos(hero);
   }
 
   if (rows.length) {
@@ -986,6 +987,7 @@ async function tmdbTitle(req, res, next, media) {
     duration_min: blank(t.duration_min),
     plex_rating_key: local?.plex_rating_key || null
   };
+  await tmdb.attachLogos([item]);
   const player = vidsrc.player(item, { seasons: data.seasons, tvId: media === 'tv' ? t.tmdb_id : null });
   let animeHref = null;
   if (data.isAnime) {

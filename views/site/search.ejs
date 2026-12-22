@@ -1,0 +1,60 @@
+<%- include('_head') %>
+<main class="cj-search-page">
+  <section class="cj-search-hero">
+    <h1>Let&rsquo;s find a movie night pick</h1>
+    <form class="cj-search-bar" action="/search" method="GET" role="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" name="q" value="<%= q %>" placeholder="Search movies, series, anime…" aria-label="Search" autofocus autocomplete="off">
+      <button type="submit" class="cj-search-submit">Search</button>
+    </form>
+  </section>
+
+  <% if (!q) { %>
+    <% if (trending && trending.length) { %>
+    <section>
+      <div class="row-head" style="padding: 0; margin-bottom: 1rem;">
+        <h2>Trending Today</h2>
+        <a href="/surprise">Surprise me ›</a>
+      </div>
+      <div class="cj-grid-5">
+        <% trending.forEach(c => { %><%- include('_card', { c }) %><% }) %>
+      </div>
+    </section>
+    <% } %>
+  <% } else { %>
+    <% if (local && local.length) { %>
+    <section style="margin-bottom: 2.5rem;">
+      <div class="row-head" style="padding: 0; margin-bottom: 1rem;"><h2>In your CineBase</h2></div>
+      <div class="cj-grid-5"><% local.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
+    </section>
+    <% } %>
+
+    <% if (anime && anime.length) { %>
+    <section style="margin-bottom: 2.5rem;">
+      <div class="row-head" style="padding: 0; margin-bottom: 1rem;">
+        <h2>Anime</h2>
+        <a href="/anime/browse?q=<%= encodeURIComponent(q) %>">See all ›</a>
+      </div>
+      <div class="cj-grid-5"><% anime.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
+    </section>
+    <% } %>
+
+    <% if (items && items.length) { %>
+    <section>
+      <div class="row-head" style="padding: 0; margin-bottom: 1rem;"><h2>Movies &amp; TV</h2></div>
+      <div class="cj-grid-5"><% items.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
+    </section>
+    <% } else if ((!local || !local.length) && (!anime || !anime.length)) { %>
+      <p class="empty-s">Nothing found for &ldquo;<%= q %>&rdquo;. <a href="/discover">Explore popular titles</a></p>
+    <% } %>
+
+    <% if (pages > 1) { %>
+    <nav class="s-pager" aria-label="Pagination">
+      <% if (page > 1) { %><a class="sbtn sbtn-glass" href="?<%= qs %>&page=<%= page - 1 %>">‹ Prev</a><% } %>
+      <span>Page <%= page %> of <%= pages %></span>
+      <% if (page < pages) { %><a class="sbtn sbtn-glass" href="?<%= qs %>&page=<%= page + 1 %>">Next ›</a><% } %>
+    </nav>
+    <% } %>
+  <% } %>
+</main>
+<%- include('_foot') %>

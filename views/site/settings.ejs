@@ -1,0 +1,69 @@
+<%- include('_head') %>
+<main class="cj-settings-page">
+  <div class="browse-head">
+    <h1>Settings</h1>
+    <p class="muted-s">Customize how CineBase looks and behaves on this device.</p>
+  </div>
+
+  <section class="cj-settings-panel">
+    <h2>Appearance &amp; Themes</h2>
+    <p>Choose an accent and ambient background palette across Home, Movies, Shows, and Anime.</p>
+    <div class="cj-theme-grid">
+      <button type="button" class="cj-theme-card" data-cj-set-theme="default">
+        <span class="cj-swatch" style="background: linear-gradient(135deg, #95ff50 50%, #1d1728 50%);"></span>
+        <b>Cinejoy Midnight</b>
+      </button>
+      <button type="button" class="cj-theme-card" data-cj-set-theme="gold">
+        <span class="cj-swatch" style="background: linear-gradient(135deg, #f5b301 50%, #1c1912 50%);"></span>
+        <b>Cinema Gold</b>
+      </button>
+      <button type="button" class="cj-theme-card" data-cj-set-theme="ocean">
+        <span class="cj-swatch" style="background: linear-gradient(135deg, #38bdf8 50%, #0c1424 50%);"></span>
+        <b>Deep Ocean</b>
+      </button>
+      <button type="button" class="cj-theme-card" data-cj-set-theme="emerald">
+        <span class="cj-swatch" style="background: linear-gradient(135deg, #34d399 50%, #0a1a12 50%);"></span>
+        <b>Forest Night</b>
+      </button>
+      <button type="button" class="cj-theme-card" data-cj-set-theme="purple">
+        <span class="cj-swatch" style="background: linear-gradient(135deg, #a78bfa 50%, #1e1633 50%);"></span>
+        <b>Amethyst</b>
+      </button>
+    </div>
+  </section>
+
+  <section class="cj-settings-panel">
+    <h2>Display Preferences</h2>
+    <div class="cj-pref-row">
+      <div>
+        <b>Always show rating badges on posters</b>
+        <small>Keep star ratings visible when idle instead of only showing them on hover.</small>
+      </div>
+      <label class="s-ad-switch">
+        <input type="checkbox" id="cj-pref-badges">
+        <span class="s-ad-slider"></span>
+      </label>
+    </div>
+    <div class="cj-pref-row">
+      <div>
+        <b>Reduce motion</b>
+        <small>Minimize card zoom, transitions, and ambient animations.</small>
+      </div>
+      <label class="s-ad-switch">
+        <input type="checkbox" id="cj-pref-motion">
+        <span class="s-ad-slider"></span>
+      </label>
+    </div>
+    <div class="cj-pref-row">
+      <div>
+        <b>Turn off ads</b>
+        <small>Keep sandbox popup blocking enabled for embedded players.</small>
+      </div>
+      <label class="s-ad-switch">
+        <input type="checkbox" id="cj-pref-ads" checked>
+        <span class="s-ad-slider"></span>
+      </label>
+    </div>
+  </section>
+</main>
+<%- include('_foot') %>

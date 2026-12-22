@@ -11,27 +11,45 @@
     <% genres.forEach(g => { %><a href="/discover?<%= chipQs %>&genre=<%= encodeURIComponent(g.id) %>" class="cat-chip <%= genre === String(g.id) ? 'on' : '' %>"><%= g.name %></a><% }) %>
     <a href="/categories" class="cat-chip cat-more">All categories ›</a>
   </nav>
-  <form class="filterbar" method="GET" action="/discover">
-    <select name="type" aria-label="Type">
-      <% Object.entries(types).forEach(([k, t]) => { %><option value="<%= k %>" <%= type === k ? 'selected' : '' %>><%= t.label %></option><% }) %>
-    </select>
-    <% if (genre) { %><input type="hidden" name="genre" value="<%= genre %>"><% } %>
-    <% if (languages) { %>
-    <select name="language" aria-label="Language">
-      <option value="">Any language</option>
-      <% Object.entries(languages).forEach(([code, name]) => { %><option value="<%= code %>" <%= language === code ? 'selected' : '' %>><%= name %></option><% }) %>
-    </select>
-    <% } %>
-    <select name="year" aria-label="Year">
-      <option value="">Any year</option>
-      <% for (let y = new Date().getFullYear() + 1; y >= 1950; y--) { %><option <%= year === String(y) ? 'selected' : '' %>><%= y %></option><% } %>
-    </select>
-    <select name="sort" aria-label="Sort">
-      <% Object.entries(sorts).forEach(([k, label]) => { %><option value="<%= k %>" <%= sort === k ? 'selected' : '' %>><%= label %></option><% }) %>
-    </select>
-    <noscript><button class="sbtn sbtn-glass" type="submit">Apply</button></noscript>
-    <% if (genre || language || year || sort !== 'popular') { %><a href="/discover?type=<%= type %>" class="clear">Clear</a><% } %>
-  </form>
+  <div class="cj-browse-tools">
+    <a href="/surprise?type=<%= type === 'tv' ? 'tv' : 'movie' %>" class="sbtn sbtn-glass" style="height:38px;padding:0 16px;font-size:0.86rem;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
+      Surprise me
+    </a>
+    <form class="filterbar" method="GET" action="/discover" style="margin:0;">
+      <select name="type" aria-label="Type">
+        <% Object.entries(types).forEach(([k, t]) => { %><option value="<%= k %>" <%= type === k ? 'selected' : '' %>><%= t.label %></option><% }) %>
+      </select>
+      <% if (genre) { %><input type="hidden" name="genre" value="<%= genre %>"><% } %>
+      <% if (typeof providers !== 'undefined' && providers && providers.length) { %>
+      <select name="provider" aria-label="Service">
+        <option value="">Any service</option>
+        <% providers.forEach(p => { %><option value="<%= p.id %>" <%= (typeof provider !== 'undefined' && provider === p.id) ? 'selected' : '' %>><%= p.name %></option><% }) %>
+      </select>
+      <% } %>
+      <select name="rating" aria-label="Minimum rating">
+        <option value="">Any rating</option>
+        <option value="6" <%= (typeof minRating !== 'undefined' && minRating === '6') ? 'selected' : '' %>>6+ Rating</option>
+        <option value="7" <%= (typeof minRating !== 'undefined' && minRating === '7') ? 'selected' : '' %>>7+ Rating</option>
+        <option value="8" <%= (typeof minRating !== 'undefined' && minRating === '8') ? 'selected' : '' %>>8+ Rating</option>
+      </select>
+      <% if (languages) { %>
+      <select name="language" aria-label="Language">
+        <option value="">Any language</option>
+        <% Object.entries(languages).forEach(([code, name]) => { %><option value="<%= code %>" <%= language === code ? 'selected' : '' %>><%= name %></option><% }) %>
+      </select>
+      <% } %>
+      <select name="year" aria-label="Year">
+        <option value="">Any year</option>
+        <% for (let y = new Date().getFullYear() + 1; y >= 1950; y--) { %><option <%= year === String(y) ? 'selected' : '' %>><%= y %></option><% } %>
+      </select>
+      <select name="sort" aria-label="Sort">
+        <% Object.entries(sorts).forEach(([k, label]) => { %><option value="<%= k %>" <%= sort === k ? 'selected' : '' %>><%= label %></option><% }) %>
+      </select>
+      <noscript><button class="sbtn sbtn-glass" type="submit">Apply</button></noscript>
+      <% if (genre || language || year || (typeof provider !== 'undefined' && provider) || (typeof minRating !== 'undefined' && minRating) || sort !== 'popular') { %><a href="/discover?type=<%= type %>" class="clear">Clear</a><% } %>
+    </form>
+  </div>
   <% } %>
 
   <% if (local.length) { %>

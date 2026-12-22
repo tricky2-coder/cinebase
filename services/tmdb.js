@@ -52,6 +52,24 @@ async function search(query, year) {
 const LANGS = { en: 'English', hi: 'Hindi', mr: 'Marathi', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali', ko: 'Korean', ja: 'Japanese', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', zh: 'Chinese' };
 const GENRE_MAP = { 'Science Fiction': 'Sci-Fi', 'Sci-Fi & Fantasy': 'Sci-Fi', 'Action & Adventure': 'Action', 'War & Politics': 'Drama' };
 
+// Streaming provider catalogue for Cinejoy-style "Browse by Provider" carousel & filters
+const PROVIDERS = [
+  { id: '8', name: 'Netflix', short: 'N', bg: '#09090b', fg: '#e50914', accent: '#e50914' },
+  { id: '9', name: 'Prime Video', short: 'prime', bg: '#00a8e1', fg: '#ffffff', accent: '#00a8e1' },
+  { id: '337', name: 'Disney+', short: 'D+', bg: '#061a44', fg: '#68b5ff', accent: '#1f6feb' },
+  { id: '350', name: 'Apple TV+', short: 'tv+', bg: '#111114', fg: '#ffffff', accent: '#d4d4d8' },
+  { id: '15', name: 'Hulu', short: 'hulu', bg: '#0c1f16', fg: '#1ce783', accent: '#1ce783' },
+  { id: '1899', name: 'Max', short: 'MAX', bg: '#0d1547', fg: '#818cf8', accent: '#4f46e5' },
+  { id: '531', name: 'Paramount+', short: 'P+', bg: '#0064ff', fg: '#ffffff', accent: '#3b82f6' },
+  { id: '386', name: 'Peacock', short: 'peacock', bg: '#121216', fg: '#facc15', accent: '#eab308' },
+  { id: 'anime', name: 'Crunchyroll', short: 'CR', bg: '#f47521', fg: '#ffffff', accent: '#f47521', href: '/anime' },
+  { id: '43', name: 'Starz', short: 'STARZ', bg: '#0b1014', fg: '#e4e4e7', accent: '#a1a1aa' },
+  { id: '526', name: 'AMC+', short: 'AMC+', bg: '#18181b', fg: '#f97316', accent: '#f97316' },
+  { id: '11', name: 'MUBI', short: 'MUBI', bg: '#0a0a23', fg: '#ffffff', accent: '#818cf8' },
+  { id: '99', name: 'Shudder', short: 'SHUD', bg: '#1a0505', fg: '#ef4444', accent: '#dc2626' },
+  { id: '73', name: 'Tubi', short: 'tubi', bg: '#20083a', fg: '#e879f9', accent: '#c026d3' }
+];
+
 // Full TMDB record, shared by the admin auto-fill, the enrich job and the public title pages
 const raw = (media, id) => cached(`full:${media}:${id}`, 6 * HOUR, () =>
   call(`/${media === 'tv' ? 'tv' : 'movie'}/${id}`, { append_to_response: 'credits,videos,watch/providers,external_ids,recommendations' }));
@@ -147,21 +165,29 @@ const popular = media => listPage(`/${media}/popular`, {}, media);
 const topRated = media => listPage(`/${media}/top_rated`, {}, media);
 const searchAll = (query, page = 1) => listPage('/search/multi', { query, page }, null);
 
-function discover(media, { genre, year, language, sort, page = 1, keywords }) {
+function discover(media, { genre, year, language, sort, page = 1, keywords, provider, minRating }) {
   const isTv = media === 'tv';
   const p = { page };
   if (keywords) p.with_keywords = keywords;
+  if (provider && /^\d+$/.test(String(provider))) {
+    p.with_watch_providers = String(provider);
+    p.watch_region = 'US';
+  }
+  if (minRating && !Number.isNaN(Number(minRating))) {
+    p['vote_average.gte'] = Number(minRating);
+    p['vote_count.gte'] = 40;
+  }
   if (sort === 'rating') {
     p.sort_by = 'vote_average.desc';
     // Enough votes to be meaningful; regional/yearly slices have far fewer voters
-    p['vote_count.gte'] = language || year ? 20 : isTv ? 100 : 300;
+    p['vote_count.gte'] = Math.max(Number(p['vote_count.gte']) || 0, language || year ? 20 : isTv ? 100 : 300);
   } else if (sort === 'newest') {
     p.sort_by = isTv ? 'first_air_date.desc' : 'primary_release_date.desc';
     p[isTv ? 'first_air_date.lte' : 'primary_release_date.lte'] = new Date().toISOString().slice(0, 10);
-    p['vote_count.gte'] = 10;
+    p['vote_count.gte'] = Math.max(Number(p['vote_count.gte']) || 0, 10);
   } else {
     p.sort_by = 'popularity.desc';
-    if (keywords) p['vote_count.gte'] = 50; // keeps obscure/adult-leaning titles out of anime lists
+    if (keywords) p['vote_count.gte'] = Math.max(Number(p['vote_count.gte']) || 0, 50); // keeps obscure/adult-leaning titles out of anime lists
   }
   if (genre) p.with_genres = genre;
   if (year) p[isTv ? 'first_air_date_year' : 'primary_release_year'] = year;
@@ -420,4 +446,4 @@ async function personPage(id) {
   };
 }
 
-module.exports = { enabled, search, details, LANGS, ANIME_KEYWORD, genreList, trending, popular, topRated, discover, searchAll, titlePage, personPage, season, trailer };
+module.exports = { enabled, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, genreList, trending, popular, topRated, discover, searchAll, titlePage, personPage, season, trailer };

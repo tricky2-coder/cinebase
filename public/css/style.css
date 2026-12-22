@@ -1,12 +1,12 @@
 :root {
-  --bg: #0f0f12;
-  --surface: #18181d;
-  --surface-2: #212128;
-  --border: #2e2e37;
-  --text: #ececf1;
-  --muted: #9a9aa8;
-  --accent: #f5b301;
-  --accent-ink: #1a1400;
+  --bg: #050505;
+  --surface: #12101a;
+  --surface-2: #1d1728;
+  --border: rgba(255, 255, 255, 0.12);
+  --text: #f5f5f7;
+  --muted: rgba(255, 255, 255, 0.6);
+  --accent: #95ff50;
+  --accent-ink: #071400;
   --danger: #e5484d;
   --ok: #30a46c;
   --movie: #5b8def;
@@ -75,7 +75,7 @@ h2 { font-size: 1.1rem; margin-bottom: .75rem; }
 }
 .btn:hover { text-decoration: none; }
 .btn-primary { background: var(--accent); color: var(--accent-ink); }
-.btn-primary:hover { background: #ffc629; }
+.btn-primary:hover { background: #b4ff7d; }
 .btn-ghost { background: transparent; color: var(--text); border-color: var(--border); }
 .btn-ghost:hover { background: var(--surface-2); }
 .btn-danger { background: transparent; color: var(--danger); border-color: rgba(229,72,77,.4); }
@@ -184,7 +184,7 @@ a.stat:hover { border-color: var(--accent); text-decoration: none; }
 .login-art {
   position: relative; overflow: hidden;
   display: flex; flex-direction: column; justify-content: center; padding: 3rem;
-  background: radial-gradient(circle at 30% 30%, #3a2c08 0%, #0f0f12 70%);
+  background: radial-gradient(circle at 28% 28%, rgba(149, 255, 80, 0.2) 0%, #0d0a16 42%, #050505 80%);
   border-right: 1px solid var(--border);
 }
 .login-art p { color: var(--muted); font-size: 1.1rem; max-width: 380px; }

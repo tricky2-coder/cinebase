@@ -7,23 +7,32 @@
   <article class="slide <%= i === 0 ? 'on' : '' %>" style="<%= h.backdrop_url ? `--img:url('${h.backdrop_url}')` : '' %>" data-i="<%= i %>">
     <div class="slide-bg <%= h.backdrop_url ? '' : 'fb' %>" style="--h:<%= (h.id * 47) % 360 %>"></div>
     <div class="slide-body">
-      <p class="eyebrow"><%= ['Anime', h.format_label || 'TV', h.genre, h.release_year].filter(Boolean).join(' · ') %></p>
       <h1 data-an-title data-en="<%= h.title_en %>" data-jp="<%= h.title_jp %>"><%= h.title_en %></h1>
-      <p class="chips">
-        <% if (h.rating) { %><span class="chip gold">★ <%= h.rating %></span><% } %>
-        <% if (h.is_airing) { %><span class="chip an-chip-airing">● Airing</span><% } %>
-        <% if (h.episodes_total) { %><span class="chip"><%= h.episodes_total %> episodes</span><% } else if (h.episodes_aired) { %><span class="chip">EP <%= h.episodes_aired %></span><% } %>
-        <% if (h.duration) { %><span class="chip"><%= h.duration %>m</span><% } %>
+      <p class="cj-hero-meta">
+        <% if (h.rating) { %><span><span class="cj-meta-star">★</span> <%= h.rating %></span><span class="cj-meta-dot">•</span><% } %>
+        <% if (h.release_year) { %><span><%= h.release_year %></span><span class="cj-meta-dot">•</span><% } %>
+        <span><%= ['Anime', h.format_label || 'TV', h.episodes_total ? `${h.episodes_total} ep` : null].filter(Boolean).join(' · ') %></span>
       </p>
+      <div class="cj-rank-badge">
+        <span class="cj-rank-badge-num">#<%= i + 1 %></span>
+        <span>in Anime today</span>
+      </div>
       <% if (h.synopsis) { %><p class="lede"><%= h.synopsis %></p><% } %>
       <div class="cta">
-        <a class="sbtn sbtn-play" href="<%= h.href %>#watch">▶ Watch now</a>
-        <% if (h.trailer_key) { %><button class="sbtn sbtn-glass" data-trailer="<%= h.trailer_key %>">▶ Trailer</button><% } %>
-        <a class="sbtn sbtn-glass" href="<%= h.href %>">More info</a>
-        <a class="sbtn sbtn-glass an-hero-rand" href="/anime/random" title="Surprise me with a random anime">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
-          Random
+        <a class="sbtn sbtn-play" href="<%= h.href %>#watch">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+          Play
         </a>
+        <div class="cj-joined-pill">
+          <a href="/anime/random" class="cj-joined-btn" title="Random anime" aria-label="Random anime">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg>
+          </a>
+          <span class="cj-joined-sep" aria-hidden="true"></span>
+          <a href="<%= h.href %>" class="cj-joined-btn" title="More info" aria-label="More info">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+          </a>
+        </div>
+        <% if (h.trailer_key) { %><button class="sbtn sbtn-glass" data-trailer="<%= h.trailer_key %>">Trailer</button><% } %>
       </div>
     </div>
   </article>

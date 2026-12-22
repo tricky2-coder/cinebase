@@ -1,0 +1,1029 @@
+/* ==========================================================================
+   Cinejoy Design System for CineBase (Site-Wide UI Transformation)
+   Preserves all CineBase features, routes, players, profiles, and Anime hub.
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+  --cj-bg: #050505;
+  --cj-root-bg: #04120b;
+  --cj-modal: #0a0a0a;
+  --cj-surface: #14111d;
+  --cj-surface-2: #1d1728;
+  --cj-surface-hover: #302741;
+  --cj-glass: rgba(18, 16, 24, 0.62);
+  --cj-glass-scrolled: rgba(12, 11, 16, 0.82);
+  --cj-border: rgba(255, 255, 255, 0.12);
+  --cj-border-soft: rgba(255, 255, 255, 0.08);
+  --cj-ink: #ffffff;
+  --cj-muted: rgba(255, 255, 255, 0.64);
+  --cj-dim: rgba(255, 255, 255, 0.44);
+  --cj-accent: #95ff50;
+  --cj-accent-2: #43861e;
+  --cj-accent-ink: #071400;
+  --cj-glow-a: rgba(149, 255, 80, 0.14);
+  --cj-glow-b: rgba(122, 107, 174, 0.16);
+  --cj-pill-bg: #2c243b;
+  --cj-cta-bg: #ffffff;
+  --cj-cta-ink: #000000;
+  --cj-star: #fbbf24;
+
+  /* Map legacy CineBase variables seamlessly to active Cinejoy theme */
+  --bg: var(--cj-bg);
+  --ink: var(--cj-ink);
+  --dim: var(--cj-muted);
+  --line: var(--cj-border);
+  --gold: var(--cj-accent);
+  --gold-ink: var(--cj-accent-ink);
+  --pad: clamp(18px, 4.2vw, 64px);
+
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  scrollbar-width: thin;
+}
+
+/* Multi-theme presets (Cinejoy Settings -> Appearance) */
+html[data-cj-theme="gold"] {
+  --cj-bg: #070709;
+  --cj-root-bg: #120d02;
+  --cj-surface: #141210;
+  --cj-surface-2: #1c1912;
+  --cj-surface-hover: #2c2619;
+  --cj-accent: #f5b301;
+  --cj-accent-2: #a16f00;
+  --cj-accent-ink: #1a1200;
+  --cj-glow-a: rgba(245, 179, 1, 0.15);
+  --cj-glow-b: rgba(180, 120, 20, 0.12);
+}
+html[data-cj-theme="ocean"] {
+  --cj-bg: #040811;
+  --cj-root-bg: #061428;
+  --cj-surface: #0c1424;
+  --cj-surface-2: #132038;
+  --cj-surface-hover: #1e3152;
+  --cj-accent: #38bdf8;
+  --cj-accent-2: #0369a1;
+  --cj-accent-ink: #04131c;
+  --cj-glow-a: rgba(56, 189, 248, 0.16);
+  --cj-glow-b: rgba(99, 102, 241, 0.16);
+}
+html[data-cj-theme="emerald"] {
+  --cj-bg: #040c08;
+  --cj-root-bg: #051d12;
+  --cj-surface: #0a1a12;
+  --cj-surface-2: #112a1e;
+  --cj-surface-hover: #1a3f2d;
+  --cj-accent: #34d399;
+  --cj-accent-2: #059669;
+  --cj-accent-ink: #03150e;
+  --cj-glow-a: rgba(52, 211, 153, 0.16);
+  --cj-glow-b: rgba(16, 185, 129, 0.12);
+}
+html[data-cj-theme="purple"] {
+  --cj-bg: #07050d;
+  --cj-root-bg: #150a29;
+  --cj-surface: #140f21;
+  --cj-surface-2: #1e1633;
+  --cj-surface-hover: #2d214d;
+  --cj-accent: #a78bfa;
+  --cj-accent-2: #6d28d9;
+  --cj-accent-ink: #120924;
+  --cj-glow-a: rgba(167, 139, 250, 0.18);
+  --cj-glow-b: rgba(236, 72, 153, 0.12);
+}
+
+/* Global Typography & Base */
+body.site {
+  background: var(--cj-bg);
+  color: var(--cj-ink);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-x: hidden;
+  min-height: 100vh;
+  position: relative;
+}
+
+/* Ambient aurora blurred backdrop behind the whole site */
+.cj-ambient {
+  position: fixed;
+  inset: -12%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 55% 45% at 18% 12%, var(--cj-glow-a), transparent 70%),
+    radial-gradient(ellipse 50% 42% at 86% 24%, var(--cj-glow-b), transparent 72%),
+    radial-gradient(ellipse 65% 45% at 50% 100%, var(--cj-root-bg), transparent 75%);
+  transition: opacity 0.8s ease;
+}
+.cj-ambient-img {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  filter: blur(88px) saturate(1.25);
+  opacity: 0.22;
+  transform: scale(1.18);
+  transition: background-image 0.9s ease, opacity 0.8s ease;
+}
+
+/* Sleek scrollbar */
+body.site ::-webkit-scrollbar { width: 8px; height: 8px; }
+body.site ::-webkit-scrollbar-track { background: transparent; }
+body.site ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 999px; }
+body.site ::-webkit-scrollbar-thumb:hover { background: var(--cj-accent); }
+
+html[data-cj-motion="reduce"] *,
+html[data-cj-motion="reduce"] *::before,
+html[data-cj-motion="reduce"] *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* ==========================================================================
+   Floating Frosted Glass Pill Header (Cinejoy signature chrome)
+   ========================================================================== */
+.cj-hdr {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px var(--pad);
+  pointer-events: none;
+  transition: padding 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cj-hdr > * { pointer-events: auto; }
+.cj-hdr.solid {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.cj-hdr-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cj-back-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--cj-glass);
+  backdrop-filter: blur(18px);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+.cj-back-btn:hover { background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.3); transform: scale(1.06); }
+.cj-back-btn svg { width: 18px; height: 18px; }
+
+.cj-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #fff;
+  text-decoration: none;
+  transition: transform 0.18s ease;
+}
+.cj-brand:hover { transform: scale(1.03); }
+.cj-brand-mark {
+  width: 36px;
+  height: 36px;
+  color: var(--cj-accent);
+  filter: drop-shadow(0 2px 12px rgba(0, 0, 0, 0.55));
+}
+.cj-brand-word {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-weight: 800;
+  font-size: 1.06rem;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65);
+}
+
+/* Center-Right Floating Pill Bar */
+.cj-hdr-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cj-nav-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--cj-glass);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(22px) saturate(1.3);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
+  transition: background 0.28s ease, padding 0.28s ease, border-color 0.28s ease;
+}
+.cj-hdr.solid .cj-nav-pill {
+  background: var(--cj-glass-scrolled);
+  border-color: rgba(255, 255, 255, 0.18);
+  padding: 4px;
+}
+
+.cj-nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+.cj-nav-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+.cj-nav-item:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.cj-nav-item.on {
+  background: #ffffff;
+  color: #050505;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+.cj-nav-item.on:hover {
+  background: #f4f4f5;
+  color: #050505;
+}
+.cj-nav-divider {
+  width: 1px;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 4px;
+}
+
+.cj-nav-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.84);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.15s ease;
+}
+.cj-nav-icon svg { width: 18px; height: 18px; }
+.cj-nav-icon:hover,
+.cj-nav-icon.on,
+.cj-nav-icon[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.cj-nav-icon.on { background: #ffffff; color: #050505; }
+
+/* Standalone profile avatar circle beside floating pill */
+.cj-hdr .s-avatar-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--cj-glass);
+  backdrop-filter: blur(18px);
+  padding: 3px;
+}
+.cj-hdr .s-avatar-img-wrap { width: 100%; height: 100%; border-radius: 999px; box-shadow: none; }
+
+/* Frosted Settings Dropdown */
+.cj-hdr .s-settings-menu {
+  background: rgba(22, 18, 32, 0.92);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  padding: 10px;
+  width: 244px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+}
+.cj-hdr .s-settings-item { border-radius: 10px; font-size: 0.88rem; }
+.cj-hdr .s-settings-item:hover { background: rgba(255, 255, 255, 0.1); }
+.cj-hdr .s-ad-switch input:checked + .s-ad-slider { background-color: var(--cj-accent); }
+.cj-hdr .s-ad-switch input:checked + .s-ad-slider:before { background-color: #050505; }
+
+/* ==========================================================================
+   Hero Spotlight (Cinejoy Full-Bleed + Solid White Play Pill + Joined Pill)
+   ========================================================================== */
+.hero {
+  position: relative;
+  height: min(92vh, 840px);
+  min-height: 580px;
+  overflow: hidden;
+  background: var(--cj-bg);
+}
+.slide::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(5, 5, 7, 0.92) 0%, rgba(5, 5, 7, 0.56) 38%, transparent 72%),
+    linear-gradient(0deg, var(--cj-bg) 0%, rgba(5, 5, 7, 0.65) 20%, transparent 48%);
+}
+.slide-body {
+  position: absolute;
+  z-index: 2;
+  left: var(--pad);
+  bottom: 19%;
+  max-width: 600px;
+}
+.slide-body h1 {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-weight: 800;
+  font-size: clamp(2.4rem, 5.2vw, 4.1rem);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  margin: 0 0 12px;
+  text-shadow: 0 4px 28px rgba(0, 0, 0, 0.72);
+}
+.cj-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  margin: 0 0 10px;
+}
+.cj-meta-star { color: var(--cj-star); }
+.cj-meta-dot { color: rgba(255, 255, 255, 0.35); }
+.cj-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #ffffff;
+  margin: 0 0 14px;
+}
+.cj-rank-badge-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--cj-accent);
+  color: var(--cj-accent-ink);
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+.lede {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.98rem;
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0 0 24px;
+  max-width: 540px;
+}
+
+/* Signature CTAs: Solid White Pill + Joined Frosted Glass Pill */
+.cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 0; }
+.sbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 48px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.95rem;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.sbtn:active { transform: scale(0.95); }
+.sbtn-play {
+  background: var(--cj-cta-bg);
+  color: var(--cj-cta-ink);
+  min-width: 130px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+.sbtn-play:hover {
+  background: #f4f4f5;
+  transform: scale(1.04);
+}
+.sbtn-glass {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  backdrop-filter: blur(14px);
+}
+.sbtn-glass:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.cj-joined-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  border-radius: 999px;
+  background: rgba(20, 20, 26, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(16px);
+  overflow: hidden;
+}
+.cj-joined-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font-size: 1.15rem;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.cj-joined-btn svg { width: 19px; height: 19px; }
+.cj-joined-btn:hover { background: rgba(255, 255, 255, 0.14); color: var(--cj-accent); }
+.cj-joined-sep { width: 1px; height: 22px; background: rgba(255, 255, 255, 0.18); }
+
+/* Pagination Dots */
+.dots {
+  position: absolute;
+  z-index: 3;
+  right: var(--pad);
+  bottom: 19%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dots button {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.32);
+  cursor: pointer;
+  padding: 0;
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s ease;
+}
+.dots button.on { width: 28px; background: #ffffff; }
+
+/* ==========================================================================
+   Browse by Provider Carousel
+   ========================================================================== */
+.cj-providers-row { margin-bottom: 2.5rem; }
+.cj-providers-track {
+  grid-auto-columns: 94px !important;
+  gap: 14px !important;
+}
+.cj-prov-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  scroll-snap-align: start;
+  transition: transform 0.2s ease;
+}
+.cj-prov-tile:hover { transform: translateY(-4px); }
+.cj-prov-icon {
+  width: 82px;
+  height: 82px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--p-bg, #18181b);
+  color: var(--p-fg, #fff);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-weight: 900;
+  font-size: 1.05rem;
+  letter-spacing: -0.04em;
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.cj-prov-tile:hover .cj-prov-icon {
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 16px 32px rgba(0, 0, 0, 0.65);
+}
+.cj-prov-name {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--cj-muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 92px;
+}
+.cj-prov-tile:hover .cj-prov-name { color: #ffffff; }
+
+/* ==========================================================================
+   Rows, Top 10, & Signature Ultra-Clean 2:3 Poster Cards
+   ========================================================================== */
+.rows {
+  position: relative;
+  z-index: 2;
+  margin-top: -11vh;
+  padding-bottom: 3.5rem;
+}
+.row { margin-bottom: 2.6rem; }
+.row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 var(--pad);
+  margin-bottom: 0.85rem;
+}
+.row-head h2 {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-size: 1.32rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  margin: 0;
+}
+.row-head a {
+  color: var(--cj-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  transition: color 0.16s ease;
+}
+.row-head a:hover { color: var(--cj-accent); }
+
+.track {
+  grid-auto-columns: clamp(150px, 14.5vw, 204px);
+  gap: 16px;
+  padding: 10px var(--pad) 14px;
+}
+
+/* Signature Cinejoy 2:3 Card */
+.card-p {
+  position: relative;
+  display: block;
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), z-index 0s;
+}
+.card-p:hover { z-index: 15; }
+.poster {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.28s ease;
+}
+.poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: filter 0.3s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.card-p:hover .poster,
+.card-p:focus-visible .poster {
+  transform: scale(1.05);
+  border-color: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72);
+}
+.card-p:hover .poster img { filter: brightness(0.45); }
+
+/* Hide cluttered idle corner rating pills in Cinejoy clean mode */
+html:not([data-cj-badges="show"]) .card-p .p-rate {
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
+
+/* Hover Play Icon + Info Overlay right inside poster */
+.cj-card-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.26s ease;
+  z-index: 3;
+}
+.card-p:hover .cj-card-overlay,
+.card-p:focus-visible .cj-card-overlay { opacity: 1; }
+.cj-play-circle {
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #050505;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  transform: scale(0.84);
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.card-p:hover .cj-play-circle { transform: scale(1); }
+.cj-play-circle svg { width: 20px; height: 20px; margin-left: 2px; }
+.cj-ov-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+}
+.cj-ov-meta {
+  margin-top: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+}
+.cj-ov-meta .cj-ov-star { color: var(--cj-star); }
+
+.p-meta { padding: 0.55rem 0.15rem 0; }
+.p-meta b { font-size: 0.88rem; font-weight: 600; color: rgba(255, 255, 255, 0.94); }
+.p-meta small { color: var(--cj-muted); font-size: 0.77rem; }
+
+.card-progress-bar { background: var(--cj-accent); box-shadow: 0 0 10px var(--cj-glow-a); }
+
+/* Top 10 on CineBase today row (Home + Anime) */
+.cj-top10-track {
+  grid-auto-columns: clamp(238px, 22vw, 286px) !important;
+  gap: 22px !important;
+}
+.cj-top10-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+}
+.cj-top10-num {
+  min-width: 58px;
+  text-align: right;
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-weight: 900;
+  font-size: clamp(5.8rem, 8.2vw, 7.6rem);
+  line-height: 0.78;
+  color: rgba(5, 5, 8, 0.85);
+  -webkit-text-stroke: 3px rgba(255, 255, 255, 0.58);
+  margin-right: -12px;
+  padding-bottom: 4px;
+  z-index: 1;
+  user-select: none;
+  pointer-events: none;
+  transition: -webkit-text-stroke-color 0.22s ease, transform 0.22s ease;
+}
+.cj-top10-card:hover .cj-top10-num {
+  -webkit-text-stroke-color: var(--cj-accent);
+  transform: translateX(-4px);
+}
+.cj-top10-poster { position: relative; z-index: 2; }
+.cj-top10-meta { grid-column: 2; }
+
+/* ==========================================================================
+   Dedicated Search Page (/search) — "Let's find a movie night pick"
+   ========================================================================== */
+.cj-search-page {
+  padding: 120px var(--pad) 64px;
+  min-height: 82vh;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+.cj-search-hero {
+  text-align: center;
+  max-width: 680px;
+  margin: 0 auto 44px;
+}
+.cj-search-hero h1 {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-size: clamp(2rem, 4.2vw, 3rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 0 0 22px;
+  color: #ffffff;
+}
+.cj-search-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  max-width: 580px;
+  margin: 0 auto;
+}
+.cj-search-bar svg {
+  position: absolute;
+  left: 20px;
+  width: 20px;
+  height: 20px;
+  color: var(--cj-muted);
+  pointer-events: none;
+}
+.cj-search-bar input {
+  width: 100%;
+  height: 54px;
+  padding: 0 110px 0 52px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px);
+  color: #ffffff;
+  font-size: 1rem;
+  outline: none;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+.cj-search-bar input:focus {
+  border-color: var(--cj-accent);
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 0 0 4px var(--cj-glow-a);
+}
+.cj-search-submit {
+  position: absolute;
+  right: 6px;
+  height: 42px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 0;
+  background: #ffffff;
+  color: #050505;
+  font-weight: 700;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.cj-search-submit:hover { background: var(--cj-accent); color: var(--cj-accent-ink); }
+.cj-grid-5 {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 24px 18px;
+}
+
+/* ==========================================================================
+   Discover / Browse / Categories / Settings Polish
+   ========================================================================== */
+.s-page { padding: 112px var(--pad) 64px; min-height: 82vh; }
+.browse-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.browse-head h1 {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-weight: 800;
+  font-size: clamp(2rem, 3.8vw, 2.8rem);
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.cj-browse-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.filterbar select, .filterbar input[type="search"] {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  padding: 0.55rem 1rem;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+.filterbar select:hover { border-color: rgba(255, 255, 255, 0.3); }
+.cat-chip {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.cat-chip.on {
+  background: #ffffff;
+  color: #050505;
+  border-color: #ffffff;
+  font-weight: 700;
+}
+.cat-chip:hover { border-color: var(--cj-accent); color: #ffffff; }
+.cat-chip.on:hover { color: #050505; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 24px 18px;
+}
+
+/* Detail Page Right-Side Translucent Metadata Card */
+.d-wrap {
+  max-width: 1380px;
+  grid-template-columns: minmax(180px, 248px) minmax(0, 1fr) 290px;
+  gap: clamp(1.4rem, 3vw, 2.8rem);
+}
+.d-info h1 {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-weight: 800;
+  font-size: clamp(2.1rem, 4.4vw, 3.6rem);
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+}
+.cj-detail-card {
+  padding: 20px;
+  border-radius: 18px;
+  background: rgba(18, 16, 26, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(22px);
+  display: grid;
+  gap: 12px;
+  align-self: end;
+}
+.cj-detail-card-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 0.84rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  padding-bottom: 10px;
+}
+.cj-detail-card-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.cj-detail-card-row dt { color: var(--cj-muted); font-weight: 500; }
+.cj-detail-card-row dd { margin: 0; color: #ffffff; font-weight: 600; text-align: right; }
+.cj-ends-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--cj-accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.cj-round-btn {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 999px;
+}
+.d-poster { border-radius: 14px; }
+.player { border-radius: 16px; border: 1px solid rgba(255, 255, 255, 0.1); }
+.season-tab[aria-selected="true"] {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #050505;
+}
+
+/* ==========================================================================
+   Settings / Themes Page (/settings)
+   ========================================================================== */
+.cj-settings-page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 118px var(--pad) 72px;
+  min-height: 82vh;
+}
+.cj-settings-panel {
+  background: rgba(18, 16, 26, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(22px);
+  border-radius: 22px;
+  padding: 26px;
+  margin-bottom: 22px;
+}
+.cj-settings-panel h2 {
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin: 0 0 6px;
+}
+.cj-settings-panel p { margin: 0 0 18px; color: var(--cj-muted); font-size: 0.9rem; }
+.cj-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 14px;
+}
+.cj-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.18s ease, background 0.2s ease;
+}
+.cj-theme-card:hover { background: rgba(255, 255, 255, 0.08); transform: translateY(-2px); }
+.cj-theme-card.is-on {
+  border-color: var(--cj-accent);
+  box-shadow: 0 0 0 1px var(--cj-accent), 0 0 22px var(--cj-glow-a);
+  background: rgba(255, 255, 255, 0.09);
+}
+.cj-swatch {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+}
+.cj-pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+.cj-pref-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.cj-pref-row b { display: block; font-size: 0.94rem; margin-bottom: 2px; }
+.cj-pref-row small { color: var(--cj-muted); font-size: 0.82rem; }
+
+/* ==========================================================================
+   Centered Compact Footer & Back-to-Top Floating Button
+   ========================================================================== */
+.s-foot {
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 40px var(--pad) 48px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  background: rgba(5, 5, 8, 0.6);
+}
+.cj-foot-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'Montserrat', 'Inter', sans-serif;
+  font-weight: 800;
+  font-size: 1rem;
+  color: #ffffff;
+}
+.cj-foot-brand svg { width: 24px; height: 24px; color: var(--cj-accent); }
+.s-foot p { max-width: 560px; margin: 0; font-size: 0.8rem; color: var(--cj-muted); }
+
+.cj-top-btn {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 55;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--cj-accent);
+  background: rgba(12, 11, 16, 0.82);
+  backdrop-filter: blur(14px);
+  color: var(--cj-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition: opacity 0.25s ease, transform 0.25s ease, background 0.18s ease, color 0.18s ease;
+}
+.cj-top-btn.is-visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.cj-top-btn:hover { background: var(--cj-accent); color: var(--cj-accent-ink); }
+.cj-top-btn svg { width: 20px; height: 20px; }
+
+/* Mobile Responsive floating pill */
+@media (max-width: 1080px) {
+  .d-wrap { grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); }
+  .cj-detail-card { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+}
+@media (max-width: 820px) {
+  .cj-brand-word { display: none; }
+  .cj-nav-item span { display: none; }
+  .cj-nav-item { width: 38px; padding: 0; justify-content: center; }
+  .cj-hdr { padding: 12px 14px; }
+  .d-wrap { grid-template-columns: 1fr; }
+  .d-poster { max-width: 190px; }
+}
+@media (max-width: 600px) {
+  .cj-hdr-right { gap: 6px; }
+  .cj-nav-pill { padding: 4px; gap: 2px; }
+  .cj-nav-item, .cj-nav-icon { width: 34px; height: 34px; }
+  .cj-hdr .s-avatar-btn { width: 36px; height: 36px; }
+  .hero { min-height: 520px; height: 78vh; }
+  .slide-body { bottom: 16%; }
+  .dots { bottom: 8%; right: 50%; transform: translateX(50%); }
+}

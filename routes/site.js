@@ -81,7 +81,7 @@ router.get('/', async (req, res) => {
       if (r.status === 'fulfilled') rows.push({ name: specs[i][0], link: specs[i][1], items: r.value.items });
       else console.error(`TMDB row "${specs[i][0]}" failed:`, r.reason?.message);
     });
-    if (results[0].status === 'fulfilled') hero = results[0].value.items.filter(i => i.backdrop_url).slice(0, 5);
+    if (results[0].status === 'fulfilled') hero = results[0].value.items.filter(i => i.backdrop_url).slice(0, 7);
   }
 
   if (rows.length) {
@@ -173,7 +173,41 @@ router.get('/', async (req, res) => {
     }
   }
 
-  res.render('site/home', { title: 'Home', hero, rows: rows.filter(r => r.items.length) });
+  const top10Source = rows.find(r => r.name === 'Trending This Week') || rows.find(r => r.name === 'Top Rated') || rows[0];
+  const top10 = top10Source ? top10Source.items.slice(0, 10) : [];
+  res.render('site/home', {
+    title: 'Home',
+    hero,
+    top10,
+    providers: tmdb.PROVIDERS,
+    rows: rows.filter(r => r.items.length)
+  });
+});
+
+// SETTINGS — Cinejoy-style Appearance & Themes page
+router.get('/settings', (req, res) => {
+  res.render('site/settings', { title: 'Settings' });
+});
+
+// SURPRISE ME — random movie/series/anime pick matching Cinejoy
+router.get('/surprise', async (req, res) => {
+  try {
+    const type = req.query.type === 'tv' ? 'tv' : (req.query.type === 'anime' ? 'anime' : 'movie');
+    if (type === 'anime' || !tmdb.enabled()) {
+      const hubData = await anilist.hub();
+      const pool = [...(hubData.hero || []), ...(hubData.trending?.week || []), ...(hubData.movies || [])];
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pick?.href) return res.redirect(pick.href);
+      return res.redirect('/anime');
+    }
+    const list = await tmdb.popular(type);
+    const pool = list.items || [];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pick?.href) return res.redirect(pick.href);
+    res.redirect(`/discover?type=${type}`);
+  } catch (e) {
+    res.redirect('/');
+  }
 });
 
 // ANIME HUB — Netflix-style Anime section integrated inside CineBase's own header/theme with Re:ANIME features
@@ -318,16 +352,20 @@ router.get('/discover', async (req, res) => {
     const genre = genres.find(g => String(g.id) === req.query.genre);
     const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : '';
     const language = tmdb.LANGS[req.query.language] ? req.query.language : '';
+    const providerObj = tmdb.PROVIDERS.find(p => p.id === String(req.query.provider || '') && /^\d+$/.test(p.id));
+    const provider = providerObj ? providerObj.id : '';
+    const minRating = ['6', '7', '8'].includes(String(req.query.rating || '')) ? String(req.query.rating) : '';
     const sort = DISCOVER_SORTS[req.query.sort] ? req.query.sort : 'popular';
-    const result = await tmdb.discover(media, { genre: genre?.id, year, language, sort, keywords, page: pageParam(req.query.page) });
+    const result = await tmdb.discover(media, { genre: genre?.id, year, language, sort, keywords, provider, minRating, page: pageParam(req.query.page) });
 
-    const heading = [genre?.name, language && tmdb.LANGS[language], label].filter(Boolean).join(' ') + (year ? ` (${year})` : '');
-    const qs = new URLSearchParams({ type, ...(genre && { genre: genre.id }), ...(language && { language }), ...(year && { year }), sort });
+    const heading = [genre?.name, providerObj ? `on ${providerObj.name}` : null, language && tmdb.LANGS[language], label].filter(Boolean).join(' ') + (year ? ` (${year})` : '');
+    const qs = new URLSearchParams({ type, ...(genre && { genre: genre.id }), ...(provider && { provider }), ...(minRating && { rating: minRating }), ...(language && { language }), ...(year && { year }), sort });
     // Category chips keep the other filters and start again at page 1
-    const chipQs = new URLSearchParams({ type, ...(language && { language }), ...(year && { year }), ...(sort !== 'popular' && { sort }) }).toString();
+    const chipQs = new URLSearchParams({ type, ...(provider && { provider }), ...(minRating && { rating: minRating }), ...(language && { language }), ...(year && { year }), ...(sort !== 'popular' && { sort }) }).toString();
     res.render('site/discover', {
       title: heading, heading, isSearch: false, local: [], anime: [], ...result,
       type, types: DISCOVER_TYPES, media, genres, genre: genre ? String(genre.id) : '', year, language, sort,
+      provider, providers: tmdb.PROVIDERS.filter(p => /^\d+$/.test(p.id)), minRating,
       sorts: DISCOVER_SORTS, languages: tmdb.LANGS, qs: qs.toString(), chipQs
     });
   } catch (e) { tmdbDown(res, e); }
@@ -369,22 +407,40 @@ router.get('/categories', async (req, res) => {
   } catch (e) { tmdbDown(res, e); }
 });
 
-// SEARCH — your CineBase titles first, then all of TMDB and AniList
+// SEARCH — dedicated Cinejoy-style search page (empty state shows Trending Today)
 router.get('/search', async (req, res) => {
   const q = (req.query.q || '').trim();
-  if (!q) return res.redirect('/');
   const page = pageParam(req.query.page);
+  if (!q) {
+    let trendingItems = [];
+    if (tmdb.enabled()) {
+      try { trendingItems = (await tmdb.trending()).items || []; } catch {}
+    } else {
+      try { trendingItems = (await anilist.hub()).trending?.day || []; } catch {}
+    }
+    return res.render('site/search', {
+      title: 'Search',
+      q: '',
+      local: [],
+      anime: [],
+      items: [],
+      trending: trendingItems.slice(0, 20),
+      page: 1,
+      pages: 1,
+      total: 0,
+      qs: ''
+    });
+  }
   if (!tmdb.enabled()) {
-    // When TMDB is not enabled (local development without TMDB key), search local titles + live AniList
     const like = `%${q}%`;
     const local = page === 1
       ? await localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like)
       : [];
     const animeRes = await anilist.list({ search: q, perPage: 24, page }).catch(() => ({ items: [], page: 1, pages: 1, total: 0 }));
-    return res.render('site/discover', {
-      title: `Search: ${q}`, heading: `Results for "${q}"`, isSearch: true, local, anime: animeRes.items || [],
-      items: [], page: animeRes.page || 1, pages: animeRes.pages || 1, total: (local.length + (animeRes.total || 0)),
-      q, qs: new URLSearchParams({ q }).toString()
+    return res.render('site/search', {
+      title: `Search: ${q}`, q, local, anime: animeRes.items || [],
+      items: [], trending: [], page: animeRes.page || 1, pages: animeRes.pages || 1, total: (local.length + (animeRes.total || 0)),
+      qs: new URLSearchParams({ q }).toString()
     });
   }
   try {
@@ -402,9 +458,9 @@ router.get('/search', async (req, res) => {
     const local = page === 1
       ? await localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like)
       : [];
-    res.render('site/discover', {
-      title: `Search: ${q}`, heading: `Results for "${q}"`, isSearch: true, local, anime: animeRes.items, ...result,
-      q, qs: new URLSearchParams({ q }).toString()
+    res.render('site/search', {
+      title: `Search: ${q}`, q, local, anime: animeRes.items, ...result, trending: [],
+      qs: new URLSearchParams({ q }).toString()
     });
   } catch (e) { tmdbDown(res, e); }
 });

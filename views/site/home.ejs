@@ -5,19 +5,42 @@
   <article class="slide <%= i === 0 ? 'on' : '' %>" style="<%= h.backdrop_url ? `--img:url('${h.backdrop_url}')` : '' %>" data-i="<%= i %>">
     <div class="slide-bg <%= h.backdrop_url ? '' : 'fb' %>" style="--h:<%= (h.id * 47) % 360 %>"></div>
     <div class="slide-body">
-      <p class="eyebrow"><%= [h.type, h.genre, h.release_year].filter(Boolean).join(' · ') %></p>
       <h1><%= h.title %></h1>
-      <p class="chips">
-        <% if (h.rating != null) { %><span class="chip gold">★ <%= h.rating %></span><% } %>
-        <% if (h.language) { %><span class="chip"><%= h.language %></span><% } %>
-        <% if (h.type === 'Series' && h.seasons) { %><span class="chip"><%= h.seasons %> season<%= h.seasons > 1 ? 's' : '' %></span><% } %>
-        <% if (h.type === 'Movie' && h.duration_min) { %><span class="chip"><%= Math.floor(h.duration_min / 60) %>h <%= h.duration_min % 60 %>m</span><% } %>
+      <p class="cj-hero-meta">
+        <% if (h.rating != null) { %><span><span class="cj-meta-star">★</span> <%= h.rating %></span><span class="cj-meta-dot">•</span><% } %>
+        <% if (h.release_year) { %><span><%= h.release_year %></span><span class="cj-meta-dot">•</span><% } %>
+        <span><%= [h.genre, h.type].filter(Boolean).join(' · ') %></span>
       </p>
+      <div class="cj-rank-badge">
+        <span class="cj-rank-badge-num">#<%= i + 1 %></span>
+        <span>on CineBase today</span>
+      </div>
       <% if (h.synopsis) { %><p class="lede"><%= h.synopsis %></p><% } %>
       <div class="cta">
-        <% if (h.plex_rating_key && plexEnabled) { %><a class="sbtn sbtn-play" href="/t/<%= h.id %>/plex" target="_blank" rel="noopener">▶ Play on Plex</a><% } %>
-        <% if (h.trailer_key) { %><button class="sbtn <%= h.plex_rating_key && plexEnabled ? 'sbtn-glass' : 'sbtn-play' %>" data-trailer="<%= h.trailer_key %>">▶ Trailer</button><% } %>
-        <a class="sbtn sbtn-glass" href="<%= h.href %>">More info</a>
+        <a class="sbtn sbtn-play" href="<%= h.href %>#watch">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>
+          Play
+        </a>
+        <div class="cj-joined-pill">
+          <% if (user) { %>
+          <button type="button" class="cj-joined-btn" title="Add to My List" aria-label="Add to My List"
+            data-cj-add-list
+            data-media-type="<%= h.anilist_id ? 'anime' : (h.type === 'Series' ? 'series' : 'movie') %>"
+            data-media-id="<%= h.anilist_id || h.tmdb_id || h.id %>"
+            data-title="<%= h.title %>"
+            data-poster="<%= h.poster_url || '' %>"
+            data-year="<%= h.release_year || '' %>"
+            data-rating="<%= h.rating || '' %>"
+            data-href="<%= h.href %>">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <span class="cj-joined-sep" aria-hidden="true"></span>
+          <% } %>
+          <a href="<%= h.href %>" class="cj-joined-btn" title="More info" aria-label="More info">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+          </a>
+        </div>
+        <% if (h.trailer_key) { %><button class="sbtn sbtn-glass" data-trailer="<%= h.trailer_key %>">Trailer</button><% } %>
       </div>
     </div>
   </article>
@@ -29,17 +52,72 @@
 <% } %>
 
 <div class="rows">
-<% rows.forEach(r => { %>
-  <section class="row">
-    <div class="row-head"><h2><%= r.name %></h2><% if (r.link) { %><a href="<%= r.link %>">See all ›</a><% } %></div>
+  <!-- Cinejoy signature "Browse by Provider" carousel -->
+  <% if (typeof providers !== 'undefined' && providers.length) { %>
+  <section class="row cj-providers-row">
+    <div class="row-head"><h2>Browse by Provider</h2></div>
     <div class="row-body">
       <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
-      <div class="track"><% r.items.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
+      <div class="track cj-providers-track">
+        <% providers.forEach(p => { %>
+        <a href="<%= p.href || `/discover?type=movie&provider=${p.id}` %>" class="cj-prov-tile" <%= p.href === '/anime' ? 'data-anime-enter' : '' %>>
+          <span class="cj-prov-icon" style="--p-bg: <%= p.bg %>; --p-fg: <%= p.fg %>;"><%= p.short %></span>
+          <span class="cj-prov-name"><%= p.name %></span>
+        </a>
+        <% }) %>
+      </div>
       <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
     </div>
   </section>
-<% }) %>
-<% if (!rows.length) { %><p class="empty-s">The catalogue is empty. Add titles from the <a href="/admin">admin panel</a>.</p><% } %>
+  <% } %>
+
+  <!-- Cinejoy signature "Top 10 on CineBase today" row -->
+  <% if (typeof top10 !== 'undefined' && top10.length >= 3) { %>
+  <section class="row">
+    <div class="row-head"><h2>Top 10 on CineBase today</h2></div>
+    <div class="row-body">
+      <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
+      <div class="track cj-top10-track">
+        <% top10.forEach((c, idx) => { %>
+        <a class="cj-top10-card card-p" href="<%= c.href || `/t/${c.id}` %>"
+           data-pv-title="<%= c.title %>"
+           data-pv-meta="<%= [c.release_year, c.type, c.rating != null ? `★ ${c.rating}` : null].filter(Boolean).join(' · ') %>"
+           data-pv-media="<%= c.anilist_id ? 'anime' : (c.href && c.href.startsWith('/tv/') ? 'tv' : 'movie') %>"
+           <% if (c.anilist_id || c.tmdb_id) { %>data-pv-id="<%= c.anilist_id || c.tmdb_id %>"<% } %>
+           <% if (c.backdrop_url || c.poster_url) { %>data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
+          <span class="cj-top10-num" aria-hidden="true"><%= idx + 1 %></span>
+          <div class="poster cj-top10-poster">
+            <% if (c.poster_url) { %>
+              <img src="<%= c.poster_url %>" alt="<%= c.title %>" loading="lazy" decoding="async">
+            <% } else { %>
+              <div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div>
+            <% } %>
+            <div class="cj-card-overlay" aria-hidden="true">
+              <span class="cj-play-circle"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v14l11-7-11-7z"/></svg></span>
+              <span class="cj-ov-title"><%= c.title %></span>
+              <span class="cj-ov-meta"><%= c.release_year %><% if (c.rating != null) { %> · <span class="cj-ov-star">★ <%= c.rating %></span><% } %></span>
+            </div>
+          </div>
+          <div class="p-meta cj-top10-meta"><b><%= c.title %></b><small><%= [c.release_year, c.type].filter(Boolean).join(' · ') %></small></div>
+        </a>
+        <% }) %>
+      </div>
+      <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+    </div>
+  </section>
+  <% } %>
+
+  <% rows.forEach(r => { %>
+    <section class="row">
+      <div class="row-head"><h2><%= r.name %></h2><% if (r.link) { %><a href="<%= r.link %>">See all ›</a><% } %></div>
+      <div class="row-body">
+        <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
+        <div class="track"><% r.items.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
+        <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+      </div>
+    </section>
+  <% }) %>
+  <% if (!rows.length) { %><p class="empty-s">The catalogue is empty. Add titles from the <a href="/dashboard">admin panel</a>.</p><% } %>
 </div>
 
 <%- include('_foot') %>

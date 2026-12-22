@@ -2499,7 +2499,6 @@
           const dur = Number(art.duration) || 0;
           const next = Math.max(0, Math.min(dur > 0 ? dur : Infinity, (Number(art.currentTime) || 0) + delta));
           art.currentTime = next;
-          if (art.notice) art.notice.show = delta < 0 ? `−${Math.abs(delta)}s` : `+${delta}s`;
           scheduleTouchClear();
           scheduleAutoHide(CONTROL_HIDE_MS);
         };
@@ -2551,6 +2550,59 @@
           scheduleAutoHide(CONTROL_HIDE_MS);
         });
         artPlayerEl.append(skipBtn);
+
+        // Mobile-only double-tap left/right to seek 10s (no text notice)
+        const pulseLeft = document.createElement('div');
+        pulseLeft.className = 'cb-dtap-pulse left';
+        pulseLeft.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6l8.5 6V6l-8.5 6z"/></svg>';
+        const pulseRight = document.createElement('div');
+        pulseRight.className = 'cb-dtap-pulse right';
+        pulseRight.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>';
+        artPlayerEl.append(pulseLeft, pulseRight);
+
+        const triggerPulse = el => {
+          el.classList.remove('show');
+          void el.offsetWidth;
+          el.classList.add('show');
+        };
+
+        let lastTapTime = 0;
+        let lastTapSide = '';
+        const onDoubleTapSeek = (ev) => {
+          if (!isTouchUI() || art.isLock || art.setting?.show) return;
+          if (ev.target.closest?.('.art-bottom, .cb-art-center, .cb-skip-btn, .art-settings')) return;
+          const touch = ev.changedTouches?.[0];
+          if (!touch) return;
+          const rect = artPlayerEl.getBoundingClientRect();
+          if (!rect.width) return;
+          const relX = (touch.clientX - rect.left) / rect.width;
+          const side = relX <= 0.35 ? 'left' : (relX >= 0.65 ? 'right' : '');
+          if (!side) {
+            lastTapTime = 0;
+            lastTapSide = '';
+            return;
+          }
+          const now = Date.now();
+          if (side === lastTapSide && now - lastTapTime < 320) {
+            lastTapTime = 0;
+            lastTapSide = '';
+            const delta = side === 'left' ? -10 : 10;
+            const dur = Number(art.duration) || 0;
+            art.currentTime = Math.max(0, Math.min(dur > 0 ? dur : Infinity, (Number(art.currentTime) || 0) + delta));
+            triggerPulse(side === 'left' ? pulseLeft : pulseRight);
+            scheduleTouchClear();
+            if (art.playing) scheduleAutoHide(CONTROL_HIDE_MS);
+          } else {
+            lastTapTime = now;
+            lastTapSide = side;
+          }
+        };
+        artPlayerEl.addEventListener('touchend', onDoubleTapSeek, { passive: true });
+        art.on('destroy', () => {
+          artPlayerEl.removeEventListener('touchend', onDoubleTapSeek);
+          pulseLeft.remove();
+          pulseRight.remove();
+        });
       }
 
       // Optional Auto-skip setting (OFF by default)
@@ -2837,13 +2889,13 @@
       mediaMount.hidden = false;
       const pBtn = document.getElementById('p-popout');
       if (pBtn) pBtn.hidden = true;
-      showMediaMsg('Finding the best server...', false);
+      showMediaMsg('Finding server...', false);
 
       try {
         let data = null;
         if (KARI_API_URL) {
           try {
-            showMediaMsg('Searching Kari servers...', false);
+            showMediaMsg('Finding server...', false);
             data = await fetchKariDirect({
               mode: cfg.isSeries ? 'tv' : 'movies',
               title: cfg.title || '',
@@ -3109,13 +3161,13 @@
       if (animeMount) animeMount.hidden = false;
       const pBtn = document.getElementById('p-popout');
       if (pBtn) pBtn.hidden = true;
-      showAnimeMsg('Finding the best server...', false);
+      showAnimeMsg('Finding server...', false);
 
       try {
         let data = null;
         if (KARI_API_URL && (!animeProvider || animeProvider === 'auto')) {
           try {
-            showAnimeMsg('Searching Kari anime servers...', false);
+            showAnimeMsg('Finding server...', false);
             data = await fetchKariDirect({
               mode: 'anime',
               title: cfg.title || '',

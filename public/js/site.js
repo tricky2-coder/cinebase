@@ -1631,16 +1631,76 @@
   // Chrome's "Leave site? Changes you made may not be saved." dialog when users close or refresh the tab.
 
   // Ad & Redirect Shield ("Turn off ads" switch — ON by default):
-  // Third-party player mirrors (Vidy, P-Stream, VidRock, VidSrc, VidLink, VidFast, VidNest, 2Embed)
-  // detect HTML `sandbox` and refuse to play or lose fullscreen/controls.
-  // So we keep HTML `sandbox` off all embeds and block popups/redirects silently via
-  // the Navigation API + window.open trap above when "Turn off ads" is ON.
-  function applyAdSandbox(iframeEl) {
-    if (!iframeEl) return iframeEl;
-    if (iframeEl.hasAttribute('sandbox')) {
-      iframeEl.removeAttribute('sandbox');
+  // - Vidy (vidy.st) detects HTML `sandbox` and halts playback, so Vidy never gets `sandbox`;
+  //   its top-window redirects are shielded silently via Navigation API + window.open.
+  // - Other iframe mirrors receive `sandbox` when "Turn off ads" is ON to block popups/redirects.
+  //   If a mirror needs ads allowed to play, users see a friendly "Allow ads & retry" button.
+  const AD_SANDBOX_FLAGS = 'allow-scripts allow-same-origin allow-forms allow-presentation';
+
+  function isVidyUrl(rawUrl) {
+    if (!rawUrl || rawUrl === 'about:blank') return false;
+    try {
+      const host = new URL(rawUrl, window.location.href).hostname.toLowerCase();
+      return host === 'vidy.st' || host.endsWith('.vidy.st');
+    } catch {
+      return String(rawUrl).toLowerCase().includes('vidy.st');
     }
+  }
+
+  function syncAllowAdsHint(srcStr) {
+    const btn = document.getElementById('btn-allow-ads-retry');
+    if (!btn) return;
+    const activeIframe = document.querySelector('#player iframe');
+    const urlStr = String(srcStr || activeIframe?.getAttribute('src') || activeIframe?.src || '').trim();
+    const showAds = localStorage.getItem('cinebase.showAds') === 'true';
+    const showHint = Boolean(activeIframe && !activeIframe.hidden && urlStr && urlStr !== 'about:blank' && !showAds && !isVidyUrl(urlStr));
+    btn.hidden = !showHint;
+  }
+
+  function applyAdSandbox(iframeEl, targetUrl) {
+    if (!iframeEl) return iframeEl;
+    const srcStr = String(targetUrl || iframeEl.getAttribute('src') || iframeEl.src || '').trim();
+    const showAds = localStorage.getItem('cinebase.showAds') === 'true';
+    const wantSandbox = Boolean(srcStr && srcStr !== 'about:blank' && !showAds && !isVidyUrl(srcStr));
+    const curSandbox = iframeEl.getAttribute('sandbox');
+    const matches = wantSandbox ? curSandbox === AD_SANDBOX_FLAGS : curSandbox === null;
+    if (matches) {
+      syncAllowAdsHint(srcStr);
+      return iframeEl;
+    }
+
+    if (iframeEl.parentNode) {
+      const fresh = iframeEl.cloneNode(false);
+      if (wantSandbox) fresh.setAttribute('sandbox', AD_SANDBOX_FLAGS);
+      else fresh.removeAttribute('sandbox');
+      fresh.removeAttribute('src');
+      iframeEl.parentNode.replaceChild(fresh, iframeEl);
+      syncAllowAdsHint(srcStr);
+      return fresh;
+    }
+
+    if (wantSandbox) iframeEl.setAttribute('sandbox', AD_SANDBOX_FLAGS);
+    else iframeEl.removeAttribute('sandbox');
+    syncAllowAdsHint(srcStr);
     return iframeEl;
+  }
+
+  const allowAdsBtn = document.getElementById('btn-allow-ads-retry');
+  if (allowAdsBtn) {
+    allowAdsBtn.addEventListener('click', () => {
+      localStorage.setItem('cinebase.showAds', 'true');
+      const t = document.getElementById('toggle-show-ads');
+      if (t) t.checked = false;
+      const activeIframe = document.querySelector('#player iframe');
+      if (activeIframe) {
+        const currentSrc = activeIframe.getAttribute('src') || activeIframe.src;
+        const updated = applyAdSandbox(activeIframe, currentSrc);
+        if (updated && currentSrc && currentSrc !== 'about:blank' && updated !== activeIframe) {
+          updated.src = currentSrc;
+        }
+      }
+      allowAdsBtn.hidden = true;
+    });
   }
 
   const adsToggle = document.getElementById('toggle-show-ads');
@@ -1650,7 +1710,14 @@
     adsToggle.addEventListener('change', () => {
       localStorage.setItem('cinebase.showAds', adsToggle.checked ? 'false' : 'true');
       const activeIframe = document.querySelector('#player iframe');
-      if (activeIframe) applyAdSandbox(activeIframe);
+      if (activeIframe) {
+        const currentSrc = activeIframe.getAttribute('src') || activeIframe.src;
+        const updated = applyAdSandbox(activeIframe, currentSrc);
+        if (updated && currentSrc && currentSrc !== 'about:blank' && updated !== activeIframe) {
+          updated.src = currentSrc;
+        }
+      }
+      syncAllowAdsHint();
     });
   }
 
@@ -3268,13 +3335,34 @@
         || results[0];
     }
 
+    // Wake up Render-hosted kari-api early so cold starts happen before the user picks Artplayer
+    if (KARI_API_URL) {
+      try {
+        const lastPing = Number(sessionStorage.getItem('cinebase.kariWake') || 0);
+        if (Date.now() - lastPing > 5 * 60 * 1000) {
+          sessionStorage.setItem('cinebase.kariWake', String(Date.now()));
+          fetch(`${KARI_API_URL}/api/health`, { mode: 'cors', cache: 'no-store' }).catch(() => {});
+        }
+      } catch {}
+    }
+
     // Call Kari REST API directly from the browser to bypass Vercel's 10s serverless timeout.
+    // Caches search match & episode IDs in localStorage for 24h so repeat visits and episode
+    // switches skip /api/search & /api/episodes and jump straight to 1-call /api/stream.
     async function fetchKariDirect({ mode, title, year, tmdbId, anilistId, season, episode, audio, signal }) {
       if (!KARI_API_URL || !title) return null;
       const isAnime = mode === 'anime';
       const isSeries = mode === 'tv' || mode === 'series' || isAnime;
       const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season || 1}:${episode || 1}:${audio || 'sub'}`;
       if (kariDirectCache.has(cacheKey)) return kariDirectCache.get(cacheKey);
+
+      const metaKey = `cinebase.kariMeta.${mode}.${anilistId || tmdbId || title}.${isAnime ? (audio || 'sub') : 'm'}`;
+      const META_TTL = 24 * 60 * 60 * 1000;
+      let savedMeta = null;
+      try {
+        const raw = JSON.parse(localStorage.getItem(metaKey) || 'null');
+        if (raw && raw.exp > Date.now() && raw.match?.id && raw.match?.provider) savedMeta = raw;
+      } catch {}
 
       const getJson = async (path, params) => {
         const qs = new URLSearchParams();
@@ -3290,28 +3378,34 @@
         return json;
       };
 
-      const search = await getJson('/api/search', { q: title, mode });
-      const match = pickKariMatch(search?.results, { tmdbId, anilistId, title, year });
-      if (!match || !match.id || !match.provider) throw new Error('Kari: no match');
+      let match = savedMeta?.match || null;
+      if (!match) {
+        const search = await getJson('/api/search', { q: title, mode });
+        match = pickKariMatch(search?.results, { tmdbId, anilistId, title, year });
+        if (!match || !match.id || !match.provider) throw new Error('Kari: no match');
+      }
 
       let epId = match.id;
       let epSeason = Number(season) || 1;
       let epNum = Number(episode) || 1;
+      let epList = Array.isArray(savedMeta?.episodes) ? savedMeta.episodes : null;
       if (isSeries) {
-        const epData = await getJson('/api/episodes', {
-          id: match.id,
-          provider: match.provider,
-          mode,
-          title: match.title || title,
-          tmdbId: match.tmdbId || tmdbId,
-          anilistId: match.anilistId || anilistId,
-          audio: isAnime ? audio : undefined
-        });
-        const list = Array.isArray(epData?.episodes) ? epData.episodes : [];
-        if (list.length) {
-          const picked = list.find(e => Number(e.episode) === epNum && (isAnime || !e.season || Number(e.season) === epSeason))
-            || list.find(e => Number(e.episode) === epNum)
-            || list[0];
+        if (!epList || !epList.length) {
+          const epData = await getJson('/api/episodes', {
+            id: match.id,
+            provider: match.provider,
+            mode,
+            title: match.title || title,
+            tmdbId: match.tmdbId || tmdbId,
+            anilistId: match.anilistId || anilistId,
+            audio: isAnime ? audio : undefined
+          });
+          epList = Array.isArray(epData?.episodes) ? epData.episodes : [];
+        }
+        if (epList.length) {
+          const picked = epList.find(e => Number(e.episode) === epNum && (isAnime || !e.season || Number(e.season) === epSeason))
+            || epList.find(e => Number(e.episode) === epNum)
+            || epList[0];
           if (picked?.id) {
             epId = picked.id;
             epSeason = Number(picked.season) || epSeason;
@@ -3319,6 +3413,14 @@
           }
         }
       }
+
+      try {
+        localStorage.setItem(metaKey, JSON.stringify({
+          exp: Date.now() + META_TTL,
+          match: { id: match.id, provider: match.provider, title: match.title || title, tmdbId: match.tmdbId || tmdbId, anilistId: match.anilistId || anilistId },
+          episodes: isSeries && epList ? epList.map(e => ({ id: e.id, season: e.season, episode: e.episode })) : []
+        }));
+      } catch {}
 
       const streamData = await getJson('/api/stream', {
         id: epId,

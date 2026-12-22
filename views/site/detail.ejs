@@ -154,7 +154,8 @@
   </div>
   <% if (player) { %><script src="/js/player-init.js"></script><% } %>
   <% if (player) { %>
-  <div class="backup-pill-row">
+  <div class="backup-pill-row" style="gap:.5rem;flex-wrap:wrap">
+    <button type="button" class="backup-pill" id="btn-allow-ads-retry" hidden>Server blocked? Allow ads &amp; retry</button>
     <button type="button" class="backup-pill" id="<%= player.cfg.anime ? 'btn-anime-backup' : 'btn-backup-player' %>">Not playing? Try Backup Player</button>
   </div>
   <% } %>

@@ -104,10 +104,10 @@
     isVidy = targetUrl.toLowerCase().indexOf('vidy.st') !== -1;
   }
 
-  // Never apply HTML `sandbox` to third-party player mirrors — Vidy, P-Stream, VidRock,
-  // VidSrc, VidLink, VidFast, VidNest, and 2Embed break or refuse playback under `sandbox`.
-  // Top-window popups & redirects are blocked silently in site.js when "Turn off ads" is ON.
-  iframe.removeAttribute('sandbox');
+  // Apply HTML `sandbox` to non-Vidy mirrors when "Turn off ads" is ON.
+  // Vidy detects `sandbox` and halts playback, so top-window redirects are shielded in site.js instead.
+  if (!showAds && !isVidy) iframe.setAttribute('sandbox', SANDBOX);
+  else iframe.removeAttribute('sandbox');
 
   iframe.referrerPolicy = targetUrl.indexOf('embed.pstream.cfd') !== -1 ? 'no-referrer-when-downgrade' : 'no-referrer';
   iframe.src = targetUrl;

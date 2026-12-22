@@ -3,6 +3,7 @@
 // 2. Otherwise (or on timeout/error), transparently fall back to Option A built-in Node services.
 
 const health = require('./provider-health');
+const kariClient = require('./kari-client');
 const mediaStreams = require('./media-streams');
 const anivexa = require('./anivexa');
 const skipMarkers = require('./skip-markers');
@@ -45,6 +46,21 @@ async function fetchSidecar(path, query, timeoutMs = 2800) {
 }
 
 async function getMediaStreams(params) {
+  if (kariClient.enabled()) {
+    const isSeries = params.type === 'Series' || params.type === 'tv';
+    const data = await kariClient.resolveStreams({
+      mode: isSeries ? 'tv' : 'movies',
+      title: params.title,
+      year: params.year,
+      tmdbId: params.tmdbId,
+      season: params.season,
+      episode: params.episode,
+      preferredQuality: params.preferredQuality
+    });
+    if (data && Array.isArray(data.sources) && data.sources.length) {
+      return { ...data, via: 'kari-api' };
+    }
+  }
   if (sidecarUrl()) {
     const data = await fetchSidecar('/v1/streams', {
       mode: params.type === 'Series' || params.type === 'tv' ? 'series' : 'movie',
@@ -64,6 +80,25 @@ async function getMediaStreams(params) {
 }
 
 async function getAnimeSources(anilistId, ep, audio = 'sub', preferredProvider = null, meta = {}) {
+  if (kariClient.enabled() && (!preferredProvider || preferredProvider === 'auto')) {
+    const data = await kariClient.resolveStreams({
+      mode: 'anime',
+      title: meta.title,
+      year: meta.year,
+      tmdbId: meta.tmdbId,
+      anilistId,
+      episode: ep,
+      audio,
+      preferredQuality: meta.preferredQuality
+    });
+    if (data && Array.isArray(data.sources) && data.sources.length) {
+      return {
+        ...data,
+        providers: anivexa.DEFAULT_PROVIDERS,
+        via: 'kari-api'
+      };
+    }
+  }
   if (sidecarUrl() && (!preferredProvider || preferredProvider === 'auto')) {
     const data = await fetchSidecar('/v1/streams', {
       mode: 'anime',
@@ -88,6 +123,10 @@ async function getAnimeSources(anilistId, ep, audio = 'sub', preferredProvider =
 }
 
 async function getSkipMarkers(params) {
+  const kariCached = kariClient.getCachedSkipMarkers(params);
+  if (kariCached && kariCached.length) {
+    return { markers: kariCached, via: 'kari-api' };
+  }
   if (sidecarUrl()) {
     const data = await fetchSidecar('/v1/skip', params, 2200);
     if (data && Array.isArray(data.markers)) {
@@ -101,10 +140,16 @@ async function getSkipMarkers(params) {
 async function getProviderHealth() {
   const local = health.snapshot();
   let sidecar = null;
+  let kari = null;
+  if (kariClient.enabled()) {
+    kari = await kariClient.getHealth();
+  }
   if (sidecarUrl()) {
     sidecar = await fetchSidecar('/v1/health', {}, 1500);
   }
   return {
+    kariConfigured: kariClient.enabled(),
+    kari,
     sidecarConfigured: Boolean(sidecarUrl()),
     sidecar,
     providers: local

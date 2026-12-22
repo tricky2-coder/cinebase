@@ -817,6 +817,8 @@ select { color-scheme: dark; accent-color: var(--gold); }
   padding: 6px 14px !important;
 }
 
+/* Hide Artplayer's developer right-click context menu ("ArtPlayer 5.4.0", "Video Info") */
+.art-video-player.cb-art-enhanced .art-contextmenus { display: none !important; }
 /* Custom frosted Playback Settings panel (cinejoy.pk layout, tailored for CineBase) */
 .art-video-player.cb-art-enhanced .art-settings { display: none !important; }
 .cb-settings-panel {
@@ -931,6 +933,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
 .cb-set-row-left svg.cb-ico-fill { fill: currentColor !important; }
 .cb-set-row-right { display: inline-flex; align-items: center; gap: 4px; color: rgba(255, 255, 255, 0.62); font-size: 12.5px; }
 .cb-set-row.active { color: #f5b301; font-weight: 600; }
+.cb-set-row.active .cb-set-row-right { color: #f5b301; font-weight: 700; }
 .cb-set-switch {
   position: relative;
   width: 36px;
@@ -964,17 +967,22 @@ select { color-scheme: dark; accent-color: var(--gold); }
   margin-bottom: 6px;
 }
 .cb-set-back {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.1);
   color: #fff;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 0 auto;
+  transition: background .12s ease;
 }
+.cb-set-back:hover { background: rgba(255, 255, 255, 0.18); }
+.cb-set-back svg { width: 16px; height: 16px; display: block; fill: none !important; }
 
 /* Fix Artplayer hover tooltips: preserve translateX(-50%) centering while adding vertical clearance */
 .art-video-player.cb-art-enhanced .hint--top::before {

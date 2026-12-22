@@ -2294,6 +2294,7 @@
         fullscreen: false, // Use #player wrapper fullscreen so auto-next keeps fullscreen
         fullscreenWeb: false, // Single clean fullscreen control (cinebase-fullscreen)
         miniProgressBar: false,
+        contextmenu: [], // Hide consumer-unfriendly ArtPlayer 5.4.0 / Video Info menu
         playsInline: true,
         controls: [...createArtSeekControls(), createArtWrapperFullscreenControl()],
         quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
@@ -2654,9 +2655,14 @@
           if (!activeSkipMarker) return;
           const m = activeSkipMarker;
           skippedSet.add(`${m.type}:${m.start}`);
-          art.currentTime = m.end;
           skipBtn.hidden = true;
           activeSkipMarker = null;
+          if (skipBtn.stopSmoothFill) skipBtn.stopSmoothFill();
+          if (m.type === 'outro' && cfg.isSeries && typeof window._cinebaseStepNext === 'function') {
+            window._cinebaseStepNext();
+            return;
+          }
+          art.currentTime = m.end;
           if (art.notice) art.notice.show = m.label.replace('Skip ', 'Skipped ');
           scheduleTouchClear();
           scheduleAutoHide(CONTROL_HIDE_MS);
@@ -2813,7 +2819,8 @@
         }
         if (activeSkipMarker !== match) {
           activeSkipMarker = match;
-          skipBtn.setSkipLabel(match.label);
+          const pillLabel = (match.type === 'outro' && cfg.isSeries) ? 'Next Episode' : match.label;
+          skipBtn.setSkipLabel(pillLabel);
           skipBtn.hidden = false;
           if (art.playing && skipBtn.startSmoothFill) skipBtn.startSmoothFill();
         }
@@ -3155,11 +3162,12 @@
               };
               renderSubMenu('Sleep Timer', [
                 { label: 'Off', active: sleepLabel === 'Off', pick: () => setTimer(0, 'Off') },
-                { label: '15 minutes', active: sleepLabel === '15m', pick: () => setTimer(15, '15m') },
-                { label: '30 minutes', active: sleepLabel === '30m', pick: () => setTimer(30, '30m') },
-                { label: '45 minutes', active: sleepLabel === '45m', pick: () => setTimer(45, '45m') },
-                { label: '60 minutes', active: sleepLabel === '60m', pick: () => setTimer(60, '60m') },
-                { label: 'End of episode', active: sleepEndOfEp, pick: () => { clearTimeout(sleepTimerId); sleepTimerId = null; sleepEndOfEp = true; sleepLabel = 'End'; } }
+                { label: '15 min', active: sleepLabel === '15m', pick: () => setTimer(15, '15m') },
+                { label: '30 min', active: sleepLabel === '30m', pick: () => setTimer(30, '30m') },
+                { label: '45 min', active: sleepLabel === '45m', pick: () => setTimer(45, '45m') },
+                { label: '60 min', active: sleepLabel === '60m', pick: () => setTimer(60, '60m') },
+                { label: '90 min', active: sleepLabel === '90m', pick: () => setTimer(90, '90m') },
+                { label: cfg.isSeries ? 'End of episode' : 'End of movie', active: sleepEndOfEp, pick: () => { clearTimeout(sleepTimerId); sleepTimerId = null; sleepEndOfEp = true; sleepLabel = 'End'; } }
               ]);
             }, MOON_SVG),
             mkRow('Watch Party', '›', () => {

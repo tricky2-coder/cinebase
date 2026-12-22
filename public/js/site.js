@@ -2962,13 +2962,20 @@
           const grid = document.createElement('div');
           grid.className = 'cb-set-grid';
 
-          const mkCard = (kicker, val, onClick) => {
+          const mkCard = (kicker, val, onClick, iconSvg = '') => {
             const c = document.createElement('button');
             c.type = 'button';
             c.className = 'cb-set-card';
             const k = document.createElement('span');
             k.className = 'cb-set-card-label';
-            k.textContent = kicker;
+            if (iconSvg) {
+              const ic = document.createElement('span');
+              ic.innerHTML = iconSvg;
+              k.append(ic.firstChild);
+            }
+            const kt = document.createElement('span');
+            kt.textContent = kicker;
+            k.append(kt);
             const v = document.createElement('span');
             v.className = 'cb-set-card-val';
             v.textContent = val;
@@ -2976,6 +2983,11 @@
             c.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
             return c;
           };
+
+          const ICO_HD = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4v6h1.6v-2.4h2.2V15h1.6V9h-1.6v2.2H8.6V9H7zm6.8 0v6h2.2a2.6 2.6 0 0 0 2.6-2.6v-.8A2.6 2.6 0 0 0 16 9h-2.2zm1.6 1.4h.6a1.2 1.2 0 0 1 1.2 1.2v.8a1.2 1.2 0 0 1-1.2 1.2h-.6v-3.2z" fill-rule="evenodd"/></svg>';
+          const ICO_SRV = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6zM4 13h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6z" fill-rule="evenodd"/></svg>';
+          const ICO_CC_MINI = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2.5 9.5h3v-1.2h-1.8v-2.6h1.8V9.5h-3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1zm6 0h3v-1.2h-1.8v-2.6h1.8V9.5h-3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1z" fill-rule="evenodd"/></svg>';
+          const ICO_AUDIO = '<svg viewBox="0 0 24 24"><path d="M14 4v10.2a3.5 3.5 0 1 1-1.8-3.06V6h5.8V4H14z"/></svg>';
 
           grid.append(
             mkCard('Quality', getCurrentQualityLabel(), () => {
@@ -2995,7 +3007,7 @@
                 }
               }
               renderSubMenu('Quality', items);
-            }),
+            }, ICO_HD),
             mkCard('Server', getCurrentServerLabel(), () => {
               const sel = cfg.anime ? document.getElementById('anime-server') : document.getElementById('p-mirror');
               if (!sel) return;
@@ -3009,14 +3021,14 @@
                 }
               }));
               renderSubMenu('Server', items);
-            }),
+            }, ICO_SRV),
             mkCard('Subtitles', getCurrentSubLabel(), () => {
               const cur = Boolean(art.subtitle?.show);
               renderSubMenu('Subtitles', [
                 { label: 'Off', active: !cur, pick: () => { if (art.subtitle) art.subtitle.show = false; } },
                 { label: 'On', active: cur, pick: () => { if (art.subtitle) art.subtitle.show = true; } }
               ]);
-            }),
+            }, ICO_CC_MINI),
             mkCard('Audio', getCurrentAudioLabel(), () => {
               if (!cfg.anime) return;
               const items = [
@@ -3024,16 +3036,16 @@
                 { label: 'Dub (English)', active: animeAudio === 'dub', pick: () => { closePanel(); document.querySelector('#anime-audio [data-audio="dub"]')?.click(); } }
               ];
               renderSubMenu('Audio', items);
-            })
+            }, ICO_AUDIO)
           );
           panel.append(grid);
 
-          const MOON_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>';
-          const PARTY_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
-          const CC_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 12h2M13 12h4M7 15h6"/></svg>';
-          const SPEED_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><circle cx="12" cy="12" r="9"/></svg>';
-          const SKIP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>';
-          const TEXT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>';
+          const MOON_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>';
+          const PARTY_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.67 0-8 1.34-8 4v2h10v-2c0-1.15.48-2.16 1.28-2.97A12.3 12.3 0 0 0 8 13zm8 0c-.6 0-1.26.08-1.92.22A4.4 4.4 0 0 1 16 17v2h8v-2c0-2.66-5.33-4-8-4z"/></svg>';
+          const CC_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6zm3 7.5a.8.8 0 0 1 .8-.8h2.4a.8.8 0 1 1 0 1.6H6.8a.8.8 0 0 1-.8-.8zm5.2 0a.8.8 0 0 1 .8-.8h5.2a.8.8 0 1 1 0 1.6H12a.8.8 0 0 1-.8-.8zM6 16.3a.8.8 0 0 1 .8-.8H12a.8.8 0 1 1 0 1.6H6.8a.8.8 0 0 1-.8-.8zm8.2 0a.8.8 0 0 1 .8-.8h2.2a.8.8 0 1 1 0 1.6H15a.8.8 0 0 1-.8-.8z"/></svg>';
+          const SPEED_SVG = '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 17a10 10 0 1 1 17.32 0"/><path d="M6 17h12"/></svg>';
+          const SKIP_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M5 4.5a1 1 0 0 1 1.56-.83l9 6.5a1 1 0 0 1 0 1.66l-9 6.5A1 1 0 0 1 5 17.5v-13zM17.5 4h2v16h-2V4z"/></svg>';
+          const TEXT_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M3 5h12v2.4h-4.7V19H7.7V7.4H3V5zm9.5 5.5H21v2.1h-3.1V19h-2.3v-6.4h-3.1v-2.1z"/></svg>';
 
           panel.append(
             mkRow('Sleep Timer', sleepLabel === 'Off' ? '›' : `${sleepLabel} ›`, () => {

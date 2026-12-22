@@ -602,9 +602,19 @@ select { color-scheme: dark; accent-color: var(--gold); }
   touch-action: manipulation;
   transition: transform .12s ease;
 }
-.cb-m-btn svg { width: 38px; height: 38px; display: block; pointer-events: none; }
+.cb-m-btn svg {
+  width: 38px;
+  height: 38px;
+  display: block;
+  pointer-events: none;
+  fill: none !important;
+}
+.cb-m-btn svg text {
+  fill: currentColor !important;
+  stroke: none !important;
+}
 .cb-m-btn-main { width: 64px; height: 64px; }
-.cb-m-btn-main svg { width: 52px; height: 52px; }
+.cb-m-btn-main svg { width: 52px; height: 52px; fill: currentColor !important; }
 .cb-m-btn:active { transform: scale(0.86); }
 .art-video-player:not(.art-control-show) .cb-art-center .cb-m-btn { pointer-events: none; }
 
@@ -695,7 +705,17 @@ select { color-scheme: dark; accent-color: var(--gold); }
   border-radius: 999px;
   -webkit-tap-highlight-color: transparent;
 }
-.cb-bar-seek-btn svg { width: 22px; height: 22px; display: block; pointer-events: none; }
+.cb-bar-seek-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  pointer-events: none;
+  fill: none !important;
+}
+.cb-bar-seek-btn svg text {
+  fill: currentColor !important;
+  stroke: none !important;
+}
 .art-video-player.cb-art-enhanced .art-control-time {
   font-size: clamp(12px, 1.6vw, 13.5px) !important;
   font-weight: 500;
@@ -809,7 +829,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
   -webkit-backdrop-filter: blur(22px);
   box-shadow: 0 20px 54px rgba(0, 0, 0, 0.65);
   color: #fff;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'InterVariable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   opacity: 0;
   transform: translateY(8px) scale(0.98);
   pointer-events: none;
@@ -848,16 +868,24 @@ select { color-scheme: dark; accent-color: var(--gold); }
 .cb-set-card-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: .06em;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .05em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.56);
+  color: rgba(255, 255, 255, 0.58);
+}
+.cb-set-card-label svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  flex: 0 0 auto;
+  fill: currentColor !important;
 }
 .cb-set-card-val {
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: #fff;
   white-space: nowrap;
   overflow: hidden;
@@ -875,13 +903,13 @@ select { color-scheme: dark; accent-color: var(--gold); }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 8px;
+  padding: 11px 8px;
   border: 0;
   border-radius: 10px;
   background: transparent;
   color: #fff;
   font: inherit;
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
@@ -892,8 +920,9 @@ select { color-scheme: dark; accent-color: var(--gold); }
 @media (hover: hover) and (pointer: fine) {
   .cb-set-row:hover { background: rgba(255, 255, 255, 0.08); }
 }
-.cb-set-row-left { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
-.cb-set-row-left svg { width: 17px; height: 17px; opacity: .82; flex: 0 0 auto; }
+.cb-set-row-left { display: inline-flex; align-items: center; gap: 12px; min-width: 0; }
+.cb-set-row-left svg { width: 19px; height: 19px; opacity: .88; flex: 0 0 auto; display: block; fill: none !important; }
+.cb-set-row-left svg.cb-ico-fill { fill: currentColor !important; }
 .cb-set-row-right { display: inline-flex; align-items: center; gap: 4px; color: rgba(255, 255, 255, 0.62); font-size: 12.5px; }
 .cb-set-row.active { color: #f5b301; font-weight: 600; }
 .cb-set-switch {

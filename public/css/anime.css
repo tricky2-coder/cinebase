@@ -3,6 +3,25 @@
    Uses CineBase's native header, footer, typography, and --gold (#f5b301).
    ========================================================================== */
 
+/* Well-spaced, modern Anime typography */
+.an-rows .row-head h2,
+.an-sched-hero-inner h1 {
+  font-family: 'Space Grotesk', 'Montserrat', 'Inter', sans-serif;
+  letter-spacing: -0.025em;
+}
+.an-rows .p-meta b,
+.an-tl-title {
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+  letter-spacing: -0.01em;
+  line-height: 1.34;
+}
+.an-rows .hero .slide-body h1,
+.hero .slide-body h1[data-an-title] {
+  font-family: 'Space Grotesk', 'Montserrat', 'Inter', sans-serif;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
 /* ---------- Compact Anime Sub-Toolbar (inside same CineBase site) ---------- */
 .an-subnav-wrap {
   padding: 0 var(--pad);

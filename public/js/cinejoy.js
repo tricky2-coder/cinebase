@@ -1,4 +1,4 @@
-// Cinejoy UI runtime: theme switcher, floating header, back button, ambient aura,
+// Cinejoy UI runtime: theme switcher, floating header, back button, working hero watchlist toggle,
 // movie finish-time calculator, share button, and back-to-top button.
 (() => {
   const THEME_KEY = 'cb_cj_theme';
@@ -6,28 +6,43 @@
   const BADGES_KEY = 'cb_cj_badges';
 
   // Apply persisted appearance prefs immediately
-  const applyPrefs = () => {
-    try {
-      const theme = localStorage.getItem(THEME_KEY) || 'default';
-      document.documentElement.setAttribute('data-cj-theme', theme);
-      const motion = localStorage.getItem(MOTION_KEY) || 'normal';
-      document.documentElement.setAttribute('data-cj-motion', motion);
-      const badges = localStorage.getItem(BADGES_KEY) || 'clean';
-      document.documentElement.setAttribute('data-cj-badges', badges);
-    } catch {}
-  };
-  applyPrefs();
+  try {
+    document.documentElement.setAttribute('data-cj-theme', localStorage.getItem(THEME_KEY) || 'default');
+    document.documentElement.setAttribute('data-cj-motion', localStorage.getItem(MOTION_KEY) || 'normal');
+    document.documentElement.setAttribute('data-cj-badges', localStorage.getItem(BADGES_KEY) || 'clean');
+  } catch {}
 
-  // Floating Header solid/compact on scroll + Back-to-top button
+  // Lightweight toast notification for watchlist / share actions
+  let toastTimer = null;
+  function showToast(msg) {
+    let el = document.getElementById('cj-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'cj-toast';
+      el.className = 'cj-toast';
+      el.setAttribute('role', 'status');
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-on'), 2200);
+  }
+
+  // Floating Header solid/compact on scroll + Back-to-top button (rAF throttled for 60fps)
   const hdr = document.getElementById('s-top');
   const topBtn = document.getElementById('cj-top-btn');
-  const onScroll = () => {
+  let scrollTick = false;
+  const syncScroll = () => {
+    scrollTick = false;
     const y = window.scrollY || 0;
     if (hdr) hdr.classList.toggle('solid', y > 28);
     if (topBtn) topBtn.classList.toggle('is-visible', y > 480);
   };
-  window.addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
+  window.addEventListener('scroll', () => {
+    if (!scrollTick) { scrollTick = true; requestAnimationFrame(syncScroll); }
+  }, { passive: true });
+  syncScroll();
 
   if (topBtn) {
     topBtn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
@@ -43,27 +58,6 @@
         window.location.href = '/';
       }
     });
-  }
-
-  // Dynamic ambient blurred backdrop synced with active hero slide or detail backdrop
-  const ambientImg = document.getElementById('cj-ambient-img');
-  if (ambientImg) {
-    const syncAmbient = () => {
-      const activeSlide = document.querySelector('.slide.on');
-      const dBg = document.querySelector('.d-bg');
-      const srcEl = activeSlide || dBg;
-      if (!srcEl) return;
-      const rawImg = srcEl.style.getPropertyValue('--img') || getComputedStyle(srcEl).getPropertyValue('--img');
-      if (rawImg && rawImg.trim() && rawImg.trim() !== 'none') {
-        ambientImg.style.backgroundImage = rawImg.trim();
-      }
-    };
-    syncAmbient();
-    const hero = document.getElementById('hero');
-    if (hero) {
-      const obs = new MutationObserver(syncAmbient);
-      obs.observe(hero, { attributes: true, subtree: true, attributeFilter: ['class'] });
-    }
   }
 
   // Movie finish-time calculator ("Ends HH:MM PM") on Detail page
@@ -89,39 +83,65 @@
           await navigator.share({ title: document.title, url: window.location.href });
         } else if (navigator.clipboard) {
           await navigator.clipboard.writeText(window.location.href);
-          shareBtn.setAttribute('title', 'Link copied!');
-          shareBtn.style.color = 'var(--cj-accent)';
-          setTimeout(() => { shareBtn.style.color = ''; }, 1600);
+          showToast('Link copied to clipboard');
         }
       } catch {}
     });
   }
 
-  // Hero joined "+" button forwards to watchlist toggle or opens detail page
+  // Working Hero "+" Watchlist toggle (calls real POST /api/watchlist & GET /api/watchlist/status)
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+  const PLUS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+
   document.querySelectorAll('[data-cj-add-list]').forEach(btn => {
+    const mediaType = btn.dataset.mediaType;
+    const mediaId = btn.dataset.mediaId;
+
+    const setBtnState = saved => {
+      btn.classList.toggle('is-saved', saved);
+      btn.style.color = saved ? 'var(--cj-accent)' : '';
+      btn.title = saved ? 'Remove from My List' : 'Add to My List';
+      btn.setAttribute('aria-label', btn.title);
+      btn.innerHTML = saved ? CHECK_SVG : PLUS_SVG;
+    };
+
+    if (mediaType && mediaId) {
+      fetch(`/api/watchlist/status/${encodeURIComponent(mediaType)}/${encodeURIComponent(mediaId)}`)
+        .then(r => (r.ok ? r.json() : null))
+        .then(d => { if (d && d.inWatchlist) setBtnState(true); })
+        .catch(() => {});
+    }
+
     btn.addEventListener('click', async () => {
-      const payload = {
-        media_type: btn.dataset.mediaType,
-        media_id: btn.dataset.mediaId,
-        title: btn.dataset.title,
-        poster_url: btn.dataset.poster || '',
-        release_year: btn.dataset.year || '',
-        rating: btn.dataset.rating || '',
-        href: btn.dataset.href
-      };
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
-        const res = await fetch('/api/watchlist/toggle', {
+        const res = await fetch('/api/watchlist', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+          body: JSON.stringify({
+            media_type: mediaType,
+            media_id: mediaId,
+            title: btn.dataset.title,
+            poster_url: btn.dataset.poster || '',
+            release_year: btn.dataset.year || '',
+            rating: btn.dataset.rating || '',
+            href: btn.dataset.href
+          })
         });
         if (res.ok) {
           const data = await res.json();
-          btn.classList.toggle('is-saved', Boolean(data.inWatchlist));
-          btn.style.color = data.inWatchlist ? 'var(--cj-accent)' : '';
-          btn.title = data.inWatchlist ? 'Saved to My List' : 'Add to My List';
+          const saved = Boolean(data.inWatchlist ?? data.saved);
+          setBtnState(saved);
+          showToast(saved ? `Added "${btn.dataset.title}" to My List` : `Removed "${btn.dataset.title}" from My List`);
+        } else {
+          showToast('Could not update My List');
         }
-      } catch {}
+      } catch {
+        showToast('Network error updating My List');
+      } finally {
+        btn.disabled = false;
+      }
     });
   });
 
@@ -136,6 +156,7 @@
         document.documentElement.setAttribute('data-cj-theme', t);
         try { localStorage.setItem(THEME_KEY, t); } catch {}
         themeBtns.forEach(x => x.classList.toggle('is-on', x === b));
+        showToast(`Theme switched to ${b.querySelector('b')?.textContent || t}`);
       });
     });
   }

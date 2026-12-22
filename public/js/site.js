@@ -1828,32 +1828,15 @@
 
   // Netflix-style hover preview: hovering a poster opens a larger card that plays the trailer muted.
   // Mouse/trackpad only, and off for people who prefer reduced motion.
+  // Smooth GPU-composited HORIZONTAL 16:9 preview card (no heavy clip-path, no poster clone, no autoplay iframe lag)
   const mq = q => !!window.matchMedia?.(q).matches;
   if (mq('(hover: hover) and (pointer: fine)') && !mq('(prefers-reduced-motion: reduce)')) {
-    const OPEN_DELAY = 600, CLOSE_DELAY = 180;
-    const trailers = new Map(); // "movie:27205" -> YouTube key | null
-    let openTimer, closeTimer, current = null, pv = null, req = 0;
+    const OPEN_DELAY = 300, CLOSE_DELAY = 140;
+    let openTimer, closeTimer, current = null, pv = null;
 
     const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-    // Smaller TMDB backdrop for the card; fetched as soon as the hover starts
     const pvImg = card => (card.dataset.pvImg || '').replace('/t/p/w1280/', '/t/p/w780/');
-    const ytCommand = (frame, func) => frame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), 'https://www.youtube-nocookie.com');
 
-    async function trailerFor(card) {
-      if (card.dataset.pvYt) return card.dataset.pvYt;
-      const { pvMedia: media, pvId: id } = card.dataset;
-      if (!id) return null;
-      const key = `${media}:${id}`;
-      if (!trailers.has(key)) {
-        try {
-          const r = await fetch(`/preview/${media}/${id}`);
-          trailers.set(key, r.ok ? (await r.json()).trailer : null);
-        } catch { return null; }
-      }
-      return trailers.get(key);
-    }
-
-    // Close with the reverse morph back into the poster (or instantly, e.g. on scroll)
     function closePreview(instant = false) {
       clearTimeout(openTimer);
       current = null;
@@ -1863,83 +1846,63 @@
       const done = () => { old.remove(); old._card?.classList.remove('pv-open'); };
       if (instant === true) return done();
       old.classList.remove('in');
-      setTimeout(done, 320);
+      setTimeout(done, 190);
     }
 
-    async function openPreview(card) {
-      const myReq = ++req;
+    function openPreview(card) {
+      if (document.documentElement.getAttribute('data-cj-motion') === 'reduce') return;
       if (pv) { pv.remove(); pv._card?.classList.remove('pv-open'); pv = null; }
       current = card;
-      card.classList.add('pv-open'); // drop the poster's own hover lift so the morph starts from its real box
-      const href = card.getAttribute('href');
+      card.classList.add('pv-open');
+      const href = card.getAttribute('href') || '/';
       const poster = card.querySelector('.poster') || card;
       const pr = poster.getBoundingClientRect();
-      const width = Math.min(Math.max(pr.width * 1.9, 300), 420);
-      const left = Math.min(Math.max(pr.left + pr.width / 2 - width / 2, 8), innerWidth - width - 8);
+
+      // Always open as a sleek HORIZONTAL landscape card (16:9 media + compact action row)
+      const width = Math.min(Math.max(pr.width * 1.95, 320), 400);
+      const estHeight = Math.round(width * 0.5625) + 92;
+      const left = Math.min(Math.max(pr.left + pr.width / 2 - width / 2, 12), innerWidth - width - 12);
+      const top = Math.min(Math.max(pr.top + pr.height / 2 - estHeight / 2, 76), innerHeight - estHeight - 12);
 
       pv = mk('div', 'pv');
       pv._card = card;
       pv.style.width = `${width}px`;
       pv.style.left = `${left}px`;
+      pv.style.top = `${top}px`;
+
       const inner = mk('div', 'pv-inner');
       const media = mk('div', 'pv-media');
-      // Blurred poster fills the frame instantly; the backdrop fades in over it once loaded
-      const posterSrc = poster.querySelector('img')?.currentSrc;
-      if (posterSrc) { const blur = mk('img', 'pv-blur'); blur.src = posterSrc; blur.alt = ''; media.append(blur); }
-      if (pvImg(card)) {
+      const imgUrl = pvImg(card) || poster.querySelector('img')?.currentSrc || '';
+      if (imgUrl) {
         const bg = mk('img', 'pv-bg');
         bg.alt = '';
+        bg.decoding = 'async';
         bg.addEventListener('load', () => bg.classList.add('on'));
-        bg.src = pvImg(card);
+        bg.src = imgUrl;
         if (bg.complete) bg.classList.add('on');
         media.append(bg);
       }
+
       const body = mk('div', 'pv-body');
+      const titleRow = mk('div', 'pv-head');
+      titleRow.append(mk('b', null, card.dataset.pvTitle || ''), mk('small', null, card.dataset.pvMeta || ''));
+
       const cta = mk('div', 'pv-cta');
-      const playBtn = mk('a', 'sbtn sbtn-play', '▶ Play'); playBtn.href = `${href}#watch`;
-      const info = mk('a', 'sbtn sbtn-glass', 'More info'); info.href = href;
+      const playBtn = mk('a', 'sbtn sbtn-play', '▶ Play');
+      playBtn.href = `${href}#watch`;
+      const info = mk('a', 'sbtn sbtn-glass', 'More info');
+      info.href = href;
       cta.append(playBtn, info);
-      body.append(mk('b', null, card.dataset.pvTitle), mk('small', null, card.dataset.pvMeta), cta);
-      // A copy of the poster sits exactly over the real one and fades out as the card opens
-      const ghost = poster.cloneNode(true);
-      ghost.className = 'poster pv-ghost';
-      inner.append(media, body, ghost);
+
+      body.append(titleRow, cta);
+      inner.append(media, body);
       pv.append(inner);
+
       pv.addEventListener('mouseenter', () => clearTimeout(closeTimer));
       pv.addEventListener('mouseleave', () => { closeTimer = setTimeout(closePreview, CLOSE_DELAY); });
       document.body.append(pv);
 
-      // Centre on the poster, kept inside the viewport
-      const h = pv.offsetHeight;
-      const top = Math.min(Math.max(pr.top + pr.height / 2 - h / 2, 8), innerHeight - h - 8);
-      pv.style.top = `${top}px`;
-      // Start clipped to the poster's box (relative to the card), then grow to the full card
-      const x = pr.left - left, y = pr.top - top;
-      Object.assign(ghost.style, { left: `${x}px`, top: `${y}px`, width: `${pr.width}px`, height: `${pr.height}px` });
-      const clamp = v => Math.max(0, Math.round(v));
-      inner.style.setProperty('--from', `inset(${clamp(y)}px ${clamp(width - x - pr.width)}px ${clamp(h - y - pr.height)}px ${clamp(x)}px round 8px)`);
-      inner.getBoundingClientRect(); // commit the start state before transitioning
       requestAnimationFrame(() => pv?.classList.add('in'));
-
-      const key = await trailerFor(card);
-      if (myReq !== req || !pv || !key) return; // moved on, or no trailer: keep the still image
-      const frame = mk('iframe');
-      frame.title = `${card.dataset.pvTitle} trailer`;
-      frame.allow = 'autoplay; encrypted-media';
-      frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1&mute=1&controls=0&loop=1&playlist=${encodeURIComponent(key)}&modestbranding=1&rel=0&playsinline=1&disablekb=1&iv_load_policy=3&enablejsapi=1`;
-      frame.addEventListener('load', () => setTimeout(() => frame.classList.add('on'), 700)); // hide YouTube's loading frame
-      let muted = true;
-      const mute = mk('button', 'pv-mute', '🔇');
-      mute.type = 'button';
-      mute.setAttribute('aria-label', 'Unmute trailer');
-      mute.addEventListener('click', e => {
-        e.preventDefault();
-        muted = !muted;
-        ytCommand(frame, muted ? 'mute' : 'unMute');
-        mute.textContent = muted ? '🔇' : '🔊';
-        mute.setAttribute('aria-label', muted ? 'Unmute trailer' : 'Mute trailer');
-      });
-      media.append(frame, mute);
     }
 
     document.addEventListener('mouseover', e => {
@@ -1947,7 +1910,8 @@
       if (!card || card === current) return;
       clearTimeout(openTimer);
       clearTimeout(closeTimer);
-      if (pvImg(card)) new Image().src = pvImg(card); // warm the cache during the hover delay
+      const src = pvImg(card);
+      if (src) { const pre = new Image(); pre.decoding = 'async'; pre.src = src; }
       openTimer = setTimeout(() => openPreview(card), OPEN_DELAY);
     });
     document.addEventListener('mouseout', e => {
@@ -1958,7 +1922,8 @@
     });
     addEventListener('scroll', () => closePreview(true), { passive: true });
     document.querySelectorAll('.track').forEach(t => t.addEventListener('scroll', () => closePreview(true), { passive: true }));
-    addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(); });
+    addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(true); });
+    addEventListener('pagehide', () => closePreview(true));
   }
 
   // Vidy player: dedicated engine for movies, series, and anime + quick season/episode navigation

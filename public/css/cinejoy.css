@@ -103,28 +103,39 @@ body.site {
   position: relative;
 }
 
-/* Ambient aurora blurred backdrop behind the whole site */
+/* Lightweight static GPU radial ambient glow (no expensive full-screen blur filter repaint!) */
 .cj-ambient {
   position: fixed;
-  inset: -12%;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse 55% 45% at 18% 12%, var(--cj-glow-a), transparent 70%),
-    radial-gradient(ellipse 50% 42% at 86% 24%, var(--cj-glow-b), transparent 72%),
-    radial-gradient(ellipse 65% 45% at 50% 100%, var(--cj-root-bg), transparent 75%);
-  transition: opacity 0.8s ease;
+    radial-gradient(ellipse 52% 40% at 15% 8%, var(--cj-glow-a), transparent 68%),
+    radial-gradient(ellipse 46% 36% at 88% 18%, var(--cj-glow-b), transparent 70%),
+    radial-gradient(ellipse 68% 44% at 50% 100%, var(--cj-root-bg), transparent 72%);
 }
-.cj-ambient-img {
-  position: absolute;
-  inset: 0;
-  background-size: cover;
-  background-position: center;
-  filter: blur(88px) saturate(1.25);
-  opacity: 0.22;
-  transform: scale(1.18);
-  transition: background-image 0.9s ease, opacity 0.8s ease;
+.cj-ambient-img { display: none; }
+
+/* Lightweight toast feedback */
+.cj-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 99995;
+  transform: translateX(-50%) translateY(18px);
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: rgba(18, 16, 26, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 600;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
+.cj-toast.is-on { opacity: 1; transform: translateX(-50%) translateY(0); }
 
 /* Sleek scrollbar */
 body.site ::-webkit-scrollbar { width: 8px; height: 8px; }
@@ -624,46 +635,46 @@ html[data-cj-motion="reduce"] *::after {
   padding: 10px var(--pad) 14px;
 }
 
-/* Signature Cinejoy 2:3 Card */
+/* Smooth 60fps 2:3 Poster Card (no heavy brightness filter lag or duplicate overlay fighting .pv) */
 .card-p {
   position: relative;
   display: block;
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), z-index 0s;
 }
-.card-p:hover { z-index: 15; }
 .poster {
   position: relative;
   aspect-ratio: 2 / 3;
   border-radius: 12px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.05);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.28s ease;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.22s ease;
 }
 .poster img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
-  transition: filter 0.3s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .card-p:hover .poster,
 .card-p:focus-visible .poster {
-  transform: scale(1.05);
-  border-color: rgba(255, 255, 255, 0.28);
-  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72);
+  transform: translateY(-4px) scale(1.03);
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.65);
 }
-.card-p:hover .poster img { filter: brightness(0.45); }
+.card-p.pv-open .poster {
+  transform: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
+}
 
 /* Hide cluttered idle corner rating pills in Cinejoy clean mode */
 html:not([data-cj-badges="show"]) .card-p .p-rate {
   opacity: 0;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.2s ease;
 }
 html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
 
-/* Hover Play Icon + Info Overlay right inside poster */
+/* Subtle quick-play ring overlay (hidden when horizontal .pv preview card opens) */
 .cj-card-overlay {
   position: absolute;
   inset: 0;
@@ -673,90 +684,193 @@ html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
   justify-content: center;
   padding: 14px;
   text-align: center;
+  background: linear-gradient(to top, rgba(5, 5, 8, 0.85) 0%, rgba(5, 5, 8, 0.25) 55%, transparent 100%);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.26s ease;
+  transition: opacity 0.18s ease;
   z-index: 3;
 }
-.card-p:hover .cj-card-overlay,
-.card-p:focus-visible .cj-card-overlay { opacity: 1; }
+.card-p:hover:not(.pv-open) .cj-card-overlay,
+.card-p:focus-visible:not(.pv-open) .cj-card-overlay { opacity: 1; }
 .cj-play-circle {
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.94);
   color: #050505;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-  transform: scale(0.84);
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  margin-bottom: 8px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
 }
-.card-p:hover .cj-play-circle { transform: scale(1); }
-.cj-play-circle svg { width: 20px; height: 20px; margin-left: 2px; }
+.cj-play-circle svg { width: 18px; height: 18px; margin-left: 2px; }
 .cj-ov-title {
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   font-weight: 700;
   color: #ffffff;
-  line-height: 1.25;
+  line-height: 1.28;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
 }
 .cj-ov-meta {
-  margin-top: 4px;
-  font-size: 0.74rem;
+  margin-top: 3px;
+  font-size: 0.72rem;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(255, 255, 255, 0.88);
 }
 .cj-ov-meta .cj-ov-star { color: var(--cj-star); }
 
-.p-meta { padding: 0.55rem 0.15rem 0; }
-.p-meta b { font-size: 0.88rem; font-weight: 600; color: rgba(255, 255, 255, 0.94); }
-.p-meta small { color: var(--cj-muted); font-size: 0.77rem; }
+/* Butter-smooth GPU-composited HORIZONTAL 16:9 hover preview popup */
+.pv {
+  position: fixed;
+  z-index: 70;
+  opacity: 0;
+  transform: scale(0.92) translateY(8px);
+  transform-origin: center center;
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.pv.in {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+}
+.pv-inner {
+  border-radius: 14px;
+  overflow: hidden;
+  background: #14121c;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.82);
+  clip-path: none !important;
+}
+.pv-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: #0b0b0e;
+  overflow: hidden;
+}
+.pv-media .pv-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+.pv-media .pv-bg.on { opacity: 1; }
+.pv-media::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 44%;
+  background: linear-gradient(transparent, #14121c);
+  pointer-events: none;
+}
+.pv-body {
+  padding: 10px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pv-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pv-head b {
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.24;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pv-head small {
+  color: var(--cj-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+.pv-cta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pv-cta .sbtn {
+  height: 36px;
+  padding: 0 16px;
+  font-size: 0.84rem;
+  min-width: 0;
+}
+
+.p-meta { padding: 0.65rem 0.2rem 0; }
+.p-meta b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: 'Space Grotesk', 'Inter', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.95);
+  white-space: normal;
+  margin-bottom: 3px;
+}
+.p-meta small { color: var(--cj-muted); font-size: 0.76rem; }
 
 .card-progress-bar { background: var(--cj-accent); box-shadow: 0 0 10px var(--cj-glow-a); }
 
-/* Top 10 on CineBase today row (Home + Anime — unified Netflix/TV app style) */
+/* Razor-sharp SVG Netflix-style Top 10 Row (Home + Anime — zero clipped/broken digits) */
 .cj-top10-track {
-  grid-auto-columns: clamp(232px, 21.5vw, 278px) !important;
-  gap: 20px !important;
-  padding-left: calc(var(--pad) + 28px) !important;
+  grid-auto-columns: clamp(248px, 23vw, 298px) !important;
+  gap: 24px !important;
+  padding: 12px var(--pad) 16px !important;
 }
 .cj-top10-card {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
   align-items: end;
+  gap: 0;
 }
-.cj-top10-num {
-  min-width: 66px;
-  padding-left: 6px;
-  text-align: right;
-  font-family: 'Montserrat', 'Inter', sans-serif;
-  font-weight: 900;
-  font-size: clamp(4.8rem, 6.8vw, 6.4rem);
-  line-height: 0.78;
-  color: rgba(5, 5, 8, 0.9);
-  -webkit-text-stroke: 2.5px rgba(255, 255, 255, 0.65);
-  text-shadow: 0 4px 16px rgba(0, 0, 0, 0.85);
-  margin-right: -4px;
-  padding-bottom: 4px;
+.cj-top10-svg {
+  grid-row: 1;
+  grid-column: 1;
+  height: clamp(132px, 14vw, 174px);
+  width: auto;
+  overflow: visible;
+  margin-right: -8px;
   z-index: 1;
   user-select: none;
   pointer-events: none;
-  transition: -webkit-text-stroke-color 0.22s ease, transform 0.22s ease;
+  transition: transform 0.2s ease;
 }
-.cj-top10-card:hover .cj-top10-num {
-  -webkit-text-stroke-color: var(--cj-accent);
-  transform: translateX(-4px);
+.cj-top10-glyph {
+  font-family: 'Oswald', 'Bebas Neue', sans-serif;
+  font-weight: 700;
+  font-size: 162px;
+  fill: #07070b;
+  stroke: rgba(255, 255, 255, 0.78);
+  stroke-width: 7px;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  paint-order: stroke fill;
+  transition: stroke 0.2s ease;
 }
-.cj-top10-poster { position: relative; z-index: 2; }
-.cj-top10-meta { grid-column: 2; }
+.cj-top10-card:hover .cj-top10-svg { transform: translateX(-4px); }
+.cj-top10-card:hover .cj-top10-glyph { stroke: var(--cj-accent); }
+.cj-top10-poster { grid-row: 1; grid-column: 2; position: relative; z-index: 2; }
+.cj-top10-meta { grid-row: 2; grid-column: 2; padding-top: 8px; }
 
 /* ==========================================================================
    Dedicated Search Page (/search) — "Let's find a movie night pick"
@@ -1112,8 +1226,8 @@ html:not([data-cj-badges="show"]) .card-p:hover .p-rate { opacity: 1; }
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px 10px;
   }
-  .cj-top10-track { grid-auto-columns: clamp(190px, 58vw, 224px) !important; padding-left: 24px !important; }
-  .cj-top10-num { min-width: 46px; font-size: 3.8rem; }
+  .cj-top10-track { grid-auto-columns: clamp(210px, 64vw, 250px) !important; padding-left: var(--pad) !important; }
+  .cj-top10-svg { height: 112px; }
 
   .cj-search-bar input {
     height: 48px;

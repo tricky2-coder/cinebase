@@ -92,10 +92,12 @@ fun DetailScreen(
         else -> Box(Modifier.fillMaxSize().background(CineColors.Background)) {
             Box(Modifier.fillMaxWidth().height(480.dp)) {
                 RemoteImage(Images.hero(d.item.backdropUrl ?: d.item.posterUrl), null, Modifier.fillMaxSize())
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to CineColors.Background)))
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF20B0B0E), 0.6f to Color.Transparent)))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.18f to Color.Transparent, 0.72f to Color(0xAC0B0B0E), 1f to CineColors.Background)))
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color(0xF20B0B0E), 0.48f to Color(0xC90B0B0E), 0.9f to Color.Transparent)))
             }
+            val sections = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyColumn(
+                state = sections,
                 contentPadding = PaddingValues(top = 64.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(28.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -165,7 +167,12 @@ fun DetailScreen(
                     item(key = "similar") { PosterRow(CatalogRow("More like this", items = d.similar), onItemClick = onOpen) }
                 }
             }
-            LaunchedEffect(ref) { runCatching { playFocus.requestFocus() } }
+            LaunchedEffect(ref) {
+                playFocus.requestFocus()
+                // TV focus centering can push the heading past the top edge.
+                androidx.compose.runtime.withFrameNanos { }
+                sections.scrollToItem(0)
+            }
         }
     }
 }
@@ -181,8 +188,8 @@ private fun Header(
     onToggleList: () -> Unit,
 ) {
     val i = d.item
-    Column(Modifier.padding(horizontal = 48.dp).width(640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(i.title, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.padding(horizontal = 48.dp).width(540.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(i.title, fontWeight = androidx.compose.ui.text.font.FontWeight.Black, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val meta = listOfNotNull(
             i.releaseYear,
             i.type,
@@ -191,8 +198,8 @@ private fun Header(
             i.episodeCount?.takeIf { d.item.anilistId != null }?.let { "$it episodes" },
             i.rating?.let { "★ %.1f".format(it) },
         )
-        if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = CineColors.Muted)
-        i.synopsis?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) }
+        if (meta.isNotEmpty()) Text(meta.joinToString(" · "), color = CineColors.OnBackground, style = MaterialTheme.typography.labelLarge)
+        i.synopsis?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(onClick = onPlay, modifier = playModifier) { Text(resumeLabel ?: "▶  Play") }
             OutlinedButton(onClick = onToggleList) { Text(if (inList) "✓  My List" else "+  My List") }

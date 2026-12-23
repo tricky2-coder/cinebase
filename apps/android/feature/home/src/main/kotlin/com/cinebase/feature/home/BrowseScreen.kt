@@ -1,5 +1,7 @@
 package com.cinebase.feature.home
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,9 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -30,9 +29,9 @@ import com.cinebase.core.data.CatalogRepository
 import com.cinebase.core.model.CatalogItem
 import com.cinebase.core.model.Genre
 import com.cinebase.core.ui.CineColors
+import com.cinebase.core.ui.CatalogGrid
 import com.cinebase.core.ui.ErrorView
 import com.cinebase.core.ui.LoadingView
-import com.cinebase.core.ui.PosterCard
 import com.cinebase.core.ui.userMessage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +42,7 @@ import kotlinx.coroutines.launch
 
 /** Which /api/v1/discover?type= a rail tab shows. */
 enum class BrowseKind(val apiType: String, val title: String) {
-    MOVIES("movie", "Movies"), SERIES("tv", "Series"), ANIME("anime", "Anime")
+    MOVIES("movie", "Movies"), SERIES("tv", "TV Shows"), ANIME("anime", "Anime")
 }
 
 data class BrowseUiState(
@@ -76,7 +75,7 @@ class BrowseViewModel(private val catalog: CatalogRepository, private val kind: 
         _state.value = s.copy(loading = true, error = null)
         job = viewModelScope.launch {
             try {
-                val r = catalog.discover(kind.apiType, s.genre, sort = null, page = s.page + 1)
+                val r = withContext(Dispatchers.IO) { catalog.discover(kind.apiType, s.genre, sort = null, page = s.page + 1) }
                 val cur = _state.value
                 _state.value = cur.copy(
                     items = (cur.items + r.items).distinctBy { it.key },
@@ -107,7 +106,7 @@ fun BrowseScreen(catalog: CatalogRepository, kind: BrowseKind, onOpen: (CatalogI
             .collect { last -> if (last >= grid.layoutInfo.totalItemsCount - 12) vm.loadMore() }
     }
 
-    Column(Modifier.fillMaxSize().background(CineColors.Background).padding(top = 32.dp)) {
+    Column(Modifier.fillMaxSize().background(CineColors.Background).padding(top = 16.dp)) {
         Text(kind.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 48.dp))
         if (state.genres.isNotEmpty()) {
             LazyRow(
@@ -124,28 +123,7 @@ fun BrowseScreen(catalog: CatalogRepository, kind: BrowseKind, onOpen: (CatalogI
         when {
             state.items.isEmpty() && state.loading -> LoadingView()
             state.items.isEmpty() && state.error != null -> ErrorView(state.error!!.userMessage(), onRetry = vm::loadMore)
-            else -> PosterGrid(state.items, onOpen, gridState = grid)
-        }
-    }
-}
-
-@Composable
-fun PosterGrid(
-    items: List<CatalogItem>,
-    onOpen: (CatalogItem) -> Unit,
-    modifier: Modifier = Modifier,
-    gridState: androidx.compose.foundation.lazy.grid.LazyGridState = rememberLazyGridState(),
-) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(150.dp),
-        state = gridState,
-        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = modifier.fillMaxSize().focusRestorer(),
-    ) {
-        itemsIndexed(items, key = { i, it -> "${it.key}#$i" }) { _, item ->
-            PosterCard(item = item, onClick = { onOpen(item) })
+            else -> CatalogGrid(state.items, onOpen, gridState = grid)
         }
     }
 }

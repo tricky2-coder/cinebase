@@ -1,6 +1,8 @@
 package com.cinebase.feature.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +36,8 @@ fun SettingsScreen(
     session: SessionRepository,
     serverUrl: String,
     appVersion: String,
+    reducedMotion: Boolean,
+    onMotionChange: (Boolean) -> Unit,
 ) {
     val server by prefs.preferredServer.collectAsStateWithLifecycle()
     val autoNext by prefs.autoNext.collectAsStateWithLifecycle()
@@ -41,7 +45,7 @@ fun SettingsScreen(
     var confirmSignOut by remember { mutableStateOf(false) }
 
     Column(
-        Modifier.fillMaxSize().background(CineColors.Background).padding(horizontal = 48.dp, vertical = 32.dp),
+        Modifier.fillMaxSize().background(CineColors.Background).verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 16.dp))
@@ -67,6 +71,13 @@ fun SettingsScreen(
                 onClick = { prefs.setAutoNext(!autoNext) },
                 headlineContent = { Text("Play next episode automatically") },
                 trailingContent = { Text(if (autoNext) "On" else "Off") },
+            )
+            ListItem(
+                selected = false,
+                onClick = { onMotionChange(!reducedMotion) },
+                headlineContent = { Text("Reduce motion") },
+                supportingContent = { Text("Pause featured rotation and skip page transitions.") },
+                trailingContent = { Text(if (reducedMotion) "On" else "Off") },
             )
             // Kids profiles can't sign the device out (a parent would have to pair it again)
             if (!profile.isKids) {

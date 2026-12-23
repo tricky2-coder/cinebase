@@ -7,6 +7,7 @@ import com.cinebase.core.data.Loadable
 import com.cinebase.core.model.CatalogItem
 import com.cinebase.core.model.CatalogRow
 import com.cinebase.core.model.HomeResponse
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,22 +48,30 @@ class HomeViewModel(private val catalog: CatalogRepository) : ViewModel() {
     init { load() }
 
     fun load() {
-        viewModelScope.launch { catalog.home().collect { _home.value = it } }
+        viewModelScope.launch(Dispatchers.IO) { catalog.home().collect { _home.value = it } }
         refreshPersonal()
     }
 
     /** Continue Watching / My Watchlist change after playback or list edits: refresh on every visit. */
     fun refreshPersonal() {
-        viewModelScope.launch { runCatching { catalog.personalRows() }.onSuccess { _personal.value = it } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { catalog.personalRows() }.onSuccess { _personal.value = it } }
     }
 
     fun onFocused(item: CatalogItem) {
         focused.value = item
         // Dwelling on a card warms its detail page so opening it is instant
         prefetchJob?.cancel()
-        prefetchJob = viewModelScope.launch {
+        prefetchJob = viewModelScope.launch(Dispatchers.IO) {
             delay(600)
-            item.ref?.let { catalog.prefetchTitle(it) }
+            val ref = item.ref ?: return@launch
+            catalog.prefetchTitle(ref)
+            // History cards can lack the artwork and metadata used by the focused preview.
+            val detail = catalog.cachedTitle(ref)?.item ?: return@launch
+            focused.compareAndSet(item, item.copy(
+                backdropUrl = item.backdropUrl ?: detail.backdropUrl,
+                releaseYear = item.releaseYear ?: detail.releaseYear,
+                rating = item.rating ?: detail.rating,
+            ))
         }
     }
 

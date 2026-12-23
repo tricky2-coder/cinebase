@@ -1,5 +1,7 @@
 package com.cinebase.feature.home
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +20,7 @@ import com.cinebase.core.data.Loadable
 import com.cinebase.core.data.LibraryRepository
 import com.cinebase.core.model.CatalogItem
 import com.cinebase.core.ui.CineColors
+import com.cinebase.core.ui.CatalogGrid
 import com.cinebase.core.ui.ErrorView
 import com.cinebase.core.ui.LoadingView
 import com.cinebase.core.ui.userMessage
@@ -30,10 +33,10 @@ fun MyListScreen(library: LibraryRepository, onOpen: (CatalogItem) -> Unit) {
 
     LaunchedEffect(attempt) {
         state = Loadable.loading(state.data)
-        state = try { Loadable(data = library.watchlist()) } catch (e: Exception) { Loadable(data = state.data, error = e) }
+        state = try { Loadable(data = withContext(Dispatchers.IO) { library.watchlist() }) } catch (e: Exception) { Loadable(data = state.data, error = e) }
     }
 
-    Column(Modifier.fillMaxSize().background(CineColors.Background).padding(top = 32.dp)) {
+    Column(Modifier.fillMaxSize().background(CineColors.Background).padding(top = 16.dp)) {
         Text("My List", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 48.dp, bottom = 8.dp))
         val items = state.data
         when {
@@ -44,7 +47,7 @@ fun MyListScreen(library: LibraryRepository, onOpen: (CatalogItem) -> Unit) {
                 color = CineColors.Muted,
                 modifier = Modifier.padding(48.dp),
             )
-            else -> PosterGrid(items, onOpen)
+            else -> CatalogGrid(items, onOpen)
         }
     }
 }

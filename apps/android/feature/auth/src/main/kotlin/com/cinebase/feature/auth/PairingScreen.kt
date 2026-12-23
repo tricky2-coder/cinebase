@@ -1,6 +1,12 @@
 package com.cinebase.feature.auth
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,46 +49,37 @@ fun PairingScreen(session: SessionRepository, onUsePassword: () -> Unit) {
     }
     val code = state.code
 
-    Row(
-        Modifier.fillMaxSize().background(CineColors.Background).padding(64.dp),
-        horizontalArrangement = Arrangement.spacedBy(64.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Text("CINEBASE", style = MaterialTheme.typography.displaySmall, color = CineColors.Accent, fontWeight = FontWeight.Bold)
-            Text("Sign in on your TV", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                "1. Scan the QR code with your phone, or open the address below on any signed-in browser.\n" +
-                    "2. Check the code matches and tap Approve.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = CineColors.Muted,
-            )
-            if (code != null) {
-                Text(code.verificationUri, style = MaterialTheme.typography.titleLarge)
-                Text(
-                    code.userCode,
-                    fontSize = 56.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 8.sp,
-                )
+    val password = remember { FocusRequester() }
+    AccountStage {
+        Row(Modifier.fillMaxSize().padding(start = 76.dp, end = 76.dp, top = 52.dp),
+            horizontalArrangement = Arrangement.spacedBy(50.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                AccountHeading("Sign in with your phone")
+                if (code != null) {
+                    Text("Scan the QR code, match the code below and tap Approve.", color = Color.LightGray, fontSize = 15.sp)
+                    Text(code.userCode, fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
+                }
+                state.error?.let { err ->
+                    Text(if ((err as? com.cinebase.core.network.ApiException)?.status == 401) "The server requires access before pairing." else err.userMessage(), color = Color(0xffff9198), maxLines = 2)
+                    Button(onClick = vm::start) { Text("Get a new code") }
+                }
+                OutlinedButton(onClick = onUsePassword, modifier = Modifier.focusRequester(password)) {
+                    Text("Use username and password")
+                }
             }
-            state.error?.let { err ->
-                Text(err.userMessage(), color = CineColors.Accent, style = MaterialTheme.typography.bodyLarge)
-                Button(onClick = vm::start) { Text("Get a new code") }
-            }
-            OutlinedButton(onClick = onUsePassword) { Text("Sign in with username and password") }
-        }
-
-        Box(
-            Modifier.size(320.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (code != null) {
-                val qr = remember(code.verificationUriComplete) { qrBitmap(code.verificationUriComplete) }
-                Image(bitmap = qr, contentDescription = "QR code to pair this TV", modifier = Modifier.fillMaxSize())
-            } else if (state.error == null) {
-                LoadingView(message = "Getting a code…")
+            Box(Modifier.size(300.dp).background(Color.White.copy(.06f), RoundedCornerShape(28.dp))
+                .border(1.dp, Color.White.copy(.15f), RoundedCornerShape(28.dp)).padding(16.dp),
+                contentAlignment = Alignment.Center) {
+                if (code != null) {
+                    val qr = remember(code.verificationUriComplete) { qrBitmap(code.verificationUriComplete) }
+                    Image(qr, "QR code to pair this TV", Modifier.fillMaxSize()
+                        .background(Color.White, RoundedCornerShape(14.dp)).padding(12.dp),
+                        filterQuality = FilterQuality.None)
+                } else if (state.error == null) LoadingView(message = "Getting a code…")
+                else Text("Pairing unavailable", color = Color.LightGray)
             }
         }
     }
+    LaunchedEffect(Unit) { password.requestFocus() }
 }

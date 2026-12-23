@@ -24,13 +24,15 @@ fun AppRoot(container: AppContainer) {
     val state by container.session.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { container.session.restore() }
 
-    Box(Modifier.fillMaxSize().background(CineColors.Background)) {
-        when (val s = state) {
-            SessionState.Starting -> LoadingView(message = "")
-            SessionState.SignedOut -> SignIn(container)
-            is SessionState.ChooseProfile -> ProfilesScreen(s, container.session, container::resolve)
-            // Re-keyed per profile so nothing (ViewModels, scroll positions) leaks between profiles
-            is SessionState.Ready -> androidx.compose.runtime.key(s.profile.id) { MainShell(container, s) }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.tv.material3.LocalContentColor provides CineColors.OnBackground) {
+        Box(Modifier.fillMaxSize().background(CineColors.Background)) {
+            when (val s = state) {
+                SessionState.Starting -> LoadingView(message = "")
+                SessionState.SignedOut -> SignIn(container)
+                is SessionState.ChooseProfile -> ProfilesScreen(s, container.session, container::resolve)
+                // Re-keyed per profile so nothing (ViewModels, scroll positions) leaks between profiles
+                is SessionState.Ready -> androidx.compose.runtime.key(s.profile.id) { MainShell(container, s) }
+            }
         }
     }
 }
@@ -39,6 +41,7 @@ fun AppRoot(container: AppContainer) {
 private fun SignIn(container: AppContainer) {
     var usePassword by rememberSaveable { mutableStateOf(false) }
     if (usePassword) {
+        androidx.activity.compose.BackHandler { usePassword = false }
         LoginScreen(container.session, onBack = { usePassword = false })
     } else {
         PairingScreen(container.session, onUsePassword = { usePassword = true })

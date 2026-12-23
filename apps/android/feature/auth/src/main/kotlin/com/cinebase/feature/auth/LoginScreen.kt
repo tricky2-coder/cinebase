@@ -28,6 +28,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -74,16 +76,16 @@ fun LoginScreen(session: SessionRepository, onBack: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(CineColors.Background), contentAlignment = Alignment.Center) {
-        Column(Modifier.width(480.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Sign in", style = MaterialTheme.typography.headlineMedium)
-            Text("Accounts are created by the site admin.", color = CineColors.Muted)
+    AccountStage {
+        Column(Modifier.width(396.dp).padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AccountHeading("Welcome back")
+            Text("Sign in with your Cinebase account.", fontSize = 15.sp, color = Color.LightGray)
             TvTextField("Username", username, { username = it }, Modifier.focusRequester(first))
             TvTextField("Password", password, { password = it }, isPassword = true, onDone = ::submit)
-            error?.let { Text(it, color = CineColors.Accent) }
+            error?.let { Text(it, color = Color(0xffff9198), maxLines = 2) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = ::submit, enabled = !busy) { Text(if (busy) "Signing in…" else "Sign in") }
-                OutlinedButton(onClick = onBack) { Text("Use a pairing code") }
+                OutlinedButton(onClick = onBack) { Text("Use QR code") }
             }
         }
     }
@@ -118,8 +120,8 @@ private fun TvTextField(
             modifier = modifier
                 .fillMaxWidth()
                 .onFocusChanged { focused = it.isFocused }
-                .background(CineColors.SurfaceRaised, RoundedCornerShape(8.dp))
-                .border(BorderStroke(2.dp, if (focused) CineColors.Focus else CineColors.SurfaceRaised), RoundedCornerShape(8.dp))
+                .background(Color.White.copy(.08f), RoundedCornerShape(12.dp))
+                .border(BorderStroke(2.dp, if (focused) CineColors.Focus else Color.White.copy(.12f)), RoundedCornerShape(12.dp))
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         )
     }

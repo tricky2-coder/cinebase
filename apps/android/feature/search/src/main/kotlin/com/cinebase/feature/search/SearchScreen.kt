@@ -7,6 +7,8 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -16,9 +18,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -52,8 +51,8 @@ import androidx.tv.material3.Text
 import com.cinebase.core.data.CatalogRepository
 import com.cinebase.core.model.CatalogItem
 import com.cinebase.core.ui.CineColors
+import com.cinebase.core.ui.CatalogGrid
 import com.cinebase.core.ui.LoadingView
-import com.cinebase.core.ui.PosterCard
 import com.cinebase.core.ui.userMessage
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,7 +87,7 @@ class SearchViewModel(private val catalog: CatalogRepository) : ViewModel() {
                 _state.value = _state.value.copy(loading = true, error = null)
                 // Fetch first, then copy the *current* state: the user may have kept typing
                 try {
-                    val results = catalog.search(q).all
+                    val results = withContext(Dispatchers.IO) { catalog.search(q).all }
                     _state.value = _state.value.copy(results = results, loading = false)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -122,7 +121,7 @@ fun SearchScreen(catalog: CatalogRepository, onOpen: (CatalogItem) -> Unit) {
         try { voice.launch(intent) } catch (e: ActivityNotFoundException) { voiceUnavailable = true }
     }
 
-    Column(Modifier.fillMaxSize().background(CineColors.Background).padding(top = 32.dp)) {
+    Column(Modifier.fillMaxSize().background(CineColors.Background).padding(top = 16.dp)) {
         Row(
             Modifier.padding(horizontal = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -161,17 +160,7 @@ fun SearchScreen(catalog: CatalogRepository, onOpen: (CatalogItem) -> Unit) {
             state.error != null && state.results.isEmpty() -> Text(state.error!!.userMessage(), modifier = Modifier.padding(48.dp))
             state.query.trim().length >= 2 && state.results.isEmpty() && !state.loading ->
                 Text("No results for “${state.query.trim()}”.", color = CineColors.Muted, modifier = Modifier.padding(48.dp))
-            else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(150.dp),
-                contentPadding = PaddingValues(horizontal = 48.dp, vertical = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                modifier = Modifier.fillMaxSize().focusRestorer(),
-            ) {
-                itemsIndexed(state.results, key = { i, it -> "${it.key}#$i" }) { _, item ->
-                    PosterCard(item = item, onClick = { onOpen(item) })
-                }
-            }
+            else -> CatalogGrid(state.results, onOpen)
         }
     }
     LaunchedEffect(Unit) { if (state.query.isEmpty()) runCatching { field.requestFocus() } }

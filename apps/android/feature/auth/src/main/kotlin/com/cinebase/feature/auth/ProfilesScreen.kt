@@ -1,6 +1,19 @@
 package com.cinebase.feature.auth
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.tv.material3.Icon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,11 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
@@ -39,8 +48,6 @@ import com.cinebase.core.ui.CineColors
 import com.cinebase.core.ui.ErrorView
 import com.cinebase.core.ui.PinPad
 import com.cinebase.core.ui.RemoteImage
-import com.cinebase.core.ui.cardBorder
-import com.cinebase.core.ui.cardScale
 import com.cinebase.core.ui.userMessage
 import kotlinx.coroutines.launch
 
@@ -88,7 +95,7 @@ fun ProfilesScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(CineColors.Background), contentAlignment = Alignment.Center) {
+    AccountStage {
         val target = pinFor
         when {
             target != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -103,12 +110,12 @@ fun ProfilesScreen(
                 onRetry = { scope.launch { session.reloadProfiles() } },
             )
 
-            else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(32.dp)) {
-                Text("Who's watching?", style = MaterialTheme.typography.displaySmall)
+            else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                AccountHeading("Who’s watching?")
                 if (state.offline) Text("Offline — showing saved profiles", color = CineColors.Muted)
                 message?.let { Text(it, color = CineColors.Accent) }
                 val initial = remember { FocusRequester() }
-                Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     val focusIndex = state.profiles.indexOfFirst { it.id == state.lastProfileId }.coerceAtLeast(0)
                     state.profiles.forEachIndexed { i, p ->
                         ProfileTile(
@@ -120,7 +127,7 @@ fun ProfilesScreen(
                     }
                 }
                 LaunchedEffect(state.profiles) { runCatching { initial.requestFocus() } }
-                OutlinedButton(onClick = { scope.launch { session.signOut() } }) { Text("Sign out") }
+                OutlinedButton(enabled = !busy, onClick = { scope.launch { session.signOut() } }) { Text("Sign out") }
             }
         }
     }
@@ -128,26 +135,23 @@ fun ProfilesScreen(
 
 @Composable
 private fun ProfileTile(profile: Profile, avatarUrl: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(Modifier.width(140.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Card(
-            onClick = onClick,
-            modifier = modifier.size(128.dp),
-            shape = CardDefaults.shape(RoundedCornerShape(12.dp)),
-            scale = cardScale(),
-            border = cardBorder(),
-        ) {
-            Box(Modifier.fillMaxSize().background(CineColors.SurfaceRaised)) {
-                RemoteImage(avatarUrl, profile.name, Modifier.fillMaxSize(), ContentScale.Fit)
-                if (profile.hasPin) {
-                    Text(
-                        "🔒",
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                            .background(CineColors.Background, CircleShape).padding(4.dp),
-                    )
-                }
-            }
+    var focused by remember { mutableStateOf(false) }
+    Column(Modifier.width(132.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(modifier.size(124.dp).onFocusChanged { focused = it.isFocused }
+            .border(3.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(23.dp))
+            .padding(if (focused) 6.dp else 10.dp).clip(RoundedCornerShape(17.dp))
+            .background(CineColors.SurfaceRaised).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center) {
+            if (avatarUrl == null) Text(profile.name.take(1).uppercase(), fontSize = 40.sp)
+            else RemoteImage(avatarUrl, profile.name, Modifier.fillMaxSize(), ContentScale.Crop)
         }
-        Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            if (profile.hasPin) Icon(Icons.Default.Lock, "PIN required", Modifier.size(14.dp), tint = Color.LightGray)
+            Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (focused) Color.White else Color(0xffb7b6bf), fontSize = 16.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium)
+        }
         if (profile.isKids) Text("Kids", style = MaterialTheme.typography.labelSmall, color = CineColors.Muted)
     }
 }

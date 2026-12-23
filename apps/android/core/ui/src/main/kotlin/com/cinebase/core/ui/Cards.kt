@@ -1,6 +1,9 @@
 package com.cinebase.core.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +48,7 @@ import com.cinebase.core.model.CatalogRow
 private val CardShape = RoundedCornerShape(8.dp)
 
 @Composable
-fun cardScale() = CardDefaults.scale(focusedScale = 1.07f)
+fun cardScale() = CardDefaults.scale(focusedScale = if (ReduceMotion.current) 1f else 1.04f)
 
 @Composable
 fun cardBorder() = CardDefaults.border(
@@ -127,7 +130,7 @@ fun PosterCard(
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = 11.dp),
         )
         if (meta.isNotEmpty()) {
             Text(meta, style = MaterialTheme.typography.labelSmall, color = CineColors.Muted, maxLines = 1)
@@ -178,6 +181,39 @@ fun PosterRow(
                     focusRequester = requester,
                 )
             }
+        }
+    }
+}
+
+val ReduceMotion = compositionLocalOf { false }
+
+/** Persist the selected card alongside the grid's saved viewport across detail navigation. */
+@Composable
+fun CatalogGrid(
+    items: List<CatalogItem>,
+    onOpen: (CatalogItem) -> Unit,
+    modifier: Modifier = Modifier,
+    gridState: LazyGridState = rememberLazyGridState(),
+) {
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val returning = remember { selected }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(122.dp),
+        state = gridState,
+        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 22.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
+        modifier = modifier.fillMaxSize().focusRestorer(),
+    ) {
+        itemsIndexed(items, key = { i, item -> "${item.key}#$i" }) { _, item ->
+            val focus = remember { FocusRequester() }
+            if (returning == item.key && selected == returning) {
+                LaunchedEffect(item.key) {
+                    focus.requestFocus()
+                    selected = null
+                }
+            }
+            PosterCard(item, onClick = { selected = item.key; onOpen(item) }, focusRequester = focus)
         }
     }
 }

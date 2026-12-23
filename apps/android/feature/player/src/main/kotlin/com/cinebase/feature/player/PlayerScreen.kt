@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -251,7 +252,7 @@ private fun Osd(
 ) {
     Box(Modifier.fillMaxSize()) {
         Column(
-            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xCC000000), Color.Transparent))).padding(48.dp)
+            Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color(0xE60B0B0E), Color.Transparent))).padding(48.dp)
         ) {
             Text(state.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = listOfNotNull(state.episodeLabel, state.current?.label).joinToString(" · ")
@@ -261,7 +262,7 @@ private fun Osd(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xF70B0B0E))))
                 .padding(horizontal = 48.dp, vertical = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -321,7 +322,11 @@ private fun ProgressLine(positionMs: Long, durationMs: Long, focused: Boolean) {
             .height(if (focused) 8.dp else 4.dp)
             .background(Color(0x55FFFFFF), RoundedCornerShape(4.dp))
     ) {
-        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(CineColors.Accent, RoundedCornerShape(4.dp)))
+        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(CineColors.Accent, RoundedCornerShape(4.dp))) {
+            if (focused) Box(Modifier.align(Alignment.CenterEnd)
+                .requiredSize(12.dp)
+                .background(Color.White, RoundedCornerShape(50)))
+        }
     }
 }
 

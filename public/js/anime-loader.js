@@ -85,16 +85,17 @@
     if (subLabel) subLabel.textContent = 'Ready';
     loader.classList.add('is-leaving');
     document.body.style.overflow = '';
-    closeTimer = setTimeout(hideImmediate, 260);
+    closeTimer = setTimeout(hideImmediate, 420);
   }
 
   function showAndNavigate(href) {
     try { sessionStorage.setItem(STORAGE_KEY, String(Date.now())); } catch {}
     startAnimation(18, 65, Date.now());
-    loader.classList.add('is-open');
+    void loader.offsetWidth;
+    requestAnimationFrame(() => loader.classList.add('is-open'));
     navTimer = setTimeout(() => {
       window.location.href = href;
-    }, 65);
+    }, 115);
     // Safety fallback if navigation is aborted
     safetyTimer = setTimeout(hideImmediate, 4500);
   }

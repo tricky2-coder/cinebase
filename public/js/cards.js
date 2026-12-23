@@ -96,7 +96,7 @@
   // ---------- Continue Watching floating hover card (keeps idle 16:9 tablet, never overlaps heading) ----------
   if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
     const CARD = '[data-cw]:not(.is-editing) .cw-item';
-    const OPEN_DELAY = 220, CLOSE_DELAY = 140;
+    const OPEN_DELAY = 180, CLOSE_DELAY = 160;
     const PLUS = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
     const CHECK = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
     const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -113,7 +113,7 @@
       const done = () => { old.remove(); old._card?.classList.remove('pv-open'); };
       if (instant === true || calm()) return done();
       old.classList.remove('in');
-      setTimeout(done, 170);
+      setTimeout(done, 260);
     }
 
     function openPreview(card) {
@@ -264,7 +264,7 @@
       pv.addEventListener('mouseenter', () => clearTimeout(closeTimer));
       pv.addEventListener('mouseleave', () => { closeTimer = setTimeout(closePreview, CLOSE_DELAY); });
       document.body.append(pv);
-
+      void pv.offsetWidth;
       requestAnimationFrame(() => pv?.classList.add('in'));
     }
 

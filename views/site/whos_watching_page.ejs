@@ -1,21 +1,26 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-cj-theme="default">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050506">
   <title><%= title %> · CineBase</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/js/boot.js?v=<%= v %>"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400..900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/site.css">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/site.css?v=<%= v %>">
+  <link rel="stylesheet" href="/css/cinejoy.css?v=<%= v %>">
   <style>
     body.ww-standalone-page {
-      background: #141414;
+      background: var(--cj-bg);
       margin: 0;
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
-      color: #fff;
+      color: var(--cj-ink);
       font-family: 'Inter', system-ui, -apple-system, sans-serif;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
@@ -25,79 +30,49 @@
       top: 0;
       left: 0;
       width: 100%;
-      padding: 28px 48px;
+      padding: 20px calc(var(--pad) * .8);
       z-index: 10000;
       box-sizing: border-box;
       pointer-events: none;
-      transform: translate3d(0, 0, 0);
-      -webkit-backface-visibility: hidden;
-      backface-visibility: hidden;
-      will-change: transform;
     }
-    .ww-standalone-brand {
-      font-family: 'Inter', system-ui, sans-serif; font-weight: 900;
-      font-size: 2rem;
-      letter-spacing: -.075em;
-      color: var(--gold, #f5b301);
-      text-decoration: none;
-      line-height: 1;
-      display: inline-block;
+    .ww-standalone-header .cb-mark {
       pointer-events: auto;
-      transform: translate3d(0, 0, 0);
-      -webkit-backface-visibility: hidden;
-      backface-visibility: hidden;
+      text-decoration: none;
+      filter: drop-shadow(0 1px 6px rgb(0 0 0 / .45));
       transition: opacity .2s ease;
     }
-    .ww-standalone-brand:hover {
-      opacity: 0.85;
-    }
+    .ww-standalone-header .cb-mark:hover { opacity: 0.85; }
+    body.ww-standalone-page .ww-top-bar { display: none; }
     body.ww-standalone-page .ww-overlay {
       position: relative;
       inset: auto;
       min-height: 100vh;
       animation: none;
-      padding: 90px 24px 40px;
+      padding: 90px var(--pad) 40px;
       display: flex;
     }
     body.ww-standalone-page .ww-container {
-      animation: wwEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-      will-change: transform, opacity;
-      transform: translate3d(0, 0, 0);
-      backface-visibility: hidden;
+      animation: wwEnter 0.4s var(--ease) forwards;
     }
     @keyframes wwEnter {
-      0% {
-        opacity: 0;
-        transform: scale(0.94) translateY(10px);
-      }
-      100% {
-        opacity: 1;
-        transform: scale(1) translateY(0);
-      }
+      0% { opacity: 0; transform: scale(0.96) translateY(10px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
     }
-    body.ww-standalone-page #btn-ww-cancel {
-      display: none !important;
-    }
+    body.ww-standalone-page #btn-ww-cancel { display: none !important; }
     @media (max-width: 600px) {
-      .ww-standalone-header {
-        padding: 18px 20px;
-      }
-      .ww-standalone-brand {
-        font-size: 1.6rem;
-      }
-      body.ww-standalone-page .ww-overlay {
-        padding: 75px 16px 30px;
-      }
+      .ww-standalone-header { padding: 16px var(--pad); }
+      .ww-standalone-header .cb-mark { font-size: 1.7rem; }
+      body.ww-standalone-page .ww-overlay { padding: 75px 16px 30px; }
     }
   </style>
 </head>
 <body class="site ww-standalone-page">
   <header class="ww-standalone-header">
-    <a href="/" class="ww-standalone-brand">CB</a>
+    <a href="/" class="cb-mark" aria-label="CineBase">CB</a>
   </header>
 
   <%- include('_whos_watching', { standalone: true }) %>
 
-  <script src="/js/site.js"></script>
+  <script src="/js/site.js?v=<%= v %>"></script>
 </body>
 </html>

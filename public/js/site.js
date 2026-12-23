@@ -245,7 +245,7 @@
       const overlay = document.createElement('div');
       overlay.className = 'ww-edit-overlay';
       overlay.innerHTML = `
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
           <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
         </svg>
@@ -979,6 +979,7 @@
     }
     if (!wwModal) return;
     wwModal.hidden = true;
+    document.body.classList.remove('ww-active');
     document.body.style.overflow = '';
     isManageMode = false;
     isSwitchingProfile = false;
@@ -1018,6 +1019,7 @@
   // Keyboard shortcuts for Who's Watching: ArrowLeft / ArrowRight / Home / End + Escape
   if (wwGrid) {
     wwGrid.addEventListener('keydown', (e) => {
+      if (isHeroPinActive || isSwitchingProfile) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
       const tiles = [...wwGrid.querySelectorAll('.ww-profile-item')].filter(el => el.offsetParent !== null);
       if (!tiles.length) return;
@@ -1042,12 +1044,15 @@
       resetDeleteBtn();
       wwViewForm.hidden = true;
       if (wwViewSelect) wwViewSelect.hidden = false;
+      (wwManageBtn || wwBtn)?.focus?.();
     } else if (isManageMode) {
       e.preventDefault();
       wwManageBtn?.click();
+      wwManageBtn?.focus?.();
     } else if (document.body.dataset.showWhosWatching !== 'true' && window.location.pathname !== '/whos-watching') {
       e.preventDefault();
       closeWhosWatching();
+      wwBtn?.focus?.();
     }
   });
   if (wwFormCancel) {
@@ -1055,6 +1060,7 @@
       resetDeleteBtn();
       if (wwViewForm) wwViewForm.hidden = true;
       if (wwViewSelect) wwViewSelect.hidden = false;
+      (wwManageBtn || wwBtn)?.focus?.();
     });
   }
   if (wwProfileName) {
@@ -1356,7 +1362,7 @@
               previewBox.style.zIndex = '9999';
               previewBox.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.44s ease';
               previewBox.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.25)`;
-              previewBox.style.boxShadow = '0 24px 60px rgba(0, 0, 0, 0.9), 0 0 35px rgba(245, 179, 1, 0.45)';
+              previewBox.style.boxShadow = '0 24px 60px rgb(0 0 0 / .9), 0 0 35px color-mix(in srgb, var(--cj-accent, #95ff50) 45%, transparent)';
             }
 
             const navImg = document.getElementById('nav-profile-avatar-img');
@@ -1489,22 +1495,9 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (isHeroPinActive) {
-          cancelHeroPinChallenge();
-          e.stopPropagation();
-          return;
-        }
-        if (!settingsMenu.hidden) {
-          settingsMenu.hidden = true;
-          settingsBtn.setAttribute('aria-expanded', 'false');
-        } else if (wwModal && !wwModal.hidden) {
-          if (wwViewForm && !wwViewForm.hidden) {
-            switchView(wwViewSelect);
-          } else if (document.body.dataset.showWhosWatching !== 'true') {
-            closeWhosWatching();
-          }
-        }
+      if (e.key === 'Escape' && !settingsMenu.hidden) {
+        settingsMenu.hidden = true;
+        settingsBtn.setAttribute('aria-expanded', 'false');
       }
     });
   }

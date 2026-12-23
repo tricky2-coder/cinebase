@@ -1046,15 +1046,14 @@ body.ww-active .ww-overlay {
 
 .ww-overlay {
   position: fixed; inset: 0; z-index: 99999;
-  /* Ambient Cinema Glow (commented out for future option):
+  /* Theme-aware ambient glow matching .cj-ambient (no transform/filter/contain on .ww-overlay so #ww-pin-prompt fixed positioning stays anchored to viewport) */
   background:
-    radial-gradient(540px circle at var(--ww-glow-x, 50%) var(--ww-glow-y, 28%), rgba(245, 179, 1, var(--ww-glow-alpha, 0.06)) 0%, transparent 65%),
-    radial-gradient(circle at 50% 25%, #161622 0%, #0b0b0e 85%);
-  transition: background 0.35s ease;
-  */
-  background: radial-gradient(circle at 50% 25%, #161622 0%, #0b0b0e 85%);
+    radial-gradient(88% 72% at 50% -10%, color-mix(in srgb, var(--hue) 48%, color-mix(in srgb, var(--cj-accent) 10%, transparent)), transparent 72%),
+    radial-gradient(70% 60% at 88% 82%, color-mix(in srgb, var(--hue) 28%, transparent), transparent 70%),
+    radial-gradient(66% 56% at 14% 92%, color-mix(in srgb, var(--cj-accent) 7%, transparent), transparent 68%),
+    var(--cj-bg);
   display: flex; align-items: center; justify-content: center;
-  padding: 24px; animation: wwFadeIn .2s ease-out;
+  padding: 24px; animation: wwFadeIn .22s var(--ease, ease-out);
   overflow-y: auto;
 }
 @media (max-width: 680px) {
@@ -1066,7 +1065,7 @@ body.ww-active .ww-overlay {
   top: 0;
   left: 0;
   width: 100%;
-  padding: 28px 48px;
+  padding: 20px calc(var(--pad, 48px) * .8);
   box-sizing: border-box;
   pointer-events: none;
   z-index: 10;
@@ -1074,22 +1073,12 @@ body.ww-active .ww-overlay {
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
-.ww-top-brand {
-  font-family: 'Inter', system-ui, sans-serif;
-  font-size: 2.1rem;
-  letter-spacing: .08em;
-  color: var(--gold, #f5b301);
-  text-shadow: 0 0 24px rgba(245, 179, 1, 0.35);
-  line-height: 1;
-  display: inline-block;
+.ww-top-bar .cb-mark {
+  filter: drop-shadow(0 1px 6px rgb(0 0 0 / .45));
   pointer-events: auto;
-  transform: translate3d(0, 0, 0);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
 }
 @media (max-width: 600px) {
-  .ww-top-bar { padding: 18px 20px; }
-  .ww-top-brand { font-size: 1.6rem; }
+  .ww-top-bar { padding: 16px var(--pad, 20px); }
 }
 @keyframes wwFadeIn { from { opacity: 0; } to { opacity: 1; } }
 .ww-overlay[hidden], .ww-view[hidden], .ww-btn-delete[hidden] { display: none !important; }
@@ -1102,11 +1091,11 @@ body.ww-active .ww-overlay {
 /* View 1: Selector */
 .ww-view { width: 100%; display: flex; flex-direction: column; align-items: center; }
 .ww-main-title {
-  font-size: clamp(2.4rem, 5vw, 3.8rem); font-weight: 600;
-  color: var(--ink, #ffffff); margin: 0 0 2.5rem; letter-spacing: -0.02em; text-align: center;
+  font-size: clamp(2.2rem, 4.6vw, 3.6rem); font-weight: 700;
+  color: var(--cj-ink, #fff); margin: 0 0 2.5rem; letter-spacing: -0.035em; text-align: center;
 }
 .ww-main-sub {
-  color: var(--dim, #808080); font-size: clamp(0.95rem, 1.8vw, 1.1rem);
+  color: var(--cj-muted, rgb(255 255 255 / .66)); font-size: clamp(0.95rem, 1.8vw, 1.1rem);
   margin: 0 0 2.8rem; text-align: center;
 }
 .ww-main-sub:empty, .ww-main-sub[style*="display:none"] {
@@ -1122,7 +1111,7 @@ body.ww-active .ww-overlay {
   background: transparent; border: 0; padding: 0; cursor: pointer;
   font: inherit; appearance: none; -webkit-appearance: none; -webkit-tap-highlight-color: transparent;
   display: flex; flex-direction: column; align-items: center;
-  width: clamp(110px, 15vw, 140px); color: var(--dim, #808080);
+  width: clamp(110px, 15vw, 140px); color: var(--cj-muted, rgb(255 255 255 / .66));
   transition: color .2s ease, opacity .25s ease, transform .25s cubic-bezier(0.16, 1, 0.3, 1);
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
@@ -1130,9 +1119,9 @@ body.ww-active .ww-overlay {
   will-change: transform;
 }
 .ww-avatar-wrap {
-  width: 100%; aspect-ratio: 1; border-radius: 8px;
-  overflow: hidden; position: relative; background: #12121a;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  width: 100%; aspect-ratio: 1; border-radius: 14px;
+  overflow: hidden; position: relative; background: var(--panel-bg, rgb(255 255 255 / .05));
+  box-shadow: 0 10px 28px rgb(0 0 0 / .5);
   transition: transform 0.28s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.28s cubic-bezier(0.25, 1, 0.5, 1);
   transform: translate3d(0, 0, 0);
   -webkit-backface-visibility: hidden;
@@ -1141,13 +1130,13 @@ body.ww-active .ww-overlay {
 }
 .ww-avatar-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
 
-/* Edge overlay border: zero gap, zero squaring, hugs 8px rounded corners seamlessly */
+/* Edge overlay border hugs rounded corners seamlessly */
 .ww-avatar-wrap::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  border: 3px solid transparent;
+  border: 2.5px solid rgb(255 255 255 / .1);
   pointer-events: none;
   box-sizing: border-box;
   transition: border-color 0.25s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.25s cubic-bezier(0.25, 1, 0.5, 1);
@@ -1155,69 +1144,66 @@ body.ww-active .ww-overlay {
 }
 
 .ww-profile-name {
-  margin-top: 14px; font-size: clamp(1rem, 2vw, 1.2rem);
-  font-weight: 500; color: var(--dim, #808080);
+  margin-top: 14px; font-size: clamp(0.98rem, 1.9vw, 1.15rem);
+  font-weight: 500; color: var(--cj-muted, rgb(255 255 255 / .66));
   transition: color 0.25s ease, transform 0.25s ease;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
 }
 
-/* Hover: smooth scale & warm gold border glow matching site theme */
-.ww-profile-item:focus-visible { outline: none; }
+/* Hover: smooth scale & theme-accent glow */
+body.site .ww-profile-item:focus-visible { outline: none; }
 .ww-profile-item:hover .ww-avatar-wrap,
 .ww-profile-item:focus-visible .ww-avatar-wrap {
   transform: translateY(-4px) scale(1.05);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.75), 0 0 25px rgba(245, 179, 1, 0.35);
+  box-shadow: 0 16px 38px rgb(0 0 0 / .72), 0 0 26px color-mix(in srgb, var(--cj-accent, #95ff50) 32%, transparent);
 }
 .ww-profile-item:hover .ww-avatar-wrap::after,
 .ww-profile-item:focus-visible .ww-avatar-wrap::after {
-  border-color: var(--gold, #f5b301);
-  box-shadow: 0 0 18px rgba(245, 179, 1, 0.4);
+  border-color: var(--cj-accent, #95ff50);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--cj-accent, #95ff50) 36%, transparent);
 }
 .ww-profile-item:hover .ww-profile-name,
 .ww-profile-item:focus-visible .ww-profile-name {
-  color: var(--gold, #f5b301);
-  text-shadow: 0 0 12px rgba(245, 179, 1, 0.45);
+  color: var(--cj-ink, #fff);
 }
 
-/* Active Profile: distinct glowing gold accent */
+/* Active Profile: crisp theme accent ring */
 .ww-profile-item.active .ww-avatar-wrap::after {
-  border-color: var(--gold, #f5b301);
-  box-shadow: 0 0 0 1px var(--gold, #f5b301), 0 0 24px rgba(245, 179, 1, 0.55);
+  border-color: var(--cj-accent, #95ff50);
+  box-shadow: 0 0 0 1px var(--cj-accent, #95ff50), 0 0 24px color-mix(in srgb, var(--cj-accent, #95ff50) 44%, transparent);
 }
 .ww-profile-item.active .ww-profile-name {
-  color: var(--gold, #f5b301);
+  color: var(--cj-accent, #95ff50);
   font-weight: 600;
-  text-shadow: 0 0 14px rgba(245, 179, 1, 0.55);
 }
 .ww-profile-item.active:hover .ww-avatar-wrap::after {
-  border-color: #ffd24d;
-  box-shadow: 0 0 0 1.5px #ffd24d, 0 0 32px rgba(245, 179, 1, 0.75);
+  border-color: color-mix(in srgb, var(--cj-accent, #95ff50) 80%, #fff);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--cj-accent, #95ff50) 80%, #fff), 0 0 32px color-mix(in srgb, var(--cj-accent, #95ff50) 58%, transparent);
 }
 .ww-profile-item.active:hover .ww-avatar-wrap {
   transform: translateY(-4px) scale(1.05);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.8), 0 0 26px rgba(245, 179, 1, 0.35);
+  box-shadow: 0 18px 40px rgb(0 0 0 / .78), 0 0 28px color-mix(in srgb, var(--cj-accent, #95ff50) 36%, transparent);
 }
 .ww-profile-item.active:hover .ww-profile-name {
-  color: #ffd24d;
-  text-shadow: 0 0 18px rgba(245, 179, 1, 0.75);
+  color: color-mix(in srgb, var(--cj-accent, #95ff50) 82%, #fff);
 }
 
 /* In Manage Profiles mode: smooth unhighlighted avatars */
 .ww-grid.manage-mode .ww-profile-item.active .ww-avatar-wrap::after,
 .ww-grid.manage-mode .ww-profile-item:hover .ww-avatar-wrap::after {
-  border-color: transparent !important;
+  border-color: var(--glass-line, rgb(255 255 255 / .12)) !important;
   box-shadow: none !important;
 }
 .ww-grid.manage-mode .ww-profile-item.active .ww-avatar-wrap,
 .ww-grid.manage-mode .ww-profile-item:hover .ww-avatar-wrap {
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5) !important;
+  box-shadow: 0 10px 28px rgb(0 0 0 / .5) !important;
 }
 .ww-grid.manage-mode .ww-profile-item.active .ww-profile-name {
-  color: var(--dim, #808080) !important;
+  color: var(--cj-muted, rgb(255 255 255 / .66)) !important;
   text-shadow: none !important;
 }
 .ww-grid.manage-mode .ww-profile-item:hover .ww-profile-name {
-  color: #ffffff !important;
+  color: var(--cj-ink, #fff) !important;
   text-shadow: none !important;
 }
 
@@ -1226,18 +1212,19 @@ body.ww-active .ww-overlay {
   position: absolute;
   top: 8px;
   right: 8px;
-  background: rgba(14, 14, 20, 0.9);
-  color: var(--gold, #f5b301);
-  border: 1px solid rgba(245, 179, 1, 0.55);
-  font-size: 0.62rem;
+  background: color-mix(in srgb, var(--cj-bg, #050505) 84%, transparent);
+  color: var(--cj-accent, #95ff50);
+  border: 1px solid color-mix(in srgb, var(--cj-accent, #95ff50) 48%, transparent);
+  font-size: 0.6rem;
   font-weight: 800;
   letter-spacing: 0.08em;
-  padding: 2.5px 6.5px;
-  border-radius: 4px;
+  padding: 2.5px 7px;
+  border-radius: 999px;
   z-index: 2;
   pointer-events: none;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.7), 0 0 10px rgba(245, 179, 1, 0.25);
-  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgb(0 0 0 / .6);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
 }
 
 /* Selection Transition */
@@ -1261,12 +1248,12 @@ body.ww-active .ww-overlay {
 }
 
 .ww-profile-item.selected-hero .ww-avatar-wrap::after {
-  border-color: var(--gold, #f5b301) !important;
-  box-shadow: 0 0 0 2px var(--gold, #f5b301), 0 0 45px rgba(245, 179, 1, 0.5) !important;
+  border-color: var(--cj-accent, #95ff50) !important;
+  box-shadow: 0 0 0 2px var(--cj-accent, #95ff50), 0 0 42px color-mix(in srgb, var(--cj-accent, #95ff50) 45%, transparent) !important;
 }
 
 .ww-profile-item.selected-hero .ww-profile-name {
-  color: var(--gold, #f5b301) !important;
+  color: var(--cj-accent, #95ff50) !important;
   font-weight: 600 !important;
   transform: scale(1.06) !important;
   transition: color 0.4s ease, transform 0.4s ease !important;
@@ -1281,9 +1268,11 @@ body.ww-active .ww-overlay {
 /* Edit pencil overlay in manage mode */
 .ww-edit-overlay {
   position: absolute; inset: 0;
-  background: rgba(11, 11, 14, 0.68);
-  backdrop-filter: blur(3px);
+  background: color-mix(in srgb, var(--cj-bg, #050505) 68%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   display: flex; align-items: center; justify-content: center;
+  color: var(--cj-ink, #fff);
   opacity: 0; pointer-events: none;
   transform: scale(0.88);
   transition: opacity 0.28s cubic-bezier(0.25, 1, 0.5, 1), transform 0.28s cubic-bezier(0.25, 1, 0.5, 1);
@@ -1305,10 +1294,10 @@ body.ww-active .ww-overlay {
 /* Add Profile Box */
 .ww-add-wrap {
   display: flex; align-items: center; justify-content: center;
-  background: rgba(255, 255, 255, 0.02);
-  border: 2px dashed rgba(255, 255, 255, 0.22);
-  border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  background: var(--panel-bg, rgb(255 255 255 / .04));
+  border: 1.5px dashed color-mix(in srgb, var(--cj-accent, #fff) var(--mix-line, 0%), rgb(255 255 255 / .22));
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / .42);
   transition: transform 0.28s cubic-bezier(0.25, 1, 0.5, 1), border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
   transform: translate3d(0, 0, 0);
   will-change: transform;
@@ -1317,8 +1306,8 @@ body.ww-active .ww-overlay {
   display: none !important;
 }
 .ww-add-plus {
-  font-size: 3.2rem;
-  color: var(--dim, #808080);
+  font-size: 3rem;
+  color: var(--cj-muted, rgb(255 255 255 / .66));
   line-height: 1;
   font-weight: 200;
   transition: color 0.25s ease, transform 0.25s cubic-bezier(0.25, 1, 0.5, 1);
@@ -1326,36 +1315,42 @@ body.ww-active .ww-overlay {
 .ww-add-item:hover .ww-add-wrap,
 .ww-add-item:focus-visible .ww-add-wrap {
   border-style: solid;
-  border-color: var(--gold, #f5b301);
-  background: rgba(245, 179, 1, 0.06);
+  border-color: var(--cj-accent, #95ff50);
+  background: color-mix(in srgb, var(--cj-accent, #95ff50) 8%, transparent);
   transform: translateY(-4px) scale(1.05);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.75), 0 0 25px rgba(245, 179, 1, 0.35);
+  box-shadow: 0 16px 38px rgb(0 0 0 / .72), 0 0 26px color-mix(in srgb, var(--cj-accent, #95ff50) 30%, transparent);
 }
 .ww-add-item:hover .ww-add-plus,
 .ww-add-item:focus-visible .ww-add-plus {
-  color: var(--gold, #f5b301);
-  transform: scale(1.15);
+  color: var(--cj-accent, #95ff50);
+  transform: scale(1.12);
 }
 .ww-add-item:hover .ww-profile-name,
 .ww-add-item:focus-visible .ww-profile-name {
-  color: var(--gold, #f5b301);
+  color: var(--cj-ink, #fff);
 }
 
-/* Bottom Action Buttons */
-.ww-actions { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+/* Bottom Action Buttons (glass pill style matching .sbtn-glass) */
+.ww-actions { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
 .ww-btn-outline {
-  background: rgba(255, 255, 255, 0.04); color: var(--dim, #808080);
-  border: 1px solid rgba(255, 255, 255, 0.18); font-size: 0.92rem; font-weight: 600;
-  letter-spacing: 0.12em; padding: 11px 32px; cursor: pointer;
-  border-radius: 6px; text-transform: uppercase;
-  transition: all .2s ease;
+  background: var(--glass-bg, rgb(14 14 16 / .38));
+  color: rgb(255 255 255 / .86);
+  border: 1px solid var(--glass-line, rgb(255 255 255 / .14));
+  box-shadow: var(--glass-edge, inset 0 1px 0 rgb(255 255 255 / .07));
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  font-size: 0.84rem; font-weight: 600;
+  letter-spacing: 0.08em; padding: 12px 28px; cursor: pointer;
+  border-radius: 999px; text-transform: uppercase;
+  transition: border-color .2s ease, background .2s ease, color .2s ease, transform .18s var(--ease, ease);
 }
 .ww-btn-outline:hover {
-  color: var(--gold, #f5b301); border-color: var(--gold, #f5b301);
-  background: rgba(245, 179, 1, 0.08);
-  box-shadow: 0 0 20px rgba(245, 179, 1, 0.18);
+  color: var(--cj-accent, #95ff50);
+  border-color: color-mix(in srgb, var(--cj-accent, #95ff50) 55%, rgb(255 255 255 / .2));
+  background: color-mix(in srgb, var(--cj-accent, #95ff50) 9%, var(--fill, rgb(255 255 255 / .08)));
   transform: translateY(-1px);
 }
+.ww-btn-outline:active { transform: scale(.97); }
 
 /* View 2: Add / Edit Profile Layout - Unboxed & clean */
 .ww-form-layout {
@@ -1366,12 +1361,12 @@ body.ww-active .ww-overlay {
   display: flex; flex-direction: column; align-items: center;
 }
 .ww-avatar-preview-box {
-  width: 140px; height: 140px; border-radius: 11px; overflow: hidden;
+  width: 140px; height: 140px; border-radius: 14px; overflow: hidden;
   position: relative;
   background: transparent;
   -webkit-mask-image: -webkit-radial-gradient(white, black);
   mask-image: radial-gradient(white, black);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 14px 36px rgb(0 0 0 / .62);
   transform: translate3d(0, 0, 0);
   transition: transform 0.48s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.48s ease, opacity 0.25s ease;
 }
@@ -1379,56 +1374,60 @@ body.ww-active .ww-overlay {
   width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit;
 }
 .ww-avatar-preview-name {
-  margin-top: 10px; font-size: 0.85rem; color: var(--dim, #808080); text-align: center;
+  margin-top: 10px; font-size: 0.85rem; color: var(--cj-muted, rgb(255 255 255 / .66)); text-align: center;
 }
 
 .ww-form-main { display: flex; flex-direction: column; }
 .ww-form-heading {
-  font-size: clamp(2rem, 4vw, 2.6rem); font-weight: 600;
-  color: var(--ink, #ffffff); margin: 0 0 1.5rem; letter-spacing: -0.01em;
+  font-size: clamp(2rem, 4vw, 2.6rem); font-weight: 700;
+  color: var(--cj-ink, #fff); margin: 0 0 1.5rem; letter-spacing: -0.03em;
 }
 
 .ww-field-group { margin-bottom: 1.5rem; }
 .ww-field-label-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-.ww-field-label { font-size: 0.88rem; color: var(--dim, #a3a3a3); font-weight: 500; display: block; }
-.ww-char-count { font-size: 0.8rem; color: var(--dim, #737373); font-weight: 500; }
+.ww-field-label { font-size: 0.86rem; color: var(--cj-muted, rgb(255 255 255 / .66)); font-weight: 600; display: block; }
+.ww-char-count { font-size: 0.8rem; color: var(--cj-dim, rgb(255 255 255 / .48)); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ww-text-input {
-  width: 100%; background: #15151e; border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px; padding: 11px 14px; color: var(--ink, #ffffff);
+  width: 100%; background: var(--fill, rgb(255 255 255 / .07)); border: 1px solid var(--glass-line, rgb(255 255 255 / .12));
+  border-radius: 13px; padding: 12px 14px; color: var(--cj-ink, #fff);
   font: inherit; font-size: 0.95rem; box-sizing: border-box;
-  transition: border-color .2s, box-shadow .2s;
+  transition: border-color .2s, box-shadow .2s, background .2s;
 }
-.ww-text-input:focus {
-  outline: none; border-color: var(--gold, #f5b301); background: #1a1a26;
-  box-shadow: 0 0 0 2px rgba(245, 179, 1, 0.2);
+.ww-text-input::placeholder { color: var(--cj-dim, rgb(255 255 255 / .48)); }
+.ww-text-input:focus,
+body.site .ww-text-input:focus-visible {
+  outline: none; border-color: var(--cj-accent, #95ff50); background: var(--fill-2, rgb(255 255 255 / .11));
+  box-shadow: 0 0 0 3px var(--cj-glow-a, color-mix(in srgb, var(--cj-accent, #95ff50) 18%, transparent));
 }
 
 /* Avatar picker */
 .ww-picture-section { margin-bottom: 1.5rem; }
 .ww-avatar-search-box { position: relative; margin: 6px 0 12px; }
 .ww-avatar-search-input {
-  width: 100%; background: #15151e; border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px; padding: 10px 38px 10px 14px; color: var(--ink, #ffffff);
+  width: 100%; background: var(--fill, rgb(255 255 255 / .07)); border: 1px solid var(--glass-line, rgb(255 255 255 / .12));
+  border-radius: 999px; padding: 10px 38px 10px 16px; color: var(--cj-ink, #fff);
   font: inherit; font-size: 0.9rem; box-sizing: border-box;
-  transition: border-color .2s, box-shadow .2s;
+  transition: border-color .2s, box-shadow .2s, background .2s;
 }
-.ww-avatar-search-input::placeholder { color: var(--dim, #737373); }
-.ww-avatar-search-input:focus {
-  outline: none; border-color: var(--gold, #f5b301); background: #1a1a26;
-  box-shadow: 0 0 0 2px rgba(245, 179, 1, 0.2);
+.ww-avatar-search-input::placeholder { color: var(--cj-dim, rgb(255 255 255 / .48)); }
+.ww-avatar-search-input:focus,
+body.site .ww-avatar-search-input:focus-visible {
+  outline: none; border-color: var(--cj-accent, #95ff50); background: var(--fill-2, rgb(255 255 255 / .11));
+  box-shadow: 0 0 0 3px var(--cj-glow-a, color-mix(in srgb, var(--cj-accent, #95ff50) 18%, transparent));
 }
 .ww-search-icon {
-  position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none;
+  position: absolute; right: 14px; top: 50%; transform: translateY(-50%); pointer-events: none;
+  color: var(--cj-dim, rgb(255 255 255 / .48));
 }
-.ww-category-title { font-size: 0.86rem; color: var(--dim, #a3a3a3); font-weight: 600; margin-bottom: 8px; }
+.ww-category-title { font-size: 0.84rem; color: var(--cj-muted, rgb(255 255 255 / .66)); font-weight: 600; margin-bottom: 8px; }
 
 .ww-avatar-grid {
   display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px;
   max-height: 290px; overflow-y: auto; overflow-x: hidden; padding: 4px; box-sizing: border-box;
 }
 .ww-avatar-tile {
-  aspect-ratio: 1; border-radius: 8px; overflow: hidden; position: relative;
-  cursor: pointer; background: #12121a; border: none;
+  aspect-ratio: 1; border-radius: 10px; overflow: hidden; position: relative;
+  cursor: pointer; background: var(--panel-bg, rgb(255 255 255 / .05)); border: none;
   box-sizing: border-box;
   transform: translate3d(0, 0, 0);
   transition: transform .2s cubic-bezier(0.25, 1, 0.5, 1);
@@ -1447,30 +1446,35 @@ body.ww-active .ww-overlay {
 .ww-avatar-tile:hover {
   transform: scale(1.05);
 }
-.ww-avatar-tile:hover::after {
-  border-color: rgba(245, 179, 1, 0.65);
-  box-shadow: 0 0 10px rgba(245, 179, 1, 0.25);
+body.site .ww-avatar-tile:focus-visible { outline: none; }
+.ww-avatar-tile:hover::after,
+.ww-avatar-tile:focus-visible::after {
+  border-color: color-mix(in srgb, var(--cj-accent, #95ff50) 65%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--cj-accent, #95ff50) 24%, transparent);
 }
 .ww-avatar-tile.selected::after {
-  border-color: var(--gold, #f5b301);
-  box-shadow: 0 0 0 1px var(--gold, #f5b301), 0 0 14px rgba(245, 179, 1, 0.4);
+  border-color: var(--cj-accent, #95ff50);
+  box-shadow: 0 0 0 1px var(--cj-accent, #95ff50), 0 0 14px color-mix(in srgb, var(--cj-accent, #95ff50) 38%, transparent);
 }
 
 /* Toggles */
-.ww-divider { height: 1px; background: rgba(255, 255, 255, 0.08); margin: 18px 0; }
+.ww-divider { height: 1px; background: var(--glass-line, rgb(255 255 255 / .08)); margin: 18px 0; }
 .ww-toggle-row {
   display: flex; justify-content: space-between; align-items: flex-start;
   gap: 16px; margin-bottom: 18px;
 }
 .ww-toggle-info { flex: 1; }
-.ww-toggle-title { font-size: 0.95rem; font-weight: 500; color: var(--ink, #ffffff); }
-.ww-toggle-sub { font-size: 0.78rem; color: var(--dim, #737373); line-height: 1.4; margin-top: 3px; max-width: 440px; }
+.ww-toggle-title { font-size: 0.95rem; font-weight: 600; color: var(--cj-ink, #fff); }
+.ww-toggle-sub { font-size: 0.78rem; color: var(--cj-dim, rgb(255 255 255 / .48)); line-height: 1.4; margin-top: 3px; max-width: 440px; }
+.ww-kids-lock-notice { color: var(--cj-accent, #95ff50); font-size: 0.82rem; font-weight: 500; margin-top: 6px; }
+.ww-pin-status-text { font-size: 0.82rem; color: var(--cj-muted, rgb(255 255 255 / .66)); margin-top: 4px; }
+.ww-form-error { color: #f87171; font-size: 0.8rem; margin-top: 6px; }
 .ww-pin-link {
-  background: none; border: 0; padding: 0; color: var(--gold, #f5b301);
+  background: none; border: 0; padding: 0; color: var(--cj-accent, #95ff50);
   font-size: 0.82rem; text-decoration: underline; cursor: pointer;
   margin-top: 6px; display: inline-block; font-family: inherit; font-weight: 500;
 }
-.ww-pin-link:hover { filter: brightness(1.2); }
+.ww-pin-link:hover { filter: brightness(1.18); }
 
 /* Switch Slider */
 .ww-switch {
@@ -1480,7 +1484,7 @@ body.ww-active .ww-overlay {
 .ww-switch input { opacity: 0; width: 0; height: 0; }
 .ww-slider {
   position: absolute; cursor: pointer; inset: 0;
-  background-color: #282834; border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: var(--fill-2, rgb(255 255 255 / .16)); border: 1px solid var(--glass-line, rgb(255 255 255 / .12));
   border-radius: 24px; transition: .25s;
 }
 .ww-slider:before {
@@ -1488,12 +1492,16 @@ body.ww-active .ww-overlay {
   left: 3px; bottom: 3px; background-color: #ffffff;
   border-radius: 50%; transition: .25s;
 }
+.ww-switch input:focus-visible + .ww-slider {
+  outline: 2px solid var(--cj-accent, #95ff50);
+  outline-offset: 3px;
+}
 .ww-switch input:checked + .ww-slider {
-  background-color: var(--gold, #f5b301);
-  border-color: var(--gold, #f5b301);
+  background-color: var(--cj-accent, #95ff50);
+  border-color: var(--cj-accent, #95ff50);
 }
 .ww-switch input:checked + .ww-slider:before {
-  background-color: var(--gold-ink, #1a1400);
+  background-color: var(--cj-accent-ink, #071400);
   transform: translateX(20px);
 }
 
@@ -1510,52 +1518,51 @@ body.ww-active .ww-overlay {
 }
 .ww-pin-input::placeholder {
   letter-spacing: 0.25em;
-  color: rgba(255, 255, 255, 0.28);
+  color: rgb(255 255 255 / .28);
   font-size: 1.15rem;
 }
 
-/* Buttons Row */
+/* Buttons Row (matches .sbtn.sbtn-play & .sbtn-glass) */
 .ww-form-actions { display: flex; gap: 12px; align-items: center; margin-top: 2rem; }
 .ww-btn-save {
-  background: var(--gold, #f5b301); color: var(--gold-ink, #1a1400);
+  background: var(--cj-cta-bg, #f4f4f5); color: var(--cj-cta-ink, #050506);
   font-weight: 700; font-size: 0.95rem;
-  min-width: 112px; text-align: center;
-  padding: 10px 28px; border-radius: 6px; border: 0; cursor: pointer;
-  box-shadow: 0 4px 18px rgba(245, 179, 1, 0.35);
-  transition: background .2s ease, opacity .2s ease, filter .2s ease, transform .2s cubic-bezier(0.25, 1, 0.5, 1), box-shadow .2s ease;
+  min-width: 118px; text-align: center;
+  padding: 11px 28px; border-radius: 999px; border: 0; cursor: pointer;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .32);
+  transition: background .2s ease, opacity .2s ease, filter .2s ease, transform .18s var(--ease, ease), box-shadow .2s ease;
 }
-.ww-btn-save:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); box-shadow: 0 6px 22px rgba(245, 179, 1, 0.45); }
-.ww-btn-save:disabled {
-  opacity: 0.72; cursor: wait; transform: none;
-  box-shadow: 0 2px 10px rgba(245, 179, 1, 0.25);
-}
+.ww-btn-save:hover:not(:disabled) { filter: brightness(.95); transform: scale(1.03); }
+.ww-btn-save:active:not(:disabled) { transform: scale(.96); }
+.ww-btn-save:disabled { opacity: 0.72; cursor: wait; transform: none; }
 .ww-btn-cancel {
-  background: transparent; color: var(--ink, #ffffff); border: 1px solid rgba(255, 255, 255, 0.2);
-  font-size: 0.95rem; font-weight: 500; padding: 10px 26px;
-  border-radius: 6px; cursor: pointer; transition: all .2s cubic-bezier(0.25, 1, 0.5, 1);
+  background: var(--fill, rgb(255 255 255 / .08)); color: var(--cj-ink, #fff);
+  border: 1px solid var(--glass-line, rgb(255 255 255 / .16));
+  font-size: 0.95rem; font-weight: 500; padding: 11px 26px;
+  border-radius: 999px; cursor: pointer; transition: background .2s ease, border-color .2s ease, transform .18s var(--ease, ease);
 }
-.ww-btn-cancel:hover { border-color: rgba(255, 255, 255, 0.4); background: rgba(255, 255, 255, 0.05); }
+.ww-btn-cancel:hover { border-color: rgb(255 255 255 / .34); background: var(--fill-2, rgb(255 255 255 / .16)); }
 .ww-btn-delete {
-  background: rgba(239, 68, 68, 0.08); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.22);
-  font-size: 0.9rem; font-weight: 500; padding: 10px 22px; border-radius: 6px; cursor: pointer;
+  background: rgb(239 68 68 / .08); color: #f87171; border: 1px solid rgb(239 68 68 / .24);
+  font-size: 0.9rem; font-weight: 500; padding: 11px 22px; border-radius: 999px; cursor: pointer;
   margin-left: auto; transition: all .2s cubic-bezier(0.25, 1, 0.5, 1);
   display: inline-flex; align-items: center; justify-content: center;
   user-select: none;
 }
 .ww-btn-delete:hover {
-  background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.4);
+  background: rgb(239 68 68 / .16); border-color: rgb(239 68 68 / .42);
   color: #f87171; transform: translateY(-1px);
 }
 .ww-btn-delete.confirming {
   background: #8e1c21 !important;
   color: #ffffff !important;
-  border-color: rgba(239, 68, 68, 0.5) !important;
+  border-color: rgb(239 68 68 / .5) !important;
   font-weight: 500 !important;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), 0 0 10px rgba(185, 28, 28, 0.25) !important;
+  box-shadow: 0 4px 14px rgb(0 0 0 / .55), 0 0 10px rgb(185 28 28 / .25) !important;
 }
 .ww-btn-delete.confirming:hover {
   background: #9d2026 !important;
-  border-color: rgba(239, 68, 68, 0.7) !important;
+  border-color: rgb(239 68 68 / .7) !important;
   transform: translateY(-1px);
 }
 .ww-btn-delete:disabled {
@@ -1574,39 +1581,40 @@ body.ww-active .ww-overlay {
   position: absolute;
   bottom: 8px;
   right: 8px;
-  background: rgba(14, 14, 20, 0.92);
-  border: 1.5px solid rgba(245, 179, 1, 0.6);
+  background: color-mix(in srgb, var(--cj-bg, #050505) 84%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--cj-accent, #95ff50) 56%, transparent);
   border-radius: 50%;
   width: 30px;
   height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--gold, #f5b301);
+  color: var(--cj-accent, #95ff50);
   z-index: 2;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.75), 0 0 12px rgba(245, 179, 1, 0.3);
+  box-shadow: 0 4px 14px rgb(0 0 0 / .7), 0 0 12px color-mix(in srgb, var(--cj-accent, #95ff50) 26%, transparent);
   pointer-events: none;
-  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   transition: transform 0.25s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.25s ease;
 }
 .ww-profile-item:hover .ww-lock-badge {
   transform: scale(1.1);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.8), 0 0 18px rgba(245, 179, 1, 0.5);
+  box-shadow: 0 4px 16px rgb(0 0 0 / .8), 0 0 18px color-mix(in srgb, var(--cj-accent, #95ff50) 45%, transparent);
 }
 .ww-kids-badge {
   position: absolute;
   top: 8px;
   left: 8px;
-  background: linear-gradient(135deg, #f5b301 0%, #e59800 100%);
-  color: #0b0b0e;
-  font-size: 0.68rem;
+  background: linear-gradient(135deg, var(--cj-accent, #95ff50) 0%, color-mix(in srgb, var(--cj-accent, #95ff50) 85%, #000) 100%);
+  color: var(--cj-accent-ink, #071400);
+  font-size: 0.65rem;
   font-weight: 900;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.1em;
   padding: 3px 8px;
-  border-radius: 4px;
+  border-radius: 999px;
   z-index: 2;
   pointer-events: none;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.7), 0 0 12px rgba(245, 179, 1, 0.4);
+  box-shadow: 0 3px 10px rgb(0 0 0 / .55), 0 0 12px color-mix(in srgb, var(--cj-accent, #95ff50) 32%, transparent);
   text-transform: uppercase;
 }
 
@@ -1621,7 +1629,6 @@ body.ww-active .ww-overlay {
   from { opacity: 0; transform: translateY(12px) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-
 
 /* In-place Center PIN Prompt (seamless floating under hero, NO boxed card) */
 .ww-pin-prompt {
@@ -1648,13 +1655,14 @@ body.ww-active .ww-overlay {
 }
 .ww-pin-prompt-title {
   font-size: clamp(1.4rem, 2.5vw, 1.8rem);
-  font-weight: 600;
-  color: var(--ink, #ffffff);
+  font-weight: 700;
+  letter-spacing: -.025em;
+  color: var(--cj-ink, #fff);
   margin: 0 0 6px;
 }
 .ww-pin-prompt-sub {
   font-size: 0.92rem;
-  color: var(--dim, #a3a3a3);
+  color: var(--cj-muted, rgb(255 255 255 / .66));
   margin: 0 0 20px;
 }
 .ww-pin-prompt .ww-pin-boxes {
@@ -1666,23 +1674,27 @@ body.ww-active .ww-overlay {
 .ww-pin-prompt .ww-pin-digit {
   width: 52px;
   height: 60px;
-  background: rgba(18, 18, 26, 0.85);
-  border: 2px solid rgba(255, 255, 255, 0.18);
-  border-radius: 8px;
-  color: var(--gold, #f5b301);
+  background: var(--panel-bg, rgb(255 255 255 / .06));
+  border: 1.5px solid var(--glass-line, rgb(255 255 255 / .18));
+  border-radius: 12px;
+  color: var(--cj-accent, #95ff50);
   font-size: 2rem;
   font-weight: 700;
   text-align: center;
   outline: none;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   transition: border-color .2s, box-shadow .2s, background .2s;
 }
-.ww-pin-prompt .ww-pin-digit:focus {
-  border-color: var(--gold, #f5b301);
-  box-shadow: 0 0 0 3px rgba(245, 179, 1, 0.3);
-  background: #1c1c28;
+.ww-pin-prompt .ww-pin-digit:focus,
+body.site .ww-pin-prompt .ww-pin-digit:focus-visible {
+  outline: none;
+  border-color: var(--cj-accent, #95ff50);
+  box-shadow: 0 0 0 3px var(--cj-glow-a, color-mix(in srgb, var(--cj-accent, #95ff50) 24%, transparent));
+  background: var(--fill-2, rgb(255 255 255 / .12));
 }
 .ww-pin-prompt .ww-pin-error {
-  color: #ef4444;
+  color: #f87171;
   font-size: 0.9rem;
   font-weight: 500;
   margin-bottom: 16px;
@@ -1691,8 +1703,8 @@ body.ww-active .ww-overlay {
   margin-top: 4px;
 }
 .ww-pin-prompt .ww-btn-outline {
-  font-size: 0.88rem;
-  padding: 9px 28px;
+  font-size: 0.84rem;
+  padding: 10px 28px;
 }
 @keyframes pinShake {
   0%, 100% { transform: translateX(0); }
@@ -1705,10 +1717,11 @@ body.ww-active .ww-overlay {
 
 /* PIN input group in profile edit form */
 .ww-pin-form-group {
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
+  background: var(--panel-bg, rgb(255 255 255 / .05));
+  border: 1px solid var(--glass-line, rgb(255 255 255 / .1));
+  border-radius: 13px;
   padding: 14px 16px;
+  margin-top: 10px;
 }
 
 /* ---------- Cast / Actor Detail Page ---------- */

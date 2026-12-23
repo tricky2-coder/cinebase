@@ -2,8 +2,14 @@
 (() => {
   const root = document.documentElement;
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
-  root.dataset.cjTheme = get('cb_cj_theme') || 'default';
+  const theme = get('cb_cj_theme') || 'default';
+  root.dataset.cjTheme = theme;
   root.dataset.cjMotion = get('cb_cj_motion') || 'normal';
+  const tc = { default: '#050506', gold: '#0b0701', ocean: '#01070f', emerald: '#010a06', purple: '#070311' }[theme];
+  if (tc) {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', tc);
+  }
   // Christmas look: an admin allows it for the site, then each person can switch it off for themselves
   if (root.hasAttribute('data-xmas-allowed') && get('cb_xmas') !== 'off') root.dataset.xmas = 'on';
   // Lets the server work out what "today" is for this visitor (calendar)

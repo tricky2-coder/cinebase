@@ -1,8 +1,10 @@
 <!-- Netflix-Style Who's Watching & Profile Management Modal -->
 <div class="ww-overlay" id="whos-watching-modal" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? '' : 'hidden' %>>
+  <% if (typeof standalone === 'undefined' || !standalone) { %>
   <header class="ww-top-bar">
     <span class="cb-mark">CB</span>
   </header>
+  <% } %>
   <div class="ww-container">
     
     <!-- View 1: Who's watching? / Manage Profiles -->
@@ -31,7 +33,7 @@
                 </div>
               <% } %>
               <div class="ww-edit-overlay">
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                   <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                 </svg>
@@ -56,7 +58,7 @@
               </div>
             <% } %>
             <div class="ww-edit-overlay">
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
                 <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
               </svg>
@@ -114,7 +116,7 @@
               <!-- Search across all avatars -->
               <div class="ww-avatar-search-box">
                 <input type="text" id="ww-avatar-search-input" class="ww-avatar-search-input" placeholder="Search characters and titles across all avatars" autocomplete="off">
-                <svg class="ww-search-icon" width="16" height="16" fill="none" stroke="#737373" stroke-width="2" viewBox="0 0 24 24">
+                <svg class="ww-search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
               </div>
@@ -137,7 +139,7 @@
                 <div class="ww-toggle-info">
                   <div class="ww-toggle-title">Kids profile</div>
                   <div class="ww-toggle-sub">Only show titles rated for kids and family.</div>
-                  <div class="ww-kids-lock-notice" id="ww-kids-lock-notice" style="display:none; color: #f5b301; font-size: 0.82rem; font-weight: 500; margin-top: 6px;"></div>
+                  <div class="ww-kids-lock-notice" id="ww-kids-lock-notice" style="display:none;"></div>
                 </div>
                 <label class="ww-switch">
                   <input type="checkbox" id="ww-is-kids">
@@ -150,7 +152,7 @@
                 <div class="ww-toggle-info">
                   <div class="ww-toggle-title">Lock with a PIN</div>
                   <div class="ww-toggle-sub">Require a 4-digit PIN to access this profile.</div>
-                  <div class="ww-pin-status-text" id="ww-pin-status-text" style="font-size: 0.82rem; color: #a3a3a3; margin-top: 4px;"></div>
+                  <div class="ww-pin-status-text" id="ww-pin-status-text"></div>
                   
                   <div class="ww-pin-form-group" id="ww-pin-form-group" style="display:none; margin-top: 10px;">
                     <!-- Old PIN field (only when changing or disabling an existing PIN) -->
@@ -165,7 +167,7 @@
                       <input type="password" id="ww-pin-input" class="ww-text-input ww-pin-input" maxlength="4" placeholder="••••" pattern="\d{4}" inputmode="numeric" autocomplete="new-password">
                     </div>
 
-                    <div class="ww-form-error" id="ww-pin-form-error" style="display:none; color: #f87171; font-size: 0.8rem; margin-top: 6px;"></div>
+                    <div class="ww-form-error" id="ww-pin-form-error" style="display:none;"></div>
                   </div>
                   
                   <button type="button" class="ww-pin-link" id="btn-ww-pin-change" style="display:none;">Change PIN</button>
@@ -206,4 +208,4 @@
     </div>
   </div>
 </div>
-<script id="ww-init-data" type="application/json"><%- JSON.stringify({ profiles: (typeof userProfiles !== 'undefined' && userProfiles ? userProfiles : []), activeProfileId: (typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : null) }) %></script>
+<script id="ww-init-data" type="application/json"><%- JSON.stringify({ profiles: (typeof userProfiles !== 'undefined' && userProfiles ? userProfiles : []), activeProfileId: (typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : null) }).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %></script>

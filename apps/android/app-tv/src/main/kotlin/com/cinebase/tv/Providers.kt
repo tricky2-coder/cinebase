@@ -14,8 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.*
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -148,9 +146,7 @@ internal fun ProviderPage(provider: Provider, container: AppContainer, open: (Ca
         val header = maxHeight * HeaderFraction
         val shelfHeight = (maxHeight - header) / 2
         Box(Modifier.fillMaxWidth().height(270.dp)) {
-            Crossfade(hero, animationSpec = tween(if (LocalReducedMotion.current) 0 else 240), label = "provider backdrop") {
-                RemoteImage(it, null, Modifier.fillMaxSize())
-            }
+            BrowseBackdrop(hero, Modifier.fillMaxSize(), Alignment.Center)
             Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
                 listOf(CineColors.Background, Color.Transparent))).background(Brush.verticalGradient(
                 listOf(Color.Transparent, CineColors.Background))))

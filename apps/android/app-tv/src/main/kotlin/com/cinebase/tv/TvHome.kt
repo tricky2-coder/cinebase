@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.font.FontWeight
@@ -330,33 +331,82 @@ internal fun ShelfViewport(list: LazyListState, index: Int, modifier: Modifier =
 }
 
 @Composable
+internal fun BrowseBackdrop(url: String?, modifier: Modifier, alignment: Alignment = Alignment.TopCenter) {
+    // Blend just the incoming bitmap, without two translucent 4K compositing layers.
+    // Hold the previous image until Coil supplies a complete replacement.
+    val context = LocalContext.current
+    val reduced = LocalReducedMotion.current
+    var base by remember { mutableStateOf<ImageBitmap?>(null) }
+    var incoming by remember { mutableStateOf<ImageBitmap?>(null) }
+    val blend = remember { Animatable(0f) }
+    LaunchedEffect(url, reduced) {
+        if (url == null) return@LaunchedEffect
+        val result = context.imageLoader.execute(ImageRequest.Builder(context)
+            .data(url).size(1280, 720).build())
+        val bitmap = (result.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        val next = bitmap.asImageBitmap()
+        if (base != null && !reduced) {
+            blend.snapTo(0f)
+            incoming = next
+            try {
+                blend.animateTo(1f, tween(230))
+            } finally {
+                // If focus changes during the dissolve, retain the more visible image.
+                if (blend.value >= .5f) base = next
+                incoming = null
+            }
+        } else {
+            base = next
+        }
+    }
+    // Read all animation state in draw. Crop the source to the visible strip
+    // rather than scaling a full-screen texture into a clipped 4K layer.
+    Canvas(modifier) {
+        val dst = IntSize(size.width.toInt(), size.height.toInt())
+        if (dst.width == 0 || dst.height == 0) return@Canvas
+        fun drawBackdrop(image: ImageBitmap, opacity: Float) {
+            val original = IntSize(image.width, image.height)
+            val scale = minOf(image.width / size.width, image.height / size.height)
+            val crop = IntSize((size.width * scale).toInt().coerceIn(1, image.width),
+                (size.height * scale).toInt().coerceIn(1, image.height))
+            drawImage(image, srcOffset = alignment.align(crop, original, layoutDirection),
+                srcSize = crop, dstSize = dst, alpha = opacity)
+        }
+        base?.let { drawBackdrop(it, 1f) }
+        incoming?.let { drawBackdrop(it, blend.value) }
+    }
+}
+
+@Composable
 private fun HomeArtwork(browsing: Boolean, browseArt: State<String?>, slide: CatalogItem?,
                         slides: List<CatalogItem>, index: Int, reduced: Boolean) {
     val context = LocalContext.current
-    val heroUrl = if (browsing) browseArt.value else Images.hero(slide?.backdropUrl ?: slide?.posterUrl)
+    val heroUrl = Images.hero(slide?.backdropUrl ?: slide?.posterUrl)
     var artwork by remember { mutableStateOf(heroUrl) }
     LaunchedEffect(heroUrl, browsing, index, slides) {
         suspend fun warm(url: String?) {
             if (url != null) context.imageLoader.execute(ImageRequest.Builder(context)
                 .data(url).size(1280, 720).build())
         }
-        if (heroUrl == null) return@LaunchedEffect
+        if (browsing || heroUrl == null) return@LaunchedEffect
         warm(heroUrl)
         artwork = heroUrl
-        if (!browsing && slides.size > 1) {
+        if (slides.size > 1) {
             val next = slides[(index + 1) % slides.size]
             warm(Images.hero(next.backdropUrl ?: next.posterUrl))
         }
     }
     Box(Modifier.fillMaxWidth().fillMaxHeight(if (browsing) .48f else 1f)) {
-        AnimatedContent(artwork, transitionSpec = {
-            val ms = if (reduced) 0 else if (browsing) 240 else 520
-            (fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = if (reduced || browsing) 1f else 1.035f))
+        if (browsing) {
+            BrowseBackdrop(browseArt.value ?: artwork, Modifier.fillMaxSize())
+        } else AnimatedContent(artwork, transitionSpec = {
+            val ms = if (reduced) 0 else 520
+            (fadeIn(tween(ms)) + scaleIn(tween(ms), initialScale = if (reduced) 1f else 1.035f))
                 .togetherWith(fadeOut(tween(ms / 5, delayMillis = ms * 4 / 5)))
         }, label = "hero") { url ->
             coil.compose.AsyncImage(remember(url) { ImageRequest.Builder(context).data(url)
                 .size(1280, 720).build() }, null, Modifier.fillMaxSize(),
-                alignment = if (browsing) Alignment.TopCenter else Alignment.Center, contentScale = ContentScale.Crop)
+                alignment = Alignment.Center, contentScale = ContentScale.Crop)
         }
         if (!browsing) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
             0f to Color(0xF509090D), .52f to Color(0xB809090D), .90f to Color.Transparent)))
@@ -417,17 +467,31 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
     val cardHeight = (shelfHeight - 68.dp).coerceAtLeast(84.dp)
     val landscapeWidth = cardHeight * (16f / 9f)
     val cardWidth = if (resume) landscapeWidth else cardHeight * (2f / 3f)
-    // Warm the next resume tile off the input path, before it enters the viewport.
-    LaunchedEffect(state, row.items, resume, cardWidth, cardHeight) {
-        if (resume) snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
-            .collect { last ->
-                val next = last?.let { row.items.getOrNull(it + 1) } ?: return@collect
-                val ref = next.ref ?: return@collect
-                if (next.landscapeUrl() == null) withContext(Dispatchers.IO) { container.catalog.prefetchTitle(ref) }
-                val url = Images.backdrop(next.landscapeUrl() ?: container.catalog.cachedTitle(ref)?.item?.backdropUrl)
-                if (url != null) context.imageLoader.enqueue(ImageRequest.Builder(context).data(url)
-                    .size(with(pixels) { cardWidth.roundToPx() }, with(pixels) { cardHeight.roundToPx() }).build())
+    val imageWidth = with(pixels) { cardWidth.roundToPx() }
+    val imageHeight = with(pixels) { cardHeight.roundToPx() }
+    // Keep a small look-ahead on the active row only. Cancel obsolete loads after
+    // reversing direction or leaving the row, and decode at the displayed size.
+    val rowActive = remember { mutableStateOf(false) }
+    LaunchedEffect(state, row.items, resume, imageWidth, imageHeight) {
+        snapshotFlow {
+            if (!rowActive.value) null else {
+                val visible = state.layoutInfo.visibleItemsInfo
+                if (state.lastScrolledBackward) visible.firstOrNull()?.index?.let { it - 1 }
+                else visible.lastOrNull()?.index?.let { it + 1 }
             }
+        }.collectLatest { index ->
+            val next = index?.let(row.items::getOrNull) ?: return@collectLatest
+            val path = if (resume) {
+                val ref = next.ref ?: return@collectLatest
+                next.landscapeUrl() ?: withContext(Dispatchers.IO) {
+                    container.catalog.prefetchTitle(ref)
+                    container.catalog.cachedTitle(ref)?.item?.backdropUrl
+                }
+            } else next.posterUrl
+            val url = Images.backdrop(path) ?: return@collectLatest
+            context.imageLoader.execute(ImageRequest.Builder(context).data(url)
+                .size(imageWidth, imageHeight).scale(coil.size.Scale.FILL).build())
+        }
     }
     val target = remember { FocusRequester() }
     val selected = row.items.indexOfFirst { it.key == restore }
@@ -440,7 +504,8 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
         }
     }
     Text(row.name, Modifier.padding(start = 22.dp), fontSize = 16.sp, lineHeight = 21.sp, maxLines = 1, fontFamily = FontFamily.SansSerif, letterSpacing = (-.4).sp, fontWeight = FontWeight.Bold)
-    LazyRow(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
+    LazyRow(Modifier.fillMaxWidth().onFocusChanged { rowActive.value = it.hasFocus }.focusGroup(),
+        state = state, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         itemsIndexed(row.items) { i, item ->
             val interaction = remember { MutableInteractionSource() }
@@ -453,24 +518,23 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
             // Keep motion continuous even at the ends of a rail, where the list
             // can no longer scroll. Drive only the existing layer and outline.
             val focusMotion = remember(item.key) { Animatable(0f) }
-            LaunchedEffect(item.key, reduced) {
-                snapshotFlow { focused }.collectLatest { current ->
-                    val target = if (current) 1f else 0f
-                    if (reduced) focusMotion.snapTo(target)
-                    else focusMotion.animateTo(target, tween(if (current) 155 else 115, easing = LinearOutSlowInEasing))
-                }
-            }
-            // Ignore transient D-pad stops, including revisits with cached backdrops.
             var resting by remember(item.key) { mutableStateOf(false) }
             LaunchedEffect(item.key, reduced) {
                 snapshotFlow { focused }.collectLatest { current ->
-                    if (current && !reduced) {
-                        val now = android.os.SystemClock.uptimeMillis()
-                        val interval = now - lastArrival.longValue
-                        lastArrival.longValue = now
-                        delay(if (interval < 260) 170 else 80)
+                    coroutineScope {
+                        val target = if (current) 1f else 0f
+                        if (reduced) focusMotion.snapTo(target)
+                        else if (focusMotion.value != target) launch {
+                            focusMotion.animateTo(target, tween(if (current) 185 else 115, easing = LinearOutSlowInEasing))
+                        }
+                        if (current && !reduced) {
+                            val now = android.os.SystemClock.uptimeMillis()
+                            val interval = now - lastArrival.longValue
+                            lastArrival.longValue = now
+                            delay(if (interval < 260) 160 else 110)
+                        }
+                        resting = current
                     }
-                    resting = current
                 }
             }
             val reveal by animateFloatAsState(if (resting) 1f else 0f,
@@ -516,7 +580,7 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
                 if (overflow > 0) state.animateScrollBy(overflow, tween(if (reduced) 0 else 230, easing = FastOutSlowInEasing))
             }
             val cardFocus = remember { FocusRequester() }
-            val shape = RoundedCornerShape(8.dp)
+            val cardShape = remember { RoundedCornerShape(8.dp) }
             Row(verticalAlignment = Alignment.Top) {
                 if (ranked) {
                     val number = (i + 1).toString()
@@ -553,9 +617,9 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
                             val scale = if (reduced || resume) 1f else 1f + focusMotion.value * .022f
                             scaleX = scale
                             scaleY = scale
+                            shape = cardShape
+                            clip = true
                         }
-                        .clip(shape)
-                        .background(CineColors.SurfaceRaised)
                         .drawWithContent {
                             drawContent()
                             if (focused || focusMotion.value > 0f) {
@@ -569,11 +633,21 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
                     ) {
                         // Measure the artwork once. Animate the viewport, never the image or text layout.
                         Box(Modifier.requiredSize(landscapeWidth, cardHeight), contentAlignment = Alignment.Center) {
-                            val image = if (resume) Images.backdrop(art.landscapeUrl()) else Images.backdrop(item.posterUrl)
-                            val fallback = if (resume) Images.backdrop(item.posterUrl) else Images.hero(item.backdropUrl)
-                            RemoteImage(image ?: fallback, item.title,
-                                Modifier.requiredSize(cardWidth, cardHeight),
-                                if (image == null) ContentScale.Fit else ContentScale.Crop)
+                            val image = remember(art, resume) {
+                                if (resume) Images.backdrop(art.landscapeUrl()) else Images.backdrop(item.posterUrl)
+                            }
+                            val model = remember(image, item, imageWidth, imageHeight) {
+                                val fallback = if (resume) Images.backdrop(item.posterUrl) else Images.hero(item.backdropUrl)
+                                ImageRequest.Builder(context).data(image ?: fallback)
+                                    .size(imageWidth, imageHeight).crossfade(false).build()
+                            }
+                            val placeholder = remember { ColorPainter(CineColors.SurfaceRaised) }
+                            coil.compose.AsyncImage(model, item.title,
+                                Modifier.requiredSize(cardWidth, cardHeight).drawWithContent {
+                                    if (expand < 1f) drawContent()
+                                },
+                                placeholder = placeholder, error = placeholder,
+                                contentScale = if (image == null) ContentScale.Fit else ContentScale.Crop)
                             wideUrl?.let { url ->
                                 coil.compose.AsyncImage(remember(url) { ImageRequest.Builder(context)
                                     .data(url).size(1280, 720).build() }, null,

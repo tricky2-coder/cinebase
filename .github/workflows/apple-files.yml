@@ -1,0 +1,49 @@
+name: Apple app files
+
+# Builds the iPhone and iPad app as two files, without testing it:
+#   CineBase-browser.zip  for services that show a simulator in the browser
+#   CineBase-ipad.ipa     for a real iPhone or iPad. Not signed: the tool that installs it signs it with your own Apple account
+on:
+  push:
+    branches: [ios-ipad-and-apple-tv]
+    paths: ['apps/apple/iOS/**', 'apps/apple/Shared/**', 'apps/apple/Config/**', 'apps/apple/CineBase.xcodeproj/**', '.github/workflows/apple-files.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-files-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  files:
+    name: ${{ matrix.file }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { file: CineBase-browser.zip, destination: generic/platform=iOS Simulator, folder: Release-iphonesimulator }
+          - { file: CineBase-ipad.ipa, destination: generic/platform=iOS, folder: Release-iphoneos }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        working-directory: apps/apple
+        run: |
+          xcodebuild build -project CineBase.xcodeproj -scheme CineBase -configuration Release -destination '${{ matrix.destination }}' \
+            -derivedDataPath files ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=${{ matrix.folder == 'Release-iphoneos' && 'NO' || 'YES' }} \
+            COMPILER_INDEX_STORE_ENABLE=NO > files.log 2>&1 || { grep -E "error:" files.log | sort -u | head -20 | sed 's/^/::error title=${{ matrix.file }}::/'; tail -5 files.log; exit 1; }
+      - name: Pack
+        working-directory: apps/apple/files/Build/Products/${{ matrix.folder }}
+        run: |
+          out="$GITHUB_WORKSPACE/${{ matrix.file }}"
+          case "$out" in
+            *.ipa) mkdir Payload && cp -R CineBase.app Payload/ && zip -qry "$out" Payload ;;
+            *) zip -qry "$out" CineBase.app ;;
+          esac
+          p=CineBase.app/Info.plist; get() { plutil -extract "$1" raw "$p"; }
+          echo "::notice title=${{ matrix.file }}::$(du -h "$out" | cut -f1), $(lipo -archs CineBase.app/CineBase), from iOS $(get MinimumOSVersion), devices $(plutil -extract UIDeviceFamily json -o - "$p"), $(get CFBundleIdentifier), server $(get CineBaseServer), sha256 $(shasum -a 256 "$out" | cut -c1-64)"
+      - uses: actions/upload-artifact@v7
+        with: { path: "${{ matrix.file }}", archive: false, if-no-files-found: error, retention-days: 30 }

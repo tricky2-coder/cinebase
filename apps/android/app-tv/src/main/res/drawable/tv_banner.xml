@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320x180dp launcher banner (required for Android TV). Placeholder art: dark card, red play mark,
+     and a film-strip bar. Replace with a designed PNG banner before publishing. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#FF0B0B0E" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#FF16161C" android:pathData="M0,140h320v40h-320z" />
+    <path android:fillColor="#FF2A2A33"
+        android:pathData="M12,152h16v16h-16zM44,152h16v16h-16zM76,152h16v16h-16zM108,152h16v16h-16zM140,152h16v16h-16zM172,152h16v16h-16zM204,152h16v16h-16zM236,152h16v16h-16zM268,152h16v16h-16zM300,152h16v16h-16z" />
+    <path android:fillColor="#FFE50914" android:pathData="M135,35L135,105L195,70Z" />
+</vector>

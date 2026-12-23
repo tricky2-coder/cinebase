@@ -1,4 +1,4 @@
-<%# items: titles this profile has started. Fixed 16:9 widescreen cards — stays the exact same size & position before and on hover (no popping window). %>
+<%# items: titles this profile has started. Fixed 16:9 widescreen cards ("tablets"); desktop hover opens the floating card matching Cinejoy Continue Watching without overlapping the row heading. %>
 <% items.forEach(c => {
   const ep = c.type !== 'Movie' && c.episode ? (c.type === 'Anime' ? `Episode ${c.episode}` : `S${c.season || 1} E${c.episode}`) : '';
   const left = c.duration_seconds > 0 ? Math.max(0, Math.round((c.duration_seconds - c.progress_seconds) / 60)) : 0;
@@ -12,9 +12,13 @@
 %>
 <article class="cw-item" data-cw-card
          data-info="<%= c.href %>"
+         data-cw-watch="<%= watch %>"
          data-cw-backdrop="<%= c.backdrop_url || '' %>"
          data-cw-title="<%= c.title %>"
          data-cw-poster="<%= c.poster_url || '' %>"
+         data-cw-pct="<%= pct %>"
+         data-cw-left="<%= leftText %>"
+         data-cw-facts="<%= facts %>"
          data-cw-type="<%= mediaType %>"
          data-cw-id="<%= mediaId %>">
   <div class="cw-media">
@@ -29,20 +33,6 @@
         <span class="cw-progress"><i style="width:<%= pct %>%"></i></span>
       <% } %>
     </a>
-
-    <div class="cw-actions">
-      <a href="<%= watch %>" class="sbtn sbtn-play cw-resume"><%- icon('play', 14) %><span>Resume</span></a>
-      <a href="<%= c.href %>" class="sbtn sbtn-glass cw-act-ic" title="More info" aria-label="More info"><%- icon('info', 16) %></a>
-      <% if (mediaType && mediaId) { %>
-      <button type="button" class="sbtn sbtn-glass cw-act-ic cw-save" title="Add to My List" aria-label="Add to My List"
-              data-cw-save
-              data-media-type="<%= mediaType %>"
-              data-media-id="<%= mediaId %>"
-              data-title="<%= c.title %>"
-              data-poster="<%= c.poster_url || '' %>"
-              data-href="<%= c.href %>"><%- icon('plus', 16) %></button>
-      <% } %>
-    </div>
   </div>
 
   <a class="cw-meta" href="<%= watch %>">

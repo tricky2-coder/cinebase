@@ -291,7 +291,7 @@ body.is-watch > :is(.cj-hdr, .s-foot, .cj-top-btn, .cj-ambient, .cj-dock-nav, .c
   .watch .player:has(.wp-invite) ~ .w-eps { display: none; }
 }
 
-/* ---------- Continue Watching (fixed 16:9 widescreen cards — zero popping/resizing) ---------- */
+/* ---------- Continue Watching (fixed 16:9 widescreen tablets; hover opens floating card via cards.js) ---------- */
 [data-cw] .track[data-cw-list] { grid-auto-columns: clamp(268px, 24vw, 356px); gap: 16px; }
 [data-cw] .grid[data-cw-list] { grid-template-columns: repeat(auto-fill, minmax(min(276px, 100%), 1fr)); gap: 24px 16px; }
 .row-body:has(> .track > .cw-item) > .arrow { top: calc(16px + clamp(268px, 24vw, 356px) * 9 / 32); }
@@ -304,13 +304,7 @@ body.is-watch > :is(.cj-hdr, .s-foot, .cj-top-btn, .cj-ambient, .cj-dock-nav, .c
 .cw-img.is-portrait { object-fit: contain; object-position: center; }
 .cw-progress { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; height: 4px; background: rgb(255 255 255 / .24); }
 .cw-progress i { display: block; height: 100%; background: var(--cj-accent); border-radius: 0 99px 99px 0; }
-.cw-actions { position: absolute; inset: 0; z-index: 3; display: flex; align-items: flex-end; gap: 8px; padding: 12px; background: linear-gradient(transparent 32%, rgb(5 5 8 / .84)); opacity: 0; pointer-events: none; transition: opacity .18s ease; }
-.cw-item:is(:hover, :focus-within) .cw-media { box-shadow: 0 0 0 1.5px rgb(255 255 255 / .36), 0 12px 28px rgb(0 0 0 / .5); }
-.cw-item:is(:hover, :focus-within) .cw-actions { opacity: 1; pointer-events: auto; }
-.cw-item:is(:hover, :focus-within) .cw-progress { opacity: 0; }
-.cw-resume { height: 36px; min-width: 0; padding: 0 15px; font-size: 13px; gap: 6px; }
-.cw-act-ic { width: 36px; height: 36px; padding: 0; border-radius: 999px; flex: none; }
-.cw-act-ic.is-saved { color: var(--cj-accent); border-color: var(--cj-accent); }
+.cw-item:focus-within .cw-media { box-shadow: 0 0 0 1.5px rgb(255 255 255 / .36), 0 12px 28px rgb(0 0 0 / .5); }
 .cw-meta { display: flex; flex-direction: column; gap: 2px; padding: 0 2px; min-width: 0; text-decoration: none; }
 .cw-meta b { font: 700 15px/20px 'Inter', system-ui, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cw-meta small { font-size: 13px; line-height: 18px; color: var(--cj-muted); font-variant-numeric: tabular-nums; }
@@ -322,7 +316,6 @@ body.is-watch > :is(.cj-hdr, .s-foot, .cj-top-btn, .cj-ambient, .cj-dock-nav, .c
 .is-editing .cw-x { display: grid; animation: cwIn .2s var(--ease); }
 .cw-x:is(:hover, :focus-visible) { background: #e5484d; transform: scale(1.08); }
 .is-editing .cw-item .cw-img { filter: brightness(.45); }
-.is-editing .cw-item .cw-actions { display: none !important; }
 .is-editing .cw-item .cw-link { cursor: default; }
 @media (max-width: 600px) {
   [data-cw] .track[data-cw-list] { grid-auto-columns: clamp(238px, 72vw, 290px); }

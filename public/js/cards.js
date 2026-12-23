@@ -1,5 +1,4 @@
-// The slideshow at the top of a page, and in-place 16:9 Continue Watching artwork/watchlist hydration.
-// No popping floating window on Continue Watching — cards stay the exact same size & position before and on hover.
+// The slideshow at the top of a page, Continue Watching 16:9 artwork hydration, and the floating hover card.
 (() => {
   const calm = () => document.documentElement.dataset.cjMotion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -43,7 +42,7 @@
     setTimeout(() => ready(slides[1]), 2500);
   }
 
-  // ---------- Continue Watching: fixed 16:9 widescreen artwork + in-place My List toggle ----------
+  // ---------- Continue Watching: fixed 16:9 widescreen artwork hydration ----------
   const wideCache = new Map();
   const fetchWide = info => {
     const [, kind, id] = (info || '').match(/^\/(m|tv|a)\/(\d+)$/) || [];
@@ -81,6 +80,7 @@
             if (!card.isConnected) return;
             img.src = url;
             if (fill) fill.src = url;
+            card.dataset.cwBackdrop = url;
           };
           pre.src = url;
         });
@@ -89,64 +89,201 @@
   };
   hydrateCwCards();
 
-  // Re-hydrate if Continue Watching cards are restored/reloaded
   document.querySelectorAll('[data-cw-list]').forEach(list => {
     new MutationObserver(() => hydrateCwCards(list)).observe(list, { childList: true });
   });
 
-  // In-place "+" / "✓" My List toggle on Continue Watching cards (no popping window)
-  const PLUS = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-  const CHECK = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+  // ---------- Continue Watching floating hover card (keeps idle 16:9 tablet, never overlaps heading) ----------
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    const CARD = '[data-cw]:not(.is-editing) .cw-item';
+    const OPEN_DELAY = 220, CLOSE_DELAY = 140;
+    const PLUS = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+    const CHECK = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+    const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
 
-  document.addEventListener('click', async e => {
-    const btn = e.target.closest('[data-cw-save]');
-    if (!btn) return;
-    e.preventDefault();
-    e.stopPropagation();
-    if (btn.disabled) return;
-    btn.disabled = true;
-    try {
-      const res = await fetch('/api/watchlist', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          media_type: btn.dataset.mediaType,
-          media_id: btn.dataset.mediaId,
-          title: btn.dataset.title,
-          poster_url: btn.dataset.poster || '',
-          href: btn.dataset.href
-        })
-      });
-      if (res.ok) {
-        const d = await res.json();
-        const saved = Boolean(d.inWatchlist ?? d.saved);
-        btn.classList.toggle('is-saved', saved);
-        btn.innerHTML = saved ? CHECK : PLUS;
-        btn.title = saved ? 'Remove from My List' : 'Add to My List';
-        btn.setAttribute('aria-label', btn.title);
-        window.cb?.toast?.(saved ? `Added "${btn.dataset.title}" to My List` : 'Removed from My List');
+    let openTimer, closeTimer, current = null, pv = null;
+    const savedState = new Map();
+
+    function closePreview(instant = false) {
+      clearTimeout(openTimer);
+      current = null;
+      if (!pv) return;
+      const old = pv;
+      pv = null;
+      const done = () => { old.remove(); old._card?.classList.remove('pv-open'); };
+      if (instant === true || calm()) return done();
+      old.classList.remove('in');
+      setTimeout(done, 170);
+    }
+
+    function openPreview(card) {
+      if (!card.matches(CARD) || !card.isConnected) return;
+      if (pv) { pv.remove(); pv._card?.classList.remove('pv-open'); pv = null; }
+      current = card;
+      card.classList.add('pv-open');
+
+      const mediaEl = card.querySelector('.cw-media') || card;
+      const z = Number(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
+      const box = mediaEl.getBoundingClientRect();
+      const pr = { left: box.left / z, top: box.top / z, width: box.width / z, height: box.height / z };
+
+      const width = Math.min(Math.max(pr.width * 1.14, 340), 392);
+      const pct = Number(card.dataset.cwPct) || 0;
+      const progressLabel = card.dataset.cwFacts || card.dataset.cwLeft || '';
+      const hasProg = pct > 0 || Boolean(progressLabel);
+      const estHeight = Math.round(width * 9 / 16) + (hasProg ? 92 : 66);
+
+      const left = Math.min(Math.max(pr.left + pr.width / 2 - width / 2, 12), innerWidth / z - width - 12);
+      const rowHead = card.closest('.row')?.querySelector('.row-head');
+      const headBottom = rowHead ? rowHead.getBoundingClientRect().bottom / z : 0;
+      const minTop = Math.max(76, headBottom + 10);
+      const top = Math.min(Math.max(pr.top - 6, minTop), innerHeight / z - estHeight - 12);
+
+      pv = mk('div', calm() ? 'pv pv-calm' : 'pv');
+      pv._card = card;
+      pv.style.zoom = z;
+      pv.style.width = `${width}px`;
+      pv.style.left = `${left}px`;
+      pv.style.top = `${top}px`;
+
+      const inner = mk('div', 'pv-inner');
+      const tint = mk('img', 'pv-tint');
+      tint.alt = '';
+      const media = mk('div', 'pv-media');
+
+      let latest = '';
+      const show = url => {
+        if (!url) return;
+        latest = url;
+        const img = mk('img', 'pv-bg');
+        img.alt = '';
+        img.onload = () => {
+          if (latest !== url || !pv) return;
+          const fill = [];
+          if (img.naturalHeight > img.naturalWidth * 1.05) {
+            img.classList.add('is-portrait');
+            const bgFill = mk('img', 'pv-bg-fill');
+            bgFill.alt = '';
+            bgFill.src = url;
+            fill.push(bgFill);
+          }
+          media.replaceChildren(...fill, img);
+          tint.src = url;
+          img.getBoundingClientRect();
+          img.classList.add('on');
+        };
+        img.src = url;
+      };
+
+      const plain = mediaEl.querySelector('.poster-fb');
+      if (plain) media.style.background = getComputedStyle(plain).background;
+      const immediate = card.dataset.cwBackdrop || mediaEl.querySelector('.cw-img')?.currentSrc || card.dataset.cwPoster || '';
+      if (immediate) show(immediate);
+      if (!card.dataset.cwBackdrop && card.dataset.info) {
+        fetchWide(card.dataset.info).then(url => {
+          if (url && pv && pv._card === card) show(url);
+        });
       }
-    } catch {}
-    btn.disabled = false;
-  });
 
-  // Sync saved state when hovering a CW card (lazy, zero upfront requests on page load)
-  document.addEventListener('pointerenter', e => {
-    const card = e.target.closest?.('[data-cw-card]');
-    if (!card || card.dataset.cwSavedChecked) return;
-    const btn = card.querySelector('[data-cw-save]');
-    if (!btn) return;
-    card.dataset.cwSavedChecked = '1';
-    fetch(`/api/watchlist/status/${encodeURIComponent(btn.dataset.mediaType)}/${encodeURIComponent(btn.dataset.mediaId)}`)
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (d?.inWatchlist) {
-          btn.classList.add('is-saved');
-          btn.innerHTML = CHECK;
-          btn.title = 'Remove from My List';
-          btn.setAttribute('aria-label', btn.title);
+      const body = mk('div', 'pv-body');
+      if (hasProg) {
+        const progRow = mk('div', 'pv-prog-row');
+        const bar = mk('div', 'pv-prog-bar');
+        const barFill = mk('i');
+        barFill.style.width = `${Math.max(3, Math.min(100, pct))}%`;
+        bar.append(barFill);
+        progRow.append(bar);
+        if (progressLabel) progRow.append(mk('span', 'pv-prog-left', progressLabel));
+        body.append(progRow);
+      }
+
+      const cta = mk('div', 'pv-cta');
+      const infoHref = card.dataset.info || '/';
+      const resumeBtn = mk('a', 'sbtn sbtn-play', 'Resume');
+      resumeBtn.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>');
+      resumeBtn.href = card.dataset.cwWatch || `/watch${infoHref}`;
+
+      const infoBtn = mk('a', 'sbtn sbtn-glass', 'More Info');
+      infoBtn.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>');
+      infoBtn.href = infoHref;
+      cta.append(resumeBtn, infoBtn);
+
+      const mType = card.dataset.cwType;
+      const mId = card.dataset.cwId;
+      if (mType && mId) {
+        const key = `${mType}:${mId}`;
+        const addBtn = mk('button', 'sbtn sbtn-glass pv-add-btn');
+        addBtn.type = 'button';
+        const setSaved = s => {
+          savedState.set(key, s);
+          addBtn.classList.toggle('is-saved', s);
+          addBtn.innerHTML = s ? CHECK : PLUS;
+          addBtn.title = s ? 'Remove from My List' : 'Add to My List';
+          addBtn.setAttribute('aria-label', addBtn.title);
+        };
+        setSaved(Boolean(savedState.get(key)));
+        if (!savedState.has(key)) {
+          fetch(`/api/watchlist/status/${encodeURIComponent(mType)}/${encodeURIComponent(mId)}`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => { if (d) setSaved(Boolean(d.inWatchlist)); })
+            .catch(() => {});
         }
-      })
-      .catch(() => {});
-  }, true);
+        addBtn.addEventListener('click', async e => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (addBtn.disabled) return;
+          addBtn.disabled = true;
+          try {
+            const res = await fetch('/api/watchlist', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                media_type: mType,
+                media_id: mId,
+                title: card.dataset.cwTitle || '',
+                poster_url: card.dataset.cwPoster || '',
+                href: infoHref
+              })
+            });
+            if (res.ok) {
+              const d = await res.json();
+              const saved = Boolean(d.inWatchlist ?? d.saved);
+              setSaved(saved);
+              window.cb?.toast?.(saved ? `Added "${card.dataset.cwTitle}" to My List` : 'Removed from My List');
+            }
+          } catch {}
+          addBtn.disabled = false;
+        });
+        cta.append(addBtn);
+      }
+
+      body.append(cta);
+      inner.append(tint, media, body);
+      pv.append(inner);
+
+      pv.addEventListener('mouseenter', () => clearTimeout(closeTimer));
+      pv.addEventListener('mouseleave', () => { closeTimer = setTimeout(closePreview, CLOSE_DELAY); });
+      document.body.append(pv);
+
+      requestAnimationFrame(() => pv?.classList.add('in'));
+    }
+
+    document.addEventListener('mouseover', e => {
+      const card = e.target.closest?.(CARD);
+      if (!card || card === current) return;
+      clearTimeout(openTimer);
+      clearTimeout(closeTimer);
+      if (card.dataset.info) fetchWide(card.dataset.info);
+      openTimer = setTimeout(() => openPreview(card), OPEN_DELAY);
+    });
+    document.addEventListener('mouseout', e => {
+      const card = e.target.closest?.(CARD);
+      if (!card || card.contains(e.relatedTarget)) return;
+      clearTimeout(openTimer);
+      if (card === current && !pv?.contains(e.relatedTarget)) closeTimer = setTimeout(closePreview, CLOSE_DELAY);
+    });
+    addEventListener('scroll', () => closePreview(true), { passive: true, capture: true });
+    addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(true); });
+    addEventListener('pagehide', () => closePreview(true));
+  }
 })();

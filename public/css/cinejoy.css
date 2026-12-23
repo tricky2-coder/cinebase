@@ -460,26 +460,27 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .t10:is(:hover, :focus-visible) .t10-num text { stroke: var(--cj-cta-bg); }
 
 /* ---------- 8. Continue Watching pop-up ---------- */
-.pv { position: fixed; z-index: 70; opacity: 0; transform: scale(.94) translateY(6px); pointer-events: none; transition: opacity .16s ease, transform .22s var(--ease); }
+.pv { position: fixed; z-index: 70; opacity: 0; transform: scale(.96) translateY(4px); pointer-events: none; transition: opacity .16s ease, transform .2s var(--ease); }
+.pv.pv-calm { transform: none; transition: opacity .1s ease; }
 .pv.in { opacity: 1; transform: none; pointer-events: auto; }
-.pv-inner { position: relative; overflow: hidden; border-radius: 16px; background: rgb(var(--glass)); border: 1px solid rgb(255 255 255 / .2); box-shadow: 0 22px 54px rgb(0 0 0 / .62); }
-.pv-tint { position: absolute; inset: -30%; width: 160%; height: 160%; object-fit: cover; filter: blur(34px) saturate(1.5) brightness(.52); }
+.pv-inner { position: relative; overflow: hidden; border-radius: 16px; background: #141418; border: 1px solid rgb(255 255 255 / .14); box-shadow: 0 24px 60px rgb(0 0 0 / .68); }
+.pv-tint { position: absolute; inset: -30%; width: 160%; height: 160%; object-fit: cover; filter: blur(36px) saturate(1.35) brightness(.38); }
 .pv-media { position: relative; aspect-ratio: 16 / 9; background: none; overflow: hidden; -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
-.pv-media .pv-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; opacity: 0; transition: opacity .2s ease; }
+.pv-media .pv-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; opacity: 0; transition: opacity .18s ease; }
 .pv-media .pv-bg.on { opacity: 1; }
-.pv-media .pv-bg-fill { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(22px) brightness(.55); }
+.pv-media .pv-bg-fill { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(22px) brightness(.5); }
 .pv-media .pv-bg.is-portrait { object-fit: contain; object-position: center; z-index: 1; }
-.pv-body { position: relative; display: flex; flex-direction: column; gap: 11px; padding: 6px 16px 16px; }
+.pv-body { position: relative; display: flex; flex-direction: column; gap: 12px; padding: 2px 16px 16px; }
 .pv-head { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pv-head b { font: 700 1.04rem/1.28 'Inter', sans-serif; letter-spacing: -.02em; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pv-head small { color: rgb(255 255 255 / .78); font-size: .82rem; }
 .pv-prog-row { display: flex; align-items: center; gap: 12px; }
-.pv-prog-bar { flex: 1; height: 4px; border-radius: 999px; background: rgb(255 255 255 / .22); overflow: hidden; }
+.pv-prog-bar { flex: 1; height: 4px; border-radius: 999px; background: rgb(255 255 255 / .24); overflow: hidden; }
 .pv-prog-bar i { display: block; height: 100%; border-radius: 999px; background: var(--cj-accent); }
-.pv-prog-left { flex: none; font-size: .78rem; font-weight: 600; color: rgb(255 255 255 / .76); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pv-prog-left { flex: none; font-size: .79rem; font-weight: 600; color: rgb(255 255 255 / .82); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pv-cta { display: flex; align-items: center; gap: 8px; margin: 0; }
-.pv-cta .sbtn { height: 38px; min-width: 0; padding: 0 16px; font-size: .86rem; gap: 7px; }
-.pv-cta .sbtn-play { flex: 1; justify-content: center; }
+.pv-cta .sbtn { height: 38px; min-width: 0; padding: 0 16px; font-size: .86rem; font-weight: 600; gap: 7px; white-space: nowrap; }
+.pv-cta .sbtn-play { flex: 1; justify-content: center; font-weight: 700; }
 .pv-cta .pv-add-btn { flex: none; width: 38px; height: 38px; padding: 0; border-radius: 999px; }
 .pv-cta .pv-add-btn.is-saved { color: var(--cj-accent); border-color: var(--cj-accent); }
 
@@ -523,10 +524,10 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .yr-clear:hover { color: #fff; }
 .yr-apply { height: 36px; min-width: 96px; padding: 0 18px; font-size: 13px; }
 
-.service-menu { width: 296px; max-width: calc(100vw - 28px); padding: 14px; gap: 0; }
+.service-menu { width: 356px; max-width: calc(100vw - 28px); padding: 14px; gap: 0; }
 .svc-any { font-size: .82rem; font-weight: 600; color: var(--cj-muted); transition: color .15s ease; }
 .svc-any:hover, .svc-any.is-on { color: var(--cj-accent); }
-.svc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
+.svc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 10px; }
 .svc-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; text-decoration: none; border-radius: 14px; outline: 0; }
 .svc-ico { display: block; width: 100%; aspect-ratio: 1; border-radius: 15px; overflow: hidden; background: #141418; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14), 0 6px 16px rgb(0 0 0 / .32); transition: transform .18s var(--ease), box-shadow .18s ease; }
 .svc-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }

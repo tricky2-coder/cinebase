@@ -79,7 +79,7 @@
           <a href="<%= url({ provider: '' }) %>" data-browse class="svc-any<%= f.provider ? '' : ' is-on' %>">Any</a>
         </div>
         <div class="svc-grid">
-          <% providers.slice(0, 6).forEach(p => {
+          <% providers.slice(0, 8).forEach(p => {
             const on = Boolean(f.provider && f.provider.id === p.id);
           %>
           <a class="svc-tile<%= on ? ' is-on' : '' %>" data-browse aria-current="<%= on ? 'true' : 'false' %>" href="<%= url({ provider: p.id }) %>" title="<%= p.name %>">

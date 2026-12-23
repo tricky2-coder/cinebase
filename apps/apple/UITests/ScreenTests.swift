@@ -83,14 +83,16 @@ final class ScreenTests: XCTestCase {
     /// The player's buttons hide after a few seconds. One look at the whole screen is quick enough, a question for each button is not.
     private func tapInPlayer(_ names: [String], orCorner: Bool = false, until done: () -> Bool) -> Bool {
         typealias Found = (name: String, frame: CGRect)
-        var seen: [String] = []
+        var seen: [String] = [], times: [String] = []
         for turn in 0..<8 {
+            let began = Date.now; var looked = 0.0; defer { times.append(String(format: "%.0f+%.0f s", looked, Date.now.timeIntervalSince(began) - looked)) }
             var all: [Found] = [], whole = CGRect.zero
             func walk(_ s: any XCUIElementSnapshot) {
                 if s.elementType == .button, s.frame.width > 0 { all.append((s.identifier + " " + s.label, s.frame)) }
                 for c in s.children { walk(c) }
             }
             if let s = try? app.snapshot() { whole = s.frame; walk(s) }
+            looked = Date.now.timeIntervalSince(began)
             if !all.isEmpty { seen = all.map { "\($0.name.trimmingCharacters(in: .whitespaces)) \(Int($0.frame.midX)),\(Int($0.frame.midY))" } }
             var hit = all.first { b in names.contains { b.name.hasPrefix($0 + " ") } } ?? all.first { b in names.contains { b.name.lowercased().contains($0) } }
             if hit == nil, orCorner, turn > 3 { hit = all.filter { $0.frame.midY < whole.minY + 160 }.min { $0.frame.minX < $1.frame.minX } }
@@ -99,7 +101,7 @@ final class ScreenTests: XCTestCase {
                 if done() { return true }
             } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(0.3) }
         }
-        print("CB-NOTE looked for \(names) in the player, saw \(seen)")
+        print("CB-NOTE looked for \(names) in the player \(times), saw \(seen)")
         return false
     }
     private func closePlayer() {
@@ -111,10 +113,11 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(any("hero").waitForExistence(timeout: 20)); pause(4); shot("02-home")
         any("hero").swipeLeft(); pause(1.5); shot("03-home-next")
         scroll(3); pause(1.5); shot("04-home-rows")
-        // For freeze.sh, which writes down what the app is busy with meanwhile
-        try? Data().write(to: URL(filePath: "/tmp/cinebase-scrolling")); pause(1.5)
         count(true); scroll(5, fast: true); scroll(5, up: true, fast: true); count(false); pause(1)
         print("CB-NOTE scrolling Home: \(any("frames").label)")
+        // Once more for freeze.sh, which writes down what the app is busy with. That halts the app at times, so nothing is counted here
+        try? Data().write(to: URL(filePath: "/tmp/cinebase-scrolling")); pause(1.5)
+        scroll(3, fast: true); scroll(3, up: true, fast: true)
     }
     private func count(_ on: Bool) { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("cinebase.frames.\(on ? "start" : "stop")" as CFString), nil, nil, true) }
 

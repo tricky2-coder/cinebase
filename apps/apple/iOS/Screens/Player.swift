@@ -239,11 +239,9 @@ struct AppPlayer: UIViewControllerRepresentable {
             // Whoever moves from button to button with VoiceOver or a switch needs it to stay
             if UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning { return }
             #if DEBUG
-            let seconds = Frames.isOn ? 12 : 3 // the test computers are slow
-            #else
-            let seconds = 3
+            if Frames.isOn { return } // on the test computers finding the button can take longer than it stays
             #endif
-            hiding = Task { [weak self] in try? await Task.sleep(for: .seconds(seconds)); if !Task.isCancelled, self?.model.player.timeControlStatus == .playing { self?.set(false) } }
+            hiding = Task { [weak self] in try? await Task.sleep(for: .seconds(3)); if !Task.isCancelled, self?.model.player.timeControlStatus == .playing { self?.set(false) } }
         }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view is UIControl) }

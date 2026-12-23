@@ -18,8 +18,11 @@ const doing = (file, kind, title) => {
   const all = read(file);
   if (!all.length) return;
   // Only the main thread draws. Its part of the tree goes up to the next thread.
-  const from = all.findIndex(l => /com\.apple\.main-thread/.test(l)), to = all.findIndex((l, i) => i > from && /^\s+\d+ Thread_/.test(l));
-  const main = all.slice(Math.max(0, from), to < 0 ? undefined : to), whole = Number((main[0] || '').match(/\d+/)?.[0] || 0);
+  const isThread = l => /^\s+\d+ Thread_/.test(l), named = all.findIndex(l => isThread(l) && /main.thread/i.test(l));
+  const from = named < 0 ? all.findIndex(isThread) : named; // without a name it is the first one
+  if (from < 0) return tell(kind, title, ['no threads in ' + file]);
+  const to = all.findIndex((l, i) => i > from && isThread(l));
+  const main = all.slice(from, to < 0 ? undefined : to), whole = Number((main[0] || '').match(/\d+/)?.[0] || 0);
   const waits = main.filter(l => /mach_msg2?_trap/.test(l)).reduce((n, l) => n + Number(l.replace(/^[\s+!:|]*/, '').match(/^\d+/)?.[0] || 0), 0);
   const most = new Map();
   for (const l of main) {

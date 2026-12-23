@@ -48,7 +48,8 @@ function isSafeProxyUrl(raw) {
     if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return false;
     const m100 = h.match(/^100\.(\d+)\./);
     if (m100 && Number(m100[1]) >= 64 && Number(m100[1]) <= 127) return false;
-    if (h === '::1' || /^(fe80:|fc00:|fd)/i.test(h)) return false;
+    // IPv6: this machine, private networks, and IPv4 addresses written as IPv6 (::ffff:127.0.0.1)
+    if (h.includes(':') && /^(::|f[cd]|fe[89ab]|64:ff9b:)/.test(h)) return false;
     return true;
   } catch { return false; }
 }

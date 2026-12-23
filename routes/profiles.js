@@ -46,7 +46,7 @@ router.get('/api/profiles', async (req, res) => {
 // Create profile
 router.post('/api/profiles', async (req, res) => {
   try {
-    res.json(await library.createProfile(req.session.user.id, req.session.activeProfile, req.body));
+    res.status(201).json(await library.createProfile(req.session.user.id, req.session.activeProfile, req.body));
   } catch (e) { refuse(res, e); }
 });
 

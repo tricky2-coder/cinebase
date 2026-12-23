@@ -65,6 +65,15 @@ const nameOf = body => {
   return name;
 };
 
+// A new account starts with one profile. In one statement, so two requests at once cannot make two.
+async function profilesOf(userId) {
+  const list = await listProfiles(userId);
+  if (list.length) return list;
+  await db.run('INSERT INTO profiles (user_id, name, avatar, is_kids) SELECT ?, ?, ?, 0 WHERE NOT EXISTS (SELECT 1 FROM profiles WHERE user_id = ?)',
+    userId, 'Me', '/profiles/avatars/purple-superhero.svg', userId);
+  return listProfiles(userId);
+}
+
 async function createProfile(userId, active, body = {}) {
   if (active?.is_kids) throw fail(403, 'Kids profiles cannot manage or create profiles.');
   const name = nameOf(body);
@@ -296,7 +305,7 @@ async function unreadNotificationCount(profileId) {
 
 module.exports = {
   fail, safeInternalHref, safeMediaUrl, defaultHref,
-  AVATAR_PRESETS, listProfiles, getProfile, createProfile, updateProfile, deleteProfile, verifyProfileSwitch,
+  AVATAR_PRESETS, listProfiles, profilesOf, getProfile, createProfile, updateProfile, deleteProfile, verifyProfileSwitch,
   listWatchlist, watchlistStatus, cleanWatchlistItem, addWatchlist, removeWatchlist, toggleWatchlist,
   listHistory, getProgress, saveProgress, removeHistory, clearHistory, restoreHistory,
   unreadNotificationCount

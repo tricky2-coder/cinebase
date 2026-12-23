@@ -16,6 +16,7 @@ const { requireUser, requireAdmin } = require('./middleware/auth');
 const tmdb = require('./services/tmdb');
 const plex = require('./services/plex');
 const appSettings = require('./services/app-settings');
+const library = require('./services/library');
 const assetVersion = require('./services/asset-version');
 
 const app = express();
@@ -110,10 +111,8 @@ app.use(async (req, res, next) => {
       let profiles = profilesList;
       let profile = profiles.find(p => p.id === Number(req.session.activeProfileId)) || profiles[0] || null;
       if (!profile) {
-        const defaultAvatar = '/profiles/avatars/purple-superhero.svg';
-        const r = await db.run('INSERT INTO profiles (user_id, name, avatar, is_kids) VALUES (?, ?, ?, 0)', fresh.id, 'Me', defaultAvatar);
-        profile = { id: r.lastInsertRowid, user_id: fresh.id, name: 'Me', avatar: defaultAvatar, is_kids: 0, has_pin: 0 };
-        profiles = [profile];
+        profiles = await library.profilesOf(fresh.id);
+        profile = profiles[0];
       }
       req.session.activeProfileId = profile.id;
       req.session.activeProfile = profile;

@@ -79,7 +79,7 @@ async function issueSession(user, { deviceName, platform }) {
   return {
     accessToken, expiresIn, refreshToken, tokenType: 'Bearer',
     user: publicUser(user),
-    profiles: await library.listProfiles(user.id)
+    profiles: await library.profilesOf(user.id)
   };
 }
 
@@ -157,7 +157,7 @@ router.post('/auth/logout', noStore, refreshLimiter, h(async (req, res) => {
 // ================================================================ PROFILES / BOOTSTRAP
 
 router.get('/profiles', privateNoStore, requireApiUser, h(async (req, res) => {
-  res.json({ profiles: await library.listProfiles(req.apiAuth.userId), activeProfileId: req.apiAuth.profileId, avatars: library.AVATAR_PRESETS });
+  res.json({ profiles: await library.profilesOf(req.apiAuth.userId), activeProfileId: req.apiAuth.profileId, avatars: library.AVATAR_PRESETS });
 }));
 
 // Creating, editing and deleting profiles: { name, avatar, is_kids, pin, old_pin, remove_pin }
@@ -216,7 +216,7 @@ router.get('/me/bootstrap', privateNoStore, requireApiUser, h(async (req, res) =
   const { userId, profileId } = req.apiAuth;
   const user = await db.get('SELECT id, name, username, role FROM users WHERE id = ?', userId);
   if (!user) return res.status(401).json({ error: 'unauthorized' });
-  const profiles = await library.listProfiles(userId);
+  const profiles = await library.profilesOf(userId);
   const activeProfile = profiles.find(p => p.id === Number(profileId)) || null;
   let continueWatching = [], watchlistIds = [], watchlistHrefs = [], unreadNotificationCount = 0;
   if (activeProfile) {

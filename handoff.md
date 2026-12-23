@@ -1,6 +1,8 @@
 # CineBase – Project & Engineering Handoff
 
-> **Branch Status:** `main`, `all-ui-fixes`, and `redirect-fix` are fully merged and synchronized at the same commit on `origin`. Deployments run from `main`.
+> **Branch Status:** `main`, `all-ui-fixes`, and `redirect-fix` are fully merged and synchronized on `origin` (deployments run from `main`). Separate native app branches (`tv-and-android-app` at `0309ba1`, `ios-ipad-and-apple-tv` at `47c1c91`) are intentionally kept separate and untouched during web merges.
+>
+> **Workflow Note:** Always push changes made on `all-ui-fixes`. When releasing, fast-forward/merge `all-ui-fixes` into `main` and `redirect-fix` and push all three.
 
 ---
 
@@ -47,9 +49,11 @@
 ---
 
 ## 4. Architecture & Key Routes / Services
+- **Native App API & Pairing (`2d9e430`):** Server support for iPhone, iPad, and Apple TV apps: `routes/api-v1.js`, `routes/pair.js`, `views/pair.ejs`, `middleware/rate-limits.js`, `services/catalog.js`, `services/library.js`, `services/people.js`, `services/hls-proxy.js`, `services/tokens.js`, and verification suite `scripts/verify-api-v1.js`.
 - **Auth & Middleware (`middleware/auth.js`, `routes/auth.js`):**
-  - `requireUser`, `requireAdmin`, `safeNext` (blocks open redirects), `loginLimiter` (10 failed logins / 15m).
+  - `requireUser`, `requireAdmin`, `safeNext` (blocks open redirects), `loginLimiter` (10 failed logins / 15m; safe non-string JSON coercion → `401`, `try/catch` handler, async `bcrypt.compare`).
   - Session regeneration on login + `?whosWatching=1` prompt.
+  - `renderLogin()` sets `Cache-Control: no-store`, queries strictly public `titles` rows (`TRIM()` URL check, 10-min cache, 30s error backoff, in-flight dedupe) for up to 5 franchise/genre-diversified spotlight items (`truncateText` ≤126 chars, abbreviation-safe), and picks one of 8 primary-source-verified cinephile quotes (`CINE_QUOTES`).
 - **Profiles, Watchlist, History, Follows & Notifications (`routes/profiles.js`):**
   - Profile CRUD + PIN switch (`POST /api/profiles/:id/switch`, protected by `pinLimiter` 15 failures / 10m).
   - Watchlist & History APIs (`/api/watchlist*`, `/api/history*`) with `safeInternalHref` & `safeMediaUrl` URL validation.
@@ -96,7 +100,17 @@
   - `pointer: coarse` gives small links a larger tap area and fields 16px text (iPhones zoom in below that).
 - **Look:**
   - Styles load in this order: `site.css`, `anime.css`, `cinejoy.css` (tokens, themes, header, slideshow, cards), `pages.css` (title, player, lists), `christmas.css` (only while Christmas mode is on).
-  - Scripts: `boot.js` applies the saved theme before first paint, `cinejoy.js` runs the artwork background and header, `cards.js` the slideshow and the Continue Watching pop-up, `browse.js` the filters, `pages.js` title pages, player page, lists and history editing, `party.js` watch parties, `site.js` what every page shares, `player.js` the player engines (player page only).
+  - **Scripts:** `boot.js` applies the saved theme, login preferences (`cb_login_layout`, `cb_login_gradient`), session random theme (`cb_session_theme`), and `<meta name="theme-color">` before first paint; `login.js` runs the `/login` interactive card deck & password UX; `cinejoy.js` runs the artwork background, header, Settings controls, and theme/session lifecycle; `cards.js` the slideshow and Continue Watching pop-up; `browse.js` the filters; `pages.js` title pages, player page, lists and history editing; `party.js` watch parties; `site.js` shared logic + Who's Watching; `player.js` the player engines (player page only).
+  - **Sign-in (`/login`) & Settings Appearance (`views/login.ejs`, `public/css/login.css`, `public/js/login.js`, `views/site/settings.ejs`):**
+    - Calm editorial split stage aligned to `--pad`: left showcase with restored `99416c5` right-fanned 3-card poster deck + right-anchored hollow `Oswald` numeral (`1`–`5`), typographic metadata row (no bordered genre pill), 2-line clamped title/synopsis, and auto-flowing `5200ms` progress bars (no eyebrow pill, no prev/next arrows, no top-right theme pill).
+    - Right `424px` Liquid Glass monolith (`blur(38px) saturate(190%)`, `145°` masked specular bezel, `:-webkit-autofill` override, whisper-soft `.lg-card-tint`, brightening hover CTA) with minimal `Sign in` form and feathered hairline footer (`Movies · TV Shows · Anime` + rotating verified cinephile quote).
+    - Interactive 60/120/144Hz `rAF` card deck physics: continuous exponential damping, closed-form damped harmonic spring, C¹-continuous ballistic throw (`z-index: 6`), `.is-leaving` outgoing peel, `parkCardSilently()`, rolling 90ms velocity buffer with `getCoalescedEvents()`, hover tilt + sheen on untransformed `.lg-stack`, `touch-action: none` on `.is-active`, `abortSpring()` on slide switch, and full `prefers-reduced-motion` cleanup.
+    - **Settings → Sign-in screen** (`localStorage`, synced cross-tab & bfcache):
+      - `cb_login_layout`: `stack` *(default — interactive poster cards with subtle backdrop whisper)* | `backdrop` *(full-bleed widescreen hero when all spotlight items have `backdrop_url`)*.
+      - `cb_login_gradient`: `blend` *(default — dual counter-phase 5-zone arc aurora + 35mm SVG film grain on `/login` and Who's Watching; main site keeps `cb_cj_theme`)* | `random` *(rolls non-repeating `sessionStorage.cb_session_theme` on fresh `GET /login`, preserves on `401`/`429` via `data-lg-retry="1"`, applies across Who's Watching and the entire site after login without overwriting `localStorage.cb_cj_theme`; picking `Random` in Settings previews live; manual theme pick, mode switch, or logout clears `cb_session_theme`)* | `theme` *(matches `cb_cj_theme`)*.
+    - Strictly Helmet CSP-compliant: zero inline `<script>`, zero inline `on*=` handlers, `boot.js` checks `/^\/login\/?$/i` and allowlists `cb_cj_theme`.
+  - **Continue Watching Hover Pop-up (`public/css/cinejoy.css` `.pv-*`):**
+    - `.pv-inner` uses an opaque dark velvet base (`rgb(var(--glass))` → `7%` `--cj-accent` mix) so underlying card titles and falling snow never bleed through. `.pv-tint` blends softly via `mix-blend-mode: screen` (`opacity: .48`, `blur(48px) saturate(1.4) brightness(.55)`, vertical mask), `.pv-media` melts down via a multi-stop mask (`48% → 68% → 86% → 100%`) into `.pv-body` (`margin-top: -14px`), and `More Info` / `+` retain frosted `backdrop-filter: blur(16px) saturate(170%)` glass.
   - Page changes cross-fade and the menu pill glides to the new item (`@view-transition`). The browser takes its picture at the first paint, so `_head.ejs` holds that back until `#cj-menu-end` is there (`rel="expect"`) and `boot.js` places the pill on `pagereveal`. Anything wider than the screen makes phones cancel the animation.
   - A theme sets `--hue`, `--cj-accent` and `--cj-bg`. Midnight shows the artwork's own colours; the other four recolour it.
   - Christmas mode: admins switch it for the whole site in `/settings` (`app_settings` table); each viewer can turn the effects off for their device.
@@ -107,7 +121,11 @@
   - `engaged` in `party.js` means the player has caught up with the party. Only then does a change in it count as the viewer's doing; players start, pause and jump by themselves while loading.
   - After an episode change the clock waits (`at` is empty) until everyone has loaded, at most 12 seconds once somebody has.
   - P-Stream checks that a person is watching and sometimes refuses to start. Never retry that automatically: the viewer gets "Try again" and "Use Artplayer".
-- **Mobile UI:**
+- **Mobile UI & Who's Watching:**
+  - Who's Watching (`views/site/_whos_watching.ejs`, `views/site/whos_watching_page.ejs`, `public/css/site.css`, `public/js/site.js`) is fully synced to the 5-theme CineJoy tokens (`--cj-bg`, `--hue`, `--cj-accent`, `--cj-cta-*`) with zero legacy hardcoded gold/slate values.
+  - `.ww-ambient` (`position: fixed; inset: 0; z-index: -1;`) + `.ww-ambient-grain` renders the 5-zone arc aurora in `blend` mode and matches `random`/`theme` gradients without bleeding onto the main site (`html[data-ww-grad="blend"]` scoped). Keep `.ww-overlay` strictly free of `transform`, `filter`, `backdrop-filter`, `perspective`, and `contain` so `#ww-pin-prompt` stays viewport-anchored, and keep `wwViewSlideIn`/`wwEnter` ending at `transform: none` so `.selected-hero` (`z-index: 9999`) stays above `.ww-top-bar` (`z-index: 10`).
+  - Uses Liquid Glass `.ww-btn-outline`, `.ww-btn-cancel`, `.ww-pin-digit`, `.ww-add-wrap`, `.ww-active-badge`, `.ww-lock-badge`, and `.ww-form-main` (`145°` bezel, unclipped `.ww-form-layout` so flying avatar creation preview works).
+  - Security & UX fixes: escaped `<`/`\u2028`/`\u2029` inside `#ww-init-data` JSON (prevents `</script>` breakout XSS), removed duplicate `Escape` handler in `site.js`, cleared `body.ww-active` & `data-ww-open` on close, guarded arrow keys behind PIN prompt, restored focus on Cancel/Escape, fixed double focus rings vs `cinejoy.css`, added `.ww-switch` focus ring, and compacted mobile `CURRENT`/`KIDS` badges at `<=480px`.
   - Who's Watching & PIN lock uses `interactive-widget=resizes-content`, frozen `.ww-container` (`lockPinContainer`), debounced `resize` (`>= 48px`), `preventScroll` focus, and post-PIN full-screen center completion animation.
   - Known For / Collaborators carousels hide left/right edge arrows dynamically (`at-start` / `at-end`).
 - **Verification:** `scripts/verify-prod.js` runs 32 end-to-end HTTP/auth/DB/player/SSR assertions (`Passed: 32 Failed: 0`). Note that `npm start` / `verify-prod.js` expects `.env` loaded (`--env-file-if-exists=.env`).
@@ -116,5 +134,5 @@
 
 ## 6. Next Steps
 1. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.
-2. **Native TV App (Current Priority):** Design & build a dedicated 10-foot D-pad native TV client backed by CineBase's existing auth, profile/PIN, catalog, progress sync, and direct stream APIs (`STREAM_API_URL` / `ANIVEXA_URL` / HLS).
-3. **Native Mobile App (Future):** Share backend API contracts (token/cookie auth + JSON catalog/stream endpoints) with the TV client so both apps stay lightweight and synced with the same Turso database.
+2. **Native Apps & Backend Verification:** Run `scripts/verify-api-v1.js` alongside `scripts/verify-prod.js` when evolving the Apple/Android clients (`ios-ipad-and-apple-tv`, `tv-and-android-app`) against `routes/api-v1.js`.
+3. **Optional Future Polish:** Check live `cinebase-ui.vercel.app` `/login` in Backdrop mode with mixed catalogues and confirm admin `/logout` UX; add server-side persistence for `cb_login_layout` / `cb_login_gradient` only if cross-device sync is ever wanted.

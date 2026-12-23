@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +80,8 @@ fun LoginScreen(session: SessionRepository, onBack: () -> Unit) {
     }
 
     AccountStage {
-        Column(Modifier.width(396.dp).padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Shrinks above the on-screen keyboard and scrolls, so the field being typed in stays visible
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).width(396.dp).padding(top = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             AccountHeading("Welcome back")
             Text("Sign in with your Cinebase account.", fontSize = 15.sp, color = Color.LightGray)
             TvTextField("Username", username, { username = it }, Modifier.focusRequester(first))

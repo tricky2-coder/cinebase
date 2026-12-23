@@ -71,6 +71,8 @@ data class PlayerUiState(
     val sources: List<PlaybackSource>,
     val current: PlaybackSource? = null,
     val isPlaying: Boolean = false,
+    /** Playing or about to (still buffering): what the play/pause button shows and toggles. */
+    val playWhenReady: Boolean = false,
     val buffering: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
@@ -148,6 +150,7 @@ class PlayerViewModel(
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _state.update { it.copy(playWhenReady = playWhenReady) }
             if (!playWhenReady) saveNow() // paused
         }
 
@@ -284,7 +287,7 @@ class PlayerViewModel(
         if (_state.value.stage != Stage.Native) return
         when {
             exoPlayer.playbackState == Player.STATE_ENDED -> { exoPlayer.seekTo(0); exoPlayer.play() }
-            exoPlayer.isPlaying -> exoPlayer.pause()
+            exoPlayer.playWhenReady -> exoPlayer.pause() // also while buffering
             else -> exoPlayer.play()
         }
     }

@@ -23,7 +23,7 @@ or run on an emulator / TV (see "What has and hasn't been verified" below).
 | `:feature:search` | Search-as-you-type + Android TV voice search. |
 | `:feature:detail` | Title page: Play/Resume, My List toggle, season tabs + episodes, cast, related, more like this. |
 | `:feature:settings` | Switch profile, default server, auto-next, sign out. |
-| `:feature:player` | Player screen: D-pad OSD (seek bar, ±10 s / 30 s when held, subtitles, audio, server, speed, next), WebView menu on Back, "Next episode in Ns" card, progress sync. |
+| `:feature:player` | Player screen: D-pad controls (seek bar, ±10 s / 30 s when held, “Audio & subtitles”, “Settings” for speed and server, next episode), WebView menu on Back, "Next episode in Ns" card, progress sync. |
 | `:feature:person` | Person / voice-actor pages (bio, Known For, filmography), Follow + release-alert toggle, Notifications list. |
 | `:app-tv` | Application, manual dependency wiring, navigation, left navigation rail (with unread count), launcher banner, Watch Next publisher, `cinebase://title/...` deep links. |
 | `:app-mobile` | **Phone / tablet app** (Material 3, touch): sign-in, Who's Watching + PIN, Home, Search, My List, title page, full-screen landscape player with Media3's touch controls, Settings. Uses `:core:*` and `:core:presentation` only, no TV UI. |

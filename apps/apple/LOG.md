@@ -128,17 +128,31 @@ That was before rows were built in steps. What this changed, on the iPad, going 
 | Down | 28 of 142 | 2 of 144 |
 | Back up | 27 of 137 | 4 of 148 |
 
-These count the work of the app's main thread on a Mac with an M4 Pro. What the graphics chip does, and a real 120 Hz screen, were not measured. Leaving out a poster's pointer effect, rounded corners or zoom saves next to nothing, and its menu costs 4 %, so all of them stayed.
+These count the work of the app's main thread on a Mac with an M4 Pro. Leaving out a poster's pointer effect, rounded corners or zoom saves next to nothing, and its menu costs 4 %, so all of them stayed.
 
 The test robot reports longer pauses (up to a second), because it stops the app to read the screen.
 
+### On a real iPad (23 December 2026)
+
+iPad Pro 11-inch (2nd generation, 120 Hz) with iPadOS 27.2.1, signed in to the real website, snow switched on. A test build scrolled through all of Home by itself at 3500 points a second and looked at when each picture came. Three runs each:
+
+| | Before rows were built in steps (`cfbd255`) | Now (`5562fcc`) |
+| --- | --- | --- |
+| Pictures a second, down | 111 to 113 | 118 to 119 |
+| Late pictures, down | 7 to 9 of about 285 | 1 to 3 of about 300 |
+| Longest pause, down | 40 to 75 ms | 20 to 25 ms |
+| Late pictures, back up | 31 to 44 of about 260 | 2 to 4 of about 306 |
+| Longest pause, back up | 30 to 43 ms | 17 to 18 ms |
+
+This is how punctually the app hands its pictures over; the graphics chip was not measured on its own. Signing in, Home and its pictures work there, without crashes.
+
 ## Next
 
-Try the app on a real iPad: scrolling, a film with sound, the player's menu, turning it. See "Put it on your iPad" in [README.md](README.md).
+On the real iPad: a film with sound, the player's menu, turning it, going back from a title far down in Movies.
 
 ## What is not proven, and limits
 
-- **No real device yet.** Simulators run on a computer's processor, so they cannot prove 60 or 120 pictures a second. That needs an iPad in the hand.
+- **One real device so far**, the iPad above, and there only signing in and scrolling Home. Films, the player and an iPhone were only tried in simulators.
 - Real streams on Apple TV were not tried; the tests play a sample film. Apple TV only plays direct streams, because it has no web view.
 - The app draws its own subtitles, so they are missing in picture in picture and over AirPlay.
 - An invite link opens the website. It opens the app only as `cinebase://` or when the code is pasted, because links that open an app need a paid Apple developer account.

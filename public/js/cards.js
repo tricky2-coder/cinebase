@@ -96,7 +96,7 @@
   // ---------- Continue Watching floating hover card (keeps idle 16:9 tablet, never overlaps heading) ----------
   if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
     const CARD = '[data-cw]:not(.is-editing) .cw-item';
-    const OPEN_DELAY = 220, CLOSE_DELAY = 140;
+    const OPEN_DELAY = 180, CLOSE_DELAY = 160;
     const PLUS = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
     const CHECK = '<svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
     const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -113,7 +113,7 @@
       const done = () => { old.remove(); old._card?.classList.remove('pv-open'); };
       if (instant === true || calm()) return done();
       old.classList.remove('in');
-      setTimeout(done, 170);
+      setTimeout(done, 260);
     }
 
     function openPreview(card) {
@@ -125,26 +125,26 @@
       const mediaEl = card.querySelector('.cw-media') || card;
       const z = Number(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
       const box = mediaEl.getBoundingClientRect();
+      const itemBox = card.getBoundingClientRect();
       const pr = { left: box.left / z, top: box.top / z, width: box.width / z, height: box.height / z };
+      const cardCenterY = (itemBox.top + itemBox.height / 2) / z;
 
-      const width = Math.min(Math.max(pr.width * 1.14, 340), 392);
+      const width = Math.min(Math.max(pr.width * 1.12, 340), 388);
       const pct = Number(card.dataset.cwPct) || 0;
       const progressLabel = card.dataset.cwFacts || card.dataset.cwLeft || '';
       const hasProg = pct > 0 || Boolean(progressLabel);
-      const estHeight = Math.round(width * 9 / 16) + (hasProg ? 92 : 66);
 
       const left = Math.min(Math.max(pr.left + pr.width / 2 - width / 2, 12), innerWidth / z - width - 12);
       const rowHead = card.closest('.row')?.querySelector('.row-head');
       const headBottom = rowHead ? rowHead.getBoundingClientRect().bottom / z : 0;
-      const minTop = Math.max(76, headBottom + 10);
-      const top = Math.min(Math.max(pr.top - 6, minTop), innerHeight / z - estHeight - 12);
+      const minTop = Math.max(76, headBottom + 8);
 
       pv = mk('div', calm() ? 'pv pv-calm' : 'pv');
       pv._card = card;
       pv.style.zoom = z;
       pv.style.width = `${width}px`;
       pv.style.left = `${left}px`;
-      pv.style.top = `${top}px`;
+      pv.style.top = `${Math.max(pr.top, minTop)}px`;
 
       const inner = mk('div', 'pv-inner');
       const tint = mk('img', 'pv-tint');
@@ -265,6 +265,11 @@
       pv.addEventListener('mouseleave', () => { closeTimer = setTimeout(closePreview, CLOSE_DELAY); });
       document.body.append(pv);
 
+      // Measure actual unscaled height so the popup centers pixel-perfectly around the hovered card
+      const realH = pv.offsetHeight || Math.round(width * 9 / 16) + (hasProg ? 78 : 54);
+      const top = Math.min(Math.max(cardCenterY - realH / 2, minTop), innerHeight / z - realH - 12);
+      pv.style.top = `${Math.round(top)}px`;
+      void pv.offsetWidth;
       requestAnimationFrame(() => pv?.classList.add('in'));
     }
 

@@ -312,7 +312,7 @@
   document.addEventListener('pointerover', e => {
     clearTimeout(hint);
     const a = e.target.closest?.('a[href]');
-    if (a && e.pointerType === 'mouse') hint = setTimeout(() => prefetch(a), 90);
+    if (a && e.pointerType === 'mouse') hint = setTimeout(() => prefetch(a), 50);
   });
   document.addEventListener('touchstart', e => prefetch(e.target.closest?.('a[href]')), { passive: true });
 

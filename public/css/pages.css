@@ -296,11 +296,11 @@ body.is-watch > :is(.cj-hdr, .s-foot, .cj-top-btn, .cj-ambient, .cj-dock-nav, .c
 [data-cw] .grid[data-cw-list] { grid-template-columns: repeat(auto-fill, minmax(min(276px, 100%), 1fr)); gap: 24px 16px; }
 .row-body:has(> .track > .cw-item) > .arrow { top: calc(16px + clamp(268px, 24vw, 356px) * 9 / 32); }
 .cw-item { position: relative; min-width: 0; scroll-snap-align: start; display: flex; flex-direction: column; gap: 9px; }
-.cw-media { position: relative; aspect-ratio: 16 / 9; border-radius: 13px; overflow: hidden; background: #141418; box-shadow: 0 0 0 1px rgb(255 255 255 / .08), 0 10px 26px rgb(0 0 0 / .4); transition: box-shadow .2s ease; }
+.cw-media { position: relative; aspect-ratio: 16 / 9; border-radius: 13px; overflow: hidden; background: #141418; box-shadow: 0 0 0 1px rgb(255 255 255 / .08), 0 10px 26px rgb(0 0 0 / .4); transition: box-shadow .28s var(--ease), transform .32s var(--ease); }
 .cw-link { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; }
 .cw-fill { position: absolute; inset: -14%; width: 128%; height: 128%; object-fit: cover; filter: blur(22px) brightness(.45) saturate(1.2); pointer-events: none; }
 .cw-fill[hidden] { display: none; }
-.cw-img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; transition: filter .2s ease; }
+.cw-img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; transition: filter .26s var(--ease); }
 .cw-img.is-portrait { object-fit: contain; object-position: center; }
 .cw-progress { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; height: 4px; background: rgb(255 255 255 / .24); }
 .cw-progress i { display: block; height: 100%; background: var(--cj-accent); border-radius: 0 99px 99px 0; }

@@ -92,6 +92,7 @@ struct CardMenu: View {
         Button("Play", systemImage: "play.fill") { nav.play(card) }
         Button(session.isSaved(card) ? "Remove from My List" : "Add to My List", systemImage: session.isSaved(card) ? "checkmark" : "plus") { session.toggleSaved(card) }
         Button("Add to a list…", systemImage: "text.badge.plus") { nav.sheet = .addToList(card) }
+        Button("Start a watch party", systemImage: "person.2.wave.2") { nav.playing = PlayRequest(href: card.href, party: "new") }
         ShareLink(item: API.shared.url(card.href)) { Label("Share", systemImage: "square.and.arrow.up") }
     }
 }

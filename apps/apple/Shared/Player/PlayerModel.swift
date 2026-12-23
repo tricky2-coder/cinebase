@@ -10,6 +10,8 @@ struct PlayRequest: Identifiable, Equatable {
     var episode: Int?
     /// nil: where the viewer left off
     var position: Double?
+    /// The code of a watch party to join, or "new" to start one
+    var party: String?
     static func == (a: PlayRequest, b: PlayRequest) -> Bool { a.id == b.id }
 }
 
@@ -34,6 +36,7 @@ final class PlayerModel {
     private(set) var countdown: Int?
     private(set) var webOption: PlayerOption?
     let player = AVPlayer()
+    @ObservationIgnored private(set) lazy var party = Party(self)
 
     @ObservationIgnored private let request: PlayRequest
     @ObservationIgnored private let preferences: Preferences
@@ -64,6 +67,8 @@ final class PlayerModel {
         return episodeName.map { $0 == place ? place : "\(place) · \($0)" } ?? place
     }
     var webOptions: [PlayerOption] { page?.players.filter { !$0.isDirect } ?? [] }
+    /// The place as the watch party names it: films have none, anime has no seasons
+    var place: (season: Int, episode: Int) { page?.isSeries == true ? (page?.card.isAnime == true ? 1 : season, episode) : (0, 0) }
     var next: (s: Int, e: Int)? { page?.step(from: season, episode, by: 1) }
     var previous: (s: Int, e: Int)? { page?.step(from: season, episode, by: -1) }
 
@@ -83,7 +88,14 @@ final class PlayerModel {
                 episode = request.episode ?? p?.e ?? first?.start ?? 1
                 if page.card.isAnime { season = page.season(ofEpisode: episode, given: season) }
                 let same = !page.isSeries || (p?.e == episode && (page.card.isAnime || p?.s == season))
-                await find(from: request.position ?? (same ? p?.t ?? 0 : 0))
+                var from = request.position ?? (same ? p?.t ?? 0 : 0)
+                if let code = request.party, code != "new" {
+                    try await party.join(code)
+                    if page.isSeries, let at = party.place { episode = at.episode; season = page.card.isAnime ? page.season(ofEpisode: at.episode, given: 1) : at.season }
+                    from = party.target
+                }
+                await find(from: from)
+                if request.party == "new", phase == .app { await startParty() }
             } catch is CancellationError {
             } catch { phase = .failed(error.localizedDescription) }
         }
@@ -91,6 +103,7 @@ final class PlayerModel {
 
     func stop() {
         work?.cancel(); counting?.cancel()
+        party.leave()
         save(force: true)
         player.pause()
         player.replaceCurrentItem(with: nil)
@@ -107,7 +120,13 @@ final class PlayerModel {
         work?.cancel()
         player.pause()
         season = s; episode = e
+        party.episodeChanged()
         work = Task { await find(from: 0) }
+    }
+    /// The party went to another episode
+    func follow(_ s: Int, _ e: Int) { play(page?.card.isAnime == true ? page?.season(ofEpisode: e, given: 1) ?? 1 : s, e) }
+    func startParty() async {
+        do { try await party.start() } catch { session?.toast = .init(text: error.localizedDescription) }
     }
     func playNext() { if let next { play(next.s, next.e) } }
     func retry() { work?.cancel(); work = Task { await find(from: position) } }
@@ -131,9 +150,11 @@ final class PlayerModel {
             if !s.needsProxy, let direct = s.direct, let u = URL(string: direct) { add(u) }
             add(API.shared.url(s.url))
         }
-        for url in sources.prefix(6) {
+        // Nobody waits longer than this, however many streams there are
+        let end = Date.now.addingTimeInterval(25)
+        for url in sources.prefix(6) where Date.now < end {
             if Task.isCancelled { return }
-            if await open(url) { return }
+            if await open(url, until: end) { return }
         }
         if !Task.isCancelled { fallBack() }
     }
@@ -161,21 +182,22 @@ final class PlayerModel {
     }
 
     /// True once it really plays
-    private func open(_ url: URL) async -> Bool {
+    private func open(_ url: URL, until end: Date = .distantFuture) async -> Bool {
         let item = AVPlayerItem(url: url)
         item.preferredForwardBufferDuration = 30
         item.externalMetadata = metadata()
         player.replaceCurrentItem(with: item)
-        let deadline = Date.now.addingTimeInterval(14)
+        let deadline = min(Date.now.addingTimeInterval(12), end)
         while item.status == .unknown, Date.now < deadline, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
         guard item.status == .readyToPlay, !Task.isCancelled else { return false }
         let d = item.duration.seconds
         duration = d.isFinite ? d : 0
+        if party.isOn { position = party.target }
         if position > 5, duration == 0 || position < duration - 20 { await player.seek(to: CMTime(seconds: position, preferredTimescale: 600)) }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         phase = .app
-        player.play()
+        if party.isOn { party.loaded() } else { player.play() }
         if let s = subtitles.first(where: \.isDefault) { choose(s) }
         Task { await findMarkers() }
         return true
@@ -197,6 +219,7 @@ final class PlayerModel {
         work?.cancel()
         player.pause(); player.replaceCurrentItem(with: nil)
         webOption = o
+        party.cannotFollow()
         phase = .web(url)
         return true
     }
@@ -260,7 +283,7 @@ final class PlayerModel {
         if words != line { line = words }
         let now = markers.first { t >= $0.start && t < $0.end - 1 }
         if now != skip { skip = now }
-        if let now, preferences.skipIntros, now.type != "outro", skipped.insert(now).inserted { jump(over: now) }
+        if let now, preferences.skipIntros, !party.isOn, now.type != "outro", skipped.insert(now).inserted { jump(over: now) }
         if player.timeControlStatus == .playing { save() }
     }
 

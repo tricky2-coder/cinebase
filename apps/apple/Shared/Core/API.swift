@@ -6,13 +6,14 @@ struct APIError: LocalizedError, Equatable {
     var message: String
     var pinRequired = false
     var wrongPin = false
+    var status = 0
     var errorDescription: String? { message }
 
     static let signedOut = APIError(kind: .signedOut, message: "Please sign in again.")
 
     /// The API answers with short codes; people get sentences
     static func from(status: Int, code: String?, fields: [String: JSON]) -> APIError {
-        var e = APIError(kind: .server, message: code ?? "Something went wrong. Please try again.")
+        var e = APIError(kind: .server, message: code ?? "Something went wrong. Please try again.", status: status)
         if fields["pinRequired"] == .bool(true) { e.pinRequired = true; e.message = "Enter the PIN for this profile." }
         if fields["incorrectPin"] == .bool(true) { e.pinRequired = true; e.wrongPin = true; e.message = "That PIN is not right." }
         switch code {

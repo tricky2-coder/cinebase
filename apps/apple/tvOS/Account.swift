@@ -79,7 +79,7 @@ struct PasswordView: View {
     var body: some View {
         VStack(spacing: 28) {
             Text("Sign in").font(.title2.weight(.bold))
-            TextField("Username or email", text: $username).textContentType(.username).accessibilityIdentifier("username")
+            TextField("Username", text: $username).textContentType(.username).accessibilityIdentifier("username")
             SecureField("Password", text: $password).textContentType(.password).accessibilityIdentifier("password")
             TextField("Server address", text: $server).keyboardType(.URL)
             if let problem { Text(problem).font(.callout).foregroundStyle(Color(hex: 0xff8a80)) }
@@ -157,6 +157,8 @@ struct YouView: View {
     @Environment(Preferences.self) private var preferences
     @Environment(Navigator.self) private var nav
     @State private var asking = false
+    @State private var joining = false
+    @State private var invite = ""
     var body: some View {
         @Bindable var p = preferences
         HStack(alignment: .top, spacing: 90) {
@@ -171,6 +173,7 @@ struct YouView: View {
                 Section {
                     link("My List", "plus.rectangle.on.rectangle", .myList); link("Continue Watching", "clock.arrow.circlepath", .history)
                     link("Lists", "square.stack", .lists); link("Calendar", "calendar", .calendar)
+                    Button { joining = true } label: { Label("Join a watch party", systemImage: "person.2.wave.2") }
                 }
                 Section("Settings") {
                     Picker("Colours", selection: $p.theme) { ForEach(Theme.allCases) { Text($0.name).tag($0) } }
@@ -185,6 +188,11 @@ struct YouView: View {
         }
         .padding(.top, 40).padding(.horizontal, 80)
         .confirmationDialog("Sign out on this Apple TV?", isPresented: $asking, titleVisibility: .visible) { Button("Sign out", role: .destructive) { Task { await session.signOut() } } }
+        .alert("Join a watch party", isPresented: $joining) {
+            TextField("Code of the party", text: $invite)
+            Button("Join") { if let c = Party.code(in: invite) { nav.invite = c } else { session.toast = .init(text: "A code has 10 letters and numbers.") }; invite = "" }
+            Button("Cancel", role: .cancel) {}
+        }
         .accessibilityIdentifier("you")
     }
     private func link(_ s: String, _ icon: String, _ r: Route) -> some View { NavigationLink(value: r) { Label(s, systemImage: icon) } }

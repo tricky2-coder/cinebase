@@ -43,9 +43,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: iPhone, scheme: CineBase, platform: iOS, device: iPhone 17 Pro }
-          - { name: iPad, scheme: CineBase, platform: iOS, device: iPad Pro 11-inch (M5) }
-          - { name: Apple TV, scheme: CineBaseTV, platform: tvOS, device: Apple TV 4K (3rd generation) (at 1080p) }
+          - { name: Logic, scheme: CineBase, platform: iOS, device: iPhone 17, tests: CineBaseTests }
+          - { name: iPhone, scheme: CineBase, platform: iOS, device: iPhone 17 Pro, tests: CineBaseUITests }
+          - { name: iPad, scheme: CineBase, platform: iOS, device: iPad Pro 11-inch (M5), tests: CineBaseUITests }
+          - { name: Apple TV, scheme: CineBaseTV, platform: tvOS, device: Apple TV 4K (3rd generation) (at 1080p), tests: CineBaseTVUITests }
     steps:
       - uses: actions/checkout@v7
       - name: Start CineBase
@@ -71,7 +72,7 @@ jobs:
           xcrun simctl bootstatus "$SIMULATOR" -b || true
           xcodebuild test-without-building -project CineBase.xcodeproj -scheme ${{ matrix.scheme }} \
             -destination "platform=${{ matrix.platform }} Simulator,id=$SIMULATOR" -derivedDataPath build \
-            -resultBundlePath result.xcresult > test.log 2>&1
+            -only-testing:${{ matrix.tests }} -resultBundlePath result.xcresult > test.log 2>&1
       - name: What happened
         if: always()
         working-directory: apps/apple

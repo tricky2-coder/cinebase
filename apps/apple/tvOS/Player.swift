@@ -13,7 +13,7 @@ struct PlayerScreen: View {
             Color.black.ignoresSafeArea()
             if let model {
                 switch model.phase {
-                case .app: SystemPlayer(model: model, skip: model.skip, countdown: model.countdown).ignoresSafeArea()
+                case .app: SystemPlayer(model: model, skip: model.skip, countdown: model.countdown, party: model.party.isOn, people: model.party.people.count).ignoresSafeArea()
                 case .finding, .web:
                     VStack(spacing: 30) { ProgressView(); Text(model.title).font(.title3.weight(.semibold)); Text(model.subtitleLine ?? "Looking for the best stream").foregroundStyle(Color.muted) }
                 case .failed(let why):
@@ -22,6 +22,13 @@ struct PlayerScreen: View {
                         Text("This isn’t playing").font(.title3.weight(.semibold)); Text(why).font(.callout).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(maxWidth: 1000)
                         HStack(spacing: 24) { Button("Try again") { model.retry() }; Button("Back") { dismiss() } }
                     }
+                }
+                if model.phase == .app, let t = model.party.notice ?? model.party.waitingFor {
+                    VStack { Label(t, systemImage: "person.2.fill").font(.headline).padding(.horizontal, 32).padding(.vertical, 18).glass(Capsule()); Spacer() }.padding(.top, 50).allowsHitTesting(false)
+                }
+                if model.party.showsInvite, let link = model.party.link {
+                    HStack { Spacer(); TVInvite(link: link, code: model.party.code ?? "") }.padding(70).allowsHitTesting(false)
+                        .task { try? await Task.sleep(for: .seconds(40)); model.party.showsInvite = false }
                 }
                 if model.phase == .app, let line = model.line {
                     VStack { Spacer(); Text(line).font(.system(size: 46, weight: .semibold)).multilineTextAlignment(.center).shadow(color: .black, radius: 2).shadow(color: .black, radius: 5).padding(.bottom, 70) }.allowsHitTesting(false).accessibilityHidden(true)
@@ -34,11 +41,28 @@ struct PlayerScreen: View {
     }
 }
 
+struct TVInvite: View {
+    let link: URL
+    let code: String
+    @State private var picture: UIImage?
+    var body: some View {
+        VStack(spacing: 22) {
+            Text("Watch together").font(.headline)
+            if let picture { Image(uiImage: picture).interpolation(.none).resizable().frame(width: 260, height: 260).padding(16).background(.white, in: .rect(cornerRadius: 18)) }
+            Text("Scan to join, or enter this code").font(.caption).foregroundStyle(Color.muted)
+            Text(code).font(.system(size: 34, weight: .bold, design: .monospaced))
+        }.padding(36).glass(RoundedRectangle(cornerRadius: 36)).onAppear { picture = QR.image(link.absoluteString) }
+    }
+}
+
 /// tvOS has places of its own for "Skip Intro", subtitles and the next episode
 struct SystemPlayer: UIViewControllerRepresentable {
     let model: PlayerModel
     let skip: Marker?
     let countdown: Int?
+    // Only here so that the menus are made again when they change
+    let party: Bool
+    let people: Int
 
     func makeUIViewController(context: Context) -> AVPlayerViewController { let c = AVPlayerViewController(); c.player = model.player; return c }
     func updateUIViewController(_ c: AVPlayerViewController, context: Context) {
@@ -52,6 +76,12 @@ struct SystemPlayer: UIViewControllerRepresentable {
             items.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), options: .singleSelection, children:
                 [UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }] + m.subtitles.map { s in UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) } }))
         }
+        if m.party.isOn {
+            let who = UIAction(title: m.party.people.map(\.name).formatted(), attributes: .disabled) { _ in }
+            let invite = UIAction(title: m.party.showsInvite ? "Hide the invite" : "Show the invite") { _ in m.party.showsInvite.toggle() }
+            let leave = UIAction(title: "Leave") { _ in m.party.leave() }, end = UIAction(title: "End for everyone", attributes: .destructive) { _ in m.party.endForAll() }
+            items.append(UIMenu(title: "Watch party", image: UIImage(systemName: "person.2.wave.2"), children: [who, invite, leave] + (m.party.isMine ? [end] : [])))
+        } else { items.append(UIAction(title: "Start a watch party", image: UIImage(systemName: "person.2.wave.2")) { _ in Task { await m.startParty() } }) }
         if let p = m.previous { items.append(UIAction(title: "Previous episode", image: UIImage(systemName: "backward.end")) { _ in m.play(p.s, p.e) }) }
         if let n = m.next { items.append(UIAction(title: "Next episode", image: UIImage(systemName: "forward.end")) { _ in m.play(n.s, n.e) }) }
         c.transportBarCustomMenuItems = items

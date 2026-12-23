@@ -195,7 +195,7 @@ struct SearchView: View {
         }
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately)
         .navigationTitle("Search")
-        .searchable(text: $text, prompt: "Movies, shows, anime, people")
+        .searchable(text: $text, prompt: "Movies, shows, anime")
         .autocorrectionDisabled()
         .toolbar { TopBar() }
         .task(id: words) {

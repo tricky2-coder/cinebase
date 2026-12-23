@@ -15,10 +15,24 @@ struct CineBaseApp: App {
                 .environment(\.theme, preferences.theme)
                 .tint(preferences.theme.accent)
                 .preferredColorScheme(.dark)
-                .onOpenURL { url in if let r = Route(link: url) { nav.open(r) } }
+                .onOpenURL { nav.open(link: $0) }
         }
         .onChange(of: phase) { old, new in
             if new == .active, old == .background, session.stage == .ready { Task { await session.refresh() } }
+        }
+        // An iPad with a keyboard: hold Command to see them
+        .commands {
+            CommandGroup(replacing: .appSettings) { Button("Settings…") { nav.sheet = .settings }.keyboardShortcut(",").disabled(session.stage != .ready || nav.playing != nil) }
+            CommandMenu("Go") {
+                Group {
+                    Button("Home") { nav.section = .home }.keyboardShortcut("1")
+                    Button("Movies") { nav.section = .movies }.keyboardShortcut("2")
+                    Button("Shows") { nav.section = .shows }.keyboardShortcut("3")
+                    Button("Anime") { nav.section = .anime }.keyboardShortcut("4")
+                    Button("Search") { nav.section = .search }.keyboardShortcut("f")
+                    Button("Back") { _ = nav.paths[nav.section]?.popLast() }.keyboardShortcut("[")
+                }.disabled(session.stage != .ready || nav.playing != nil || nav.sheet != nil)
+            }
         }
     }
 }
@@ -45,7 +59,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 final class Navigator {
     enum Section: String, Hashable, CaseIterable { case home, movies, shows, anime, search, myList, lists, calendar }
     enum Sheet: Identifiable, Hashable {
-        case settings, profiles, addToList(Card)
+        case settings, profiles, joinParty, addToList(Card)
         var id: Self { self }
     }
     var section: Section = .home {
@@ -58,6 +72,18 @@ final class Navigator {
     private(set) var again = 0
 
     func open(_ r: Route) { sheet = nil; paths[section, default: []].append(r) }
+    /// An invite waits here until somebody is signed in
+    var invite: String?
+    func open(link: URL) { if let c = Party.code(in: link.absoluteString) { invite = c } else if let r = Route(link: link) { open(r) } }
+    func acceptInvite(_ session: Session) {
+        guard session.stage == .ready, let c = invite else { return }
+        invite = nil; sheet = nil
+        Task {
+            // The sheet the code was typed in has to be gone before the player can open
+            async let gone: Void? = try? await Task.sleep(for: .milliseconds(600))
+            do { let r = try await Party.request(c); _ = await gone; playing = r } catch { session.toast = .init(text: error.localizedDescription) }
+        }
+    }
     func open(href: String?) { if let href, let r = Route(href: href) { open(r) } }
     func play(_ card: Card) { playing = PlayRequest(href: card.href) }
     func play(_ w: Watching) { playing = PlayRequest(href: w.card.href, season: w.season, episode: w.episode, position: w.fraction >= 0.9 ? nil : w.position) }
@@ -91,11 +117,13 @@ struct RootView: View {
             switch sheet {
             case .settings: SettingsView()
             case .profiles: ManageProfilesView()
+            case .joinParty: JoinPartyView()
             case .addToList(let card): AddToListView(card: card)
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .task { await session.start() }
+        .onChange(of: "\(nav.invite ?? "")|\(session.stage == .ready)", initial: true) { nav.acceptInvite(session) }
         .onChange(of: session.stage) { _, new in if new != .ready { nav.reset() } }
     }
 }

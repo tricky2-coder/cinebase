@@ -83,7 +83,10 @@ struct TitleView: View {
                     action(session.isSaved(shown) ? "checkmark" : "plus", "My List") { session.toggleSaved(shown) }
                     action("text.badge.plus", "Add to list") { nav.sheet = .addToList(shown) }
                     if let v = firstTrailer { action("play.rectangle", "Trailer") { trailer = v } }
-                    ShareLink(item: API.shared.url(card.href)) { actionLabel("square.and.arrow.up", "Share") }.buttonStyle(PressStyle())
+                    Menu {
+                        ShareLink(item: API.shared.url(card.href)) { Label("Share the link", systemImage: "square.and.arrow.up") }
+                        Button("Start a watch party", systemImage: "person.2.wave.2") { nav.playing = PlayRequest(href: card.href, title: page.value, season: progress?.s, episode: progress?.e, position: progress?.t, party: "new") }
+                    } label: { actionLabel("square.and.arrow.up", "Share") }
                 }
                 .sensoryFeedback(.success, trigger: session.isSaved(shown)) { _, now in now }
                 story.frame(maxWidth: .infinity, alignment: .leading)
@@ -106,9 +109,10 @@ struct TitleView: View {
                         RoundButton(icon: session.isSaved(shown) ? "checkmark" : "plus", label: session.isSaved(shown) ? "Remove from My List" : "Add to My List") { session.toggleSaved(shown) }
                         RoundButton(icon: "text.badge.plus", label: "Add to a list") { nav.sheet = .addToList(shown) }
                         if let v = firstTrailer { Button { trailer = v } label: { Label("Trailer", systemImage: "play.rectangle") }.buttonStyle(MainButton(filled: false)) }
-                        ShareLink(item: API.shared.url(card.href)) {
-                            Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).foregroundStyle(.white).glass(Circle())
-                        }.buttonStyle(PressStyle(scale: 0.9)).hoverEffect(.highlight).accessibilityLabel("Share")
+                        Menu {
+                        ShareLink(item: API.shared.url(card.href)) { Label("Share the link", systemImage: "square.and.arrow.up") }
+                        Button("Start a watch party", systemImage: "person.2.wave.2") { nav.playing = PlayRequest(href: card.href, title: page.value, season: progress?.s, episode: progress?.e, position: progress?.t, party: "new") }
+                    } label: { Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).frame(width: 48, height: 48).foregroundStyle(.white).glass(Circle()) }.hoverEffect(.highlight).accessibilityLabel("Share")
                     }
                     .sensoryFeedback(.success, trigger: session.isSaved(shown)) { _, now in now }
                     story.frame(maxWidth: min(620, sizes.width * 0.62), alignment: .leading)

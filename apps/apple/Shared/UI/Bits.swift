@@ -190,7 +190,7 @@ struct Snow: UIViewRepresentable {
         v.isUserInteractionEnabled = false
         guard let e = v.layer as? CAEmitterLayer else { return v }
         e.emitterShape = .line
-        let dot = UIGraphicsImageRenderer(size: CGSize(width: 6, height: 6)).image { c in UIColor.white.setFill(); c.fill(CGRect(x: 0, y: 0, width: 6, height: 6)) }
+        let dot = UIGraphicsImageRenderer(size: CGSize(width: 6, height: 6)).image { c in c.cgContext.setFillColor(UIColor.white.cgColor); c.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: 6, height: 6)) }
         e.emitterCells = [(0.35, 26.0, 0.45), (0.6, 40.0, 0.7), (0.95, 60.0, 0.9)].map { size, speed, alpha in
             let c = CAEmitterCell()
             c.contents = dot.cgImage; c.birthRate = 3; c.lifetime = 26; c.velocity = speed; c.velocityRange = 12

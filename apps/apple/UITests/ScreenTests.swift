@@ -107,6 +107,15 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["watching"].firstMatch.waitForExistence(timeout: 15), "not on Continue Watching"); shot("21-continue")
     }
 
+    /// Starts a party from the menu, copies the link, leaves, and joins again with the code
+    func test7WatchParty() {
+        go("Movies"); XCTAssertTrue(poster().waitForExistence(timeout: 20)); poster().tap()
+        XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15)); pause(1)
+        app.buttons["Share"].firstMatch.tap(); pause(1); app.buttons["Start a watch party"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 40), "no invite"); pause(1); shot("25-party")
+        app.buttons["Done"].firstMatch.tap(); pause(1); XCTAssertFalse(app.buttons["Copy"].exists)
+    }
+
     func test8Upright() throws {
         guard isPad else { throw XCTSkip("iPad only") }
         XCUIDevice.shared.orientation = .portrait; pause(4); shot("22-ipad-upright"); app.swipeUp(); pause(1.5); shot("23-ipad-upright-rows")

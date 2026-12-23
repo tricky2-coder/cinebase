@@ -42,6 +42,8 @@ struct PlayerBody: View {
             case .failed(let why): failed(why)
             }
             if model.phase == .app, let line = model.line { SubtitleLine(text: line) }
+            PartyNotice(party: model.party)
+            if model.party.showsInvite, let link = model.party.link { InviteCard(party: model.party, link: link) }
             VStack { bar; Spacer(); bottom }.padding(.horizontal, 18).padding(.vertical, 12)
         }
         .statusBarHidden()
@@ -106,6 +108,59 @@ struct PlayerBody: View {
             }.padding(.top, 6)
         }.padding(30)
     }
+}
+
+/// Who paused, who joined, whom everybody waits for
+struct PartyNotice: View {
+    let party: Party
+    var body: some View {
+        VStack {
+            if let t = party.notice ?? party.waitingFor {
+                Label(t, systemImage: "person.2.fill").font(.subheadline.weight(.semibold)).padding(.horizontal, 16).padding(.vertical, 10).glass(Capsule()).transition(.opacity)
+            }
+            Spacer()
+        }
+        .padding(.top, 58).animation(.easeOut(duration: 0.2), value: party.notice).allowsHitTesting(false)
+    }
+}
+
+struct InviteCard: View {
+    let party: Party
+    let link: URL
+    @State private var copied = false
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Watch together").font(.headline)
+            Text("Send this link. Whoever opens it with an account here joins you, in the app or in a browser.").font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center)
+            HStack(spacing: 10) {
+                ShareLink(item: link) { Label("Send", systemImage: "square.and.arrow.up") }.buttonStyle(MainButton())
+                Button(copied ? "Copied" : "Copy") { UIPasteboard.general.url = link; copied = true }.buttonStyle(MainButton(filled: false)).sensoryFeedback(.success, trigger: copied)
+            }
+            Button("Done") { withAnimation(.snappy) { party.showsInvite = false } }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.muted).padding(4)
+        }
+        .foregroundStyle(.white).padding(22).frame(maxWidth: 360).glass(RoundedRectangle(cornerRadius: 28)).padding(20).accessibilityIdentifier("invite")
+    }
+}
+
+/// For a code somebody read out, or a link from a message
+struct JoinPartyView: View {
+    @State private var text = ""
+    @Environment(Navigator.self) private var nav
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section { TextField("Invite link or code", text: $text).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.join).onSubmit(join) } footer: { Text("Somebody who is watching can send it to you from the player.") }
+                Section { PasteButton(payloadType: String.self) { s in Task { @MainActor in text = s.first ?? "" } } }.listRowBackground(Color.clear)
+            }
+            .navigationTitle("Join a watch party").toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Join", action: join).disabled(Party.code(in: text) == nil) }
+            }
+        }.presentationDetents([.medium])
+    }
+    private func join() { if let c = Party.code(in: text) { dismiss(); nav.invite = c } }
 }
 
 struct SubtitleLine: View {
@@ -180,10 +235,17 @@ struct AppPlayer: UIViewControllerRepresentable {
                 let off = UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }
                 out.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: [off] + m.subtitles.map { s in UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) } }))
             }
+            if m.party.isOn {
+                let who = UIAction(title: m.party.people.map(\.name).formatted(), attributes: .disabled) { _ in }
+                let invite = UIAction(title: "Invite", image: UIImage(systemName: "square.and.arrow.up")) { _ in m.party.showsInvite = true }
+                let leave = UIAction(title: "Leave", image: UIImage(systemName: "rectangle.portrait.and.arrow.right")) { _ in m.party.leave() }
+                let end = UIAction(title: "End for everyone", image: UIImage(systemName: "xmark"), attributes: .destructive) { _ in m.party.endForAll() }
+                out.append(UIMenu(title: "Watch party", image: UIImage(systemName: "person.2.wave.2"), children: [who, invite, leave] + (m.party.isMine ? [end] : [])))
+            } else { out.append(UIAction(title: "Start a watch party", image: UIImage(systemName: "person.2.wave.2")) { _ in Task { await m.startParty() } }) }
             if let n = m.next { out.append(UIAction(title: "Next episode", image: UIImage(systemName: "forward.end")) { _ in m.play(n.s, n.e) }) }
             if let p = m.previous { out.append(UIAction(title: "Previous episode", image: UIImage(systemName: "backward.end")) { _ in m.play(p.s, p.e) }) }
             if !m.webOptions.isEmpty { out.append(UIMenu(title: "Web players", image: UIImage(systemName: "server.rack"), children: m.webOptions.map { o in UIAction(title: o.label) { _ in m.useWeb(o) } })) }
-            return out.isEmpty ? [UIAction(title: "No subtitles for this", attributes: .disabled) { _ in }] : out
+            return out
         }
     }
 }

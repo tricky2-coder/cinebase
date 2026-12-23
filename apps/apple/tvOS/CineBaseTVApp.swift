@@ -13,7 +13,7 @@ struct CineBaseTVApp: App {
                 .environment(session).environment(preferences).environment(nav)
                 .environment(\.theme, preferences.theme).environment(\.sizes, Sizes(width: 1920))
                 .tint(preferences.theme.accent).preferredColorScheme(.dark)
-                .onOpenURL { url in if let r = Route(link: url) { nav.open(r) } }
+                .onOpenURL { nav.open(link: $0) }
         }
         .onChange(of: phase) { old, new in if new == .active, old == .background, session.stage == .ready { Task { await session.refresh() } } }
     }
@@ -25,6 +25,14 @@ final class Navigator {
     var section: Section = .home
     var paths: [Section: [Route]] = [:]
     var playing: PlayRequest?
+    /// An invite waits here until somebody is signed in
+    var invite: String?
+    func open(link: URL) { if let c = Party.code(in: link.absoluteString) { invite = c } else if let r = Route(link: link) { open(r) } }
+    func acceptInvite(_ session: Session) {
+        guard session.stage == .ready, let c = invite else { return }
+        invite = nil
+        Task { do { playing = try await Party.request(c) } catch { session.toast = .init(text: error.localizedDescription) } }
+    }
     func open(_ r: Route) { paths[section, default: []].append(r) }
     func play(_ card: Card) { playing = PlayRequest(href: card.href) }
     func play(_ w: Watching) { playing = PlayRequest(href: w.card.href, season: w.season, episode: w.episode, position: w.fraction >= 0.9 ? nil : w.position) }
@@ -51,6 +59,7 @@ struct RootView: View {
         .overlay(alignment: .bottom) { ToastView() }
         .fullScreenCover(item: $nav.playing) { PlayerScreen(request: $0) }
         .task { await session.start() }
+        .onChange(of: "\(nav.invite ?? "")|\(session.stage == .ready)", initial: true) { nav.acceptInvite(session) }
         .onChange(of: session.stage) { _, new in if new != .ready { nav.reset() } }
     }
 }

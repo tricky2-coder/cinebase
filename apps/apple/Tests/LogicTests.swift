@@ -49,5 +49,13 @@ final class LogicTests: XCTestCase {
             XCTAssertGreaterThan(s.poster.width, 90, "\(w)"); XCTAssertLessThan(s.poster.width, 210, "\(w)"); XCTAssertLessThan(s.wide.width, w, "\(w)")
         }
     }
+    func testInvites() {
+        XCTAssertEqual(Party.code(in: " https://cinebase.example/party/ab2cd3ef4g "), "ab2cd3ef4g"); XCTAssertEqual(Party.code(in: "cinebase://party/ab2cd3ef4g"), "ab2cd3ef4g"); XCTAssertEqual(Party.code(in: "AB2CD3EF4G"), "ab2cd3ef4g")
+        XCTAssertNil(Party.code(in: "ab2cd3")); XCTAssertNil(Party.code(in: "https://cinebase.example/tv/1399")); XCTAssertNil(Party.code(in: "ab2cd3ef4g../admin"))
+    }
+    func testPartyState() throws {
+        let s = try JSONDecoder().decode(PartyState.self, from: Data(#"{"rev":3,"s":1,"e":4,"pos":81.5,"playing":true,"waiting":false,"act":"seek","by":"x","name":"Sam","host":"Sam","mine":false,"people":[{"id":"x","name":"Sam","avatar":"","follow":true,"ready":true}]}"#.utf8))
+        XCTAssertEqual(s.rev, 3); XCTAssertEqual(s.episode, 4); XCTAssertEqual(s.pos, 81.5); XCTAssertFalse(s.waiting); XCTAssertEqual(s.people.first?.isReady, true)
+    }
     func testPlainText() { XCTAssertEqual(PersonPage.plain("<p>One &amp; two</p><ul><li>Three</li></ul>"), "One & two\n\n• Three") }
 }

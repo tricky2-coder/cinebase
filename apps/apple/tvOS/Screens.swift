@@ -224,6 +224,7 @@ struct Episodes: View {
             }
             if page.card.isAnime, season == page.seasons.first?.n, !page.firstEpisodes.isEmpty { list = page.firstEpisodes; return }
             guard let from = page.episodesFrom else { return }
+            list = [] // the old ones would start in the wrong season
             do { let e: Entries<Episode> = try await API.shared.get("episodes/\(from)/\(season)"); list = e.items.unique(); problem = nil } catch is CancellationError {} catch { problem = error.localizedDescription }
         }
         .onChange(of: progress) { if let place { season = place } }

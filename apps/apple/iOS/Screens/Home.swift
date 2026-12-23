@@ -278,6 +278,7 @@ struct ProfileButton: View {
                 Button("Lists", systemImage: "square.stack") { nav.open(.lists) }
                 Button("Continue Watching", systemImage: "clock.arrow.circlepath") { nav.open(.history) }
                 Button("Calendar", systemImage: "calendar") { nav.open(.calendar) }
+                Button("Join a watch party", systemImage: "person.2.wave.2") { nav.sheet = .joinParty }
             }
             Section {
                 Button(session.unread > 0 ? "Notifications (\(session.unread))" : "Notifications", systemImage: session.unread > 0 ? "bell.badge" : "bell") { nav.open(.notifications) }

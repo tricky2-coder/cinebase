@@ -22,7 +22,7 @@ struct SignInView: View {
                         Text("Sign in with the account you use on the website.").font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center)
                     }
                     VStack(spacing: 12) {
-                        TextField("Username or email", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.next).focused($field, equals: .name).onSubmit { field = .password }.box().accessibilityIdentifier("username")
+                        TextField("Username", text: $username).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.next).focused($field, equals: .name).onSubmit { field = .password }.box().accessibilityIdentifier("username")
                         SecureField("Password", text: $password).textContentType(.password).submitLabel(.go).focused($field, equals: .password).onSubmit(go).box().accessibilityIdentifier("password")
                         if showServer { TextField("Server address", text: $server).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go).focused($field, equals: .server).onSubmit(go).box().accessibilityIdentifier("server") }
                     }

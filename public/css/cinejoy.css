@@ -523,10 +523,10 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .yr-clear:hover { color: #fff; }
 .yr-apply { height: 36px; min-width: 96px; padding: 0 18px; font-size: 13px; }
 
-.service-menu { width: 356px; max-width: calc(100vw - 28px); padding: 16px; gap: 0; }
+.service-menu { width: 296px; max-width: calc(100vw - 28px); padding: 14px; gap: 0; }
 .svc-any { font-size: .82rem; font-weight: 600; color: var(--cj-muted); transition: color .15s ease; }
 .svc-any:hover, .svc-any.is-on { color: var(--cj-accent); }
-.svc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 10px; }
+.svc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
 .svc-tile { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; text-decoration: none; border-radius: 14px; outline: 0; }
 .svc-ico { display: block; width: 100%; aspect-ratio: 1; border-radius: 15px; overflow: hidden; background: #141418; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14), 0 6px 16px rgb(0 0 0 / .32); transition: transform .18s var(--ease), box-shadow .18s ease; }
 .svc-ico img { width: 100%; height: 100%; object-fit: cover; display: block; }

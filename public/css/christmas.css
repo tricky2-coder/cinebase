@@ -15,11 +15,11 @@
 html[data-xmas="on"] .cj-hdr .cb-mark::before {
   content: '';
   position: absolute;
-  right: -1px;
-  top: -13px;
-  width: 22px;
-  height: 18px;
-  transform: rotate(5deg);
+  right: -3px;
+  top: -11px;
+  width: 23px;
+  height: 19px;
+  transform: rotate(16deg);
   transform-origin: bottom center;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 11' shape-rendering='crispEdges'%3E%3Cpath fill='%23e02b3a' d='M4 1h4v1h2v1h1v2h-1v-1h-1v3h1v1H1V6h1V4h1V2h1z'/%3E%3Cpath fill='%23a81526' d='M8 3h1v4h-1zM5 7h4v1H5z'/%3E%3Cpath fill='%23fff' d='M0 8h11v3H0zM10 5h3v3h-3z'/%3E%3Cpath fill='%23b9cbf2' d='M0 10h11v1H0z'/%3E%3C/svg%3E") center / contain no-repeat;
   image-rendering: pixelated;

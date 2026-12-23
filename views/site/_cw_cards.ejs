@@ -1,24 +1,55 @@
-<%# items: titles this profile has started. Clicking a card resumes it; data-info is its title page. %>
+<%# items: titles this profile has started. Fixed 16:9 widescreen cards — stays the exact same size & position before and on hover (no popping window). %>
 <% items.forEach(c => {
   const ep = c.type !== 'Movie' && c.episode ? (c.type === 'Anime' ? `Episode ${c.episode}` : `S${c.season || 1} E${c.episode}`) : '';
   const left = c.duration_seconds > 0 ? Math.max(0, Math.round((c.duration_seconds - c.progress_seconds) / 60)) : 0;
   const leftText = left > 0 ? `${left >= 60 ? `${Math.floor(left / 60)}hr ${left % 60}m` : `${left}m`} left` : '';
-  const pct = c.duration_seconds > 0 ? Math.min(100, Math.max(2, Math.round((c.progress_seconds / c.duration_seconds) * 100))) : 0;
   const facts = [ep || c.type, leftText].filter(Boolean).join(' · ');
+  const pct = c.duration_seconds > 0 ? Math.min(100, Math.max(3, Math.round((c.progress_seconds / c.duration_seconds) * 100))) : 0;
   const watch = watchHref(c.href, c.type === 'Movie' ? null : c.season, c.type === 'Movie' ? null : c.episode);
   const mediaType = c.anilist_id || c.type === 'Anime' ? 'anime' : (c.type === 'Series' ? 'series' : 'movie');
   const mediaId = c.anilist_id || c.tmdb_id || c.id || '';
+  const thumb = c.backdrop_url || c.poster_url || '';
 %>
-<div class="cw-item">
-  <a class="card-p" href="<%= watch %>" data-watch="<%= watch %>" data-info="<%= c.href %>"
-     data-pv-title="<%= c.title %>" data-pv-meta="<%= facts %>"
-     data-pv-pct="<%= pct %>" data-pv-left="<%= leftText %>"
-     data-pv-media-type="<%= mediaType %>" data-pv-media-id="<%= mediaId %>"
-     data-pv-poster="<%= c.poster_url || '' %>" data-pv-year="<%= c.release_year || '' %>" data-pv-rating="<%= c.rating || '' %>"
-     <% if (c.backdrop_url || c.poster_url) { %> data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %>>
-    <%- include('_poster', { c }) %>
-    <div class="p-meta"><b><%= c.title %></b><small><span><%= facts %></span></small></div>
+<article class="cw-item" data-cw-card
+         data-info="<%= c.href %>"
+         data-cw-backdrop="<%= c.backdrop_url || '' %>"
+         data-cw-title="<%= c.title %>"
+         data-cw-poster="<%= c.poster_url || '' %>"
+         data-cw-type="<%= mediaType %>"
+         data-cw-id="<%= mediaId %>">
+  <div class="cw-media">
+    <a class="cw-link" href="<%= watch %>" data-watch="<%= watch %>" aria-label="Resume <%= c.title %>">
+      <% if (thumb) { %>
+        <img class="cw-fill" src="<%= thumb %>" alt="" loading="lazy" decoding="async" aria-hidden="true">
+        <img class="cw-img" src="<%= thumb %>" alt="<%= c.title %>" loading="lazy" decoding="async">
+      <% } else { %>
+        <div class="poster-fb" style="--h:<%= (String(c.id || c.title).length * 47) % 360 %>"><span><%= c.title %></span></div>
+      <% } %>
+      <% if (pct > 0) { %>
+        <span class="cw-progress"><i style="width:<%= pct %>%"></i></span>
+      <% } %>
+    </a>
+
+    <div class="cw-actions">
+      <a href="<%= watch %>" class="sbtn sbtn-play cw-resume"><%- icon('play', 14) %><span>Resume</span></a>
+      <a href="<%= c.href %>" class="sbtn sbtn-glass cw-act-ic" title="More info" aria-label="More info"><%- icon('info', 16) %></a>
+      <% if (mediaType && mediaId) { %>
+      <button type="button" class="sbtn sbtn-glass cw-act-ic cw-save" title="Add to My List" aria-label="Add to My List"
+              data-cw-save
+              data-media-type="<%= mediaType %>"
+              data-media-id="<%= mediaId %>"
+              data-title="<%= c.title %>"
+              data-poster="<%= c.poster_url || '' %>"
+              data-href="<%= c.href %>"><%- icon('plus', 16) %></button>
+      <% } %>
+    </div>
+  </div>
+
+  <a class="cw-meta" href="<%= watch %>">
+    <b><%= c.title %></b>
+    <small><%= facts %></small>
   </a>
+
   <button type="button" class="cw-x" data-href="<%= c.href %>" aria-label="Remove <%= c.title %>" title="Remove"><%- icon('close', 20) %></button>
-</div>
+</article>
 <% }) %>

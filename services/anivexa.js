@@ -18,7 +18,10 @@ const DEFAULT_PROVIDERS = [
   { id: 'reanime', label: 'Server 11' }
 ];
 
-const PUBLIC_PROVIDERS = DEFAULT_PROVIDERS.map(({ id, label }) => ({ id, label }));
+// Servers 2-11 only exist with ANIVEXA_URL. Without it nothing may offer them.
+function available() {
+  return DEFAULT_PROVIDERS.filter(p => p.local || enabled()).map(({ id, label }) => ({ id, label }));
+}
 
 let lastWakeAt = 0;
 
@@ -123,7 +126,7 @@ async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep, signal)
   return {
     provider: prov.id,
     providerLabel: prov.label,
-    providers: PUBLIC_PROVIDERS,
+    providers: available(),
     audio: cleanAudio,
     sources,
     subtitles: collectedSubs
@@ -152,7 +155,7 @@ async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio, signal)
   return {
     provider: 'auto',
     providerLabel: 'Artplayer (Auto)',
-    providers: PUBLIC_PROVIDERS,
+    providers: available(),
     audio: cleanAudio,
     sources,
     subtitles: []
@@ -240,7 +243,7 @@ async function getWatchSources(anilistId, ep, audio = 'sub', preferredProvider =
 }
 
 module.exports = {
-  DEFAULT_PROVIDERS: PUBLIC_PROVIDERS,
+  available,
   enabled,
   wakeUp,
   getWatchSources

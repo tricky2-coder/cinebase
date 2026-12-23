@@ -4,7 +4,7 @@ const db = require('../db');
 const plex = require('../services/plex');
 const tmdb = require('../services/tmdb');
 const anilist = require('../services/anilist');
-const anivexa = require('../services/anivexa');
+const providers = require('../services/provider-resolver');
 const recommend = require('../services/recommend');
 
 const router = express.Router();
@@ -197,7 +197,7 @@ const homeKeys = christmas => [
 ];
 
 router.get('/', async (req, res, next) => {
-  anivexa.wakeUp();
+  providers.wakeUp();
   try {
     if (!tmdb.enabled()) return await localHome(req, res);
     const keys = homeKeys(res.locals.christmas);

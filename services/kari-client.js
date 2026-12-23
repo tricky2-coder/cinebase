@@ -9,6 +9,8 @@ const { rankSources } = require('./stream-ranker');
 const KARI_ID = 'kari-api';
 const CACHE_TTL = 5 * 60 * 1000;
 const SKIP_TTL = 6 * 60 * 60 * 1000;
+const MAX_MATCHES = 3;
+const TIME_LIMIT = 23 * 1000; // for everything together: the apps give up after 25 seconds
 
 const streamCache = new Map();
 const skipCache = new Map();
@@ -19,6 +21,19 @@ function baseUrl() {
 
 function enabled() {
   return Boolean(baseUrl());
+}
+
+// The page may call Kari itself (no serverless time limit), but only if that needs no key: a key must stay here
+function browserUrl() {
+  return (process.env.KARI_API_KEY || '').trim() ? '' : baseUrl();
+}
+
+let lastWakeAt = 0;
+// Free hosts put Kari to sleep: ask for a sign of life while somebody is still choosing a title
+function wakeUp() {
+  if (!enabled() || Date.now() - lastWakeAt < 5 * 60 * 1000) return;
+  lastWakeAt = Date.now();
+  fetchJson('/api/health', {}, 5000).catch(() => {});
 }
 
 function authHeaders() {
@@ -43,35 +58,43 @@ async function fetchJson(path, query = {}, timeoutMs = 12000) {
     if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
   }
   const url = `${base}${path}${qs.toString() ? `?${qs.toString()}` : ''}`;
-  const res = await fetch(url, {
-    headers: authHeaders(),
-    signal: AbortSignal.timeout(timeoutMs)
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(data?.error || `kari-api HTTP ${res.status}`);
+  // serviceDown: Kari itself has a problem. A title it does not have, or one source that fails or is slow, is not that.
+  const oneSource = path === '/api/stream';
+  const down = message => Object.assign(new Error(message), { serviceDown: true });
+  let res;
+  try {
+    res = await fetch(url, { headers: authHeaders(), signal: AbortSignal.timeout(timeoutMs) });
+  } catch (err) {
+    if (err.name !== 'TimeoutError') throw down(`${path}: ${err.cause?.code || err.message}`);
+    const message = `${path}: no answer after ${Math.round(timeoutMs / 1000)} s`;
+    throw oneSource ? new Error(message) : down(message);
   }
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const message = `${path}: HTTP ${res.status}${data?.error ? ` (${typeof data.error === 'string' ? data.error : JSON.stringify(data.error)})` : ''}`;
+    throw [401, 429].includes(res.status) || (!oneSource && (res.status === 403 || res.status >= 500)) ? down(message) : new Error(message);
+  }
+  if (!data) throw down(`${path}: the answer is not JSON`);
   return data;
 }
 
-function pickBestSearchMatch(results, { tmdbId, anilistId, title, year }) {
-  if (!Array.isArray(results) || !results.length) return null;
-  if (anilistId) {
-    const byAni = results.find(r => Number(r.anilistId) === Number(anilistId));
-    if (byAni) return byAni;
-  }
-  if (tmdbId && /^\d+$/.test(String(tmdbId))) {
-    const byTmdb = results.find(r => Number(r.tmdbId) === Number(tmdbId));
-    if (byTmdb) return byTmdb;
-  }
-  const cleanTitle = String(title || '').trim().toLowerCase();
-  const byTitleYear = results.find(r =>
-    String(r.title || '').trim().toLowerCase() === cleanTitle &&
-    (!year || !r.year || String(r.year) === String(year))
-  );
-  if (byTitleYear) return byTitleYear;
-  const byTitle = results.find(r => String(r.title || '').trim().toLowerCase() === cleanTitle);
-  return byTitle || results[0];
+// The results worth trying, best first. Same rules as kariMatches in public/js/player.js.
+function searchMatches(results, { tmdbId, anilistId, title, year }) {
+  const plain = t => String(t || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const known = (ours, theirs) => Number(ours) > 0 && Number(theirs) > 0;
+  const score = r => {
+    if (known(anilistId, r.anilistId)) return Number(r.anilistId) === Number(anilistId) ? 4 : -1; // another title
+    if (known(tmdbId, r.tmdbId)) return Number(r.tmdbId) === Number(tmdbId) ? 4 : -1;
+    if (plain(r.title) !== plain(title)) return 0;
+    return !year || !r.year || String(r.year) === String(year) ? 3 : 1;
+  };
+  const rated = (Array.isArray(results) ? results : [])
+    .filter(r => r && r.id && r.provider)
+    .map(r => ({ r, s: score(r) }))
+    .filter(x => x.s >= 0)
+    .sort((a, b) => b.s - a.s);
+  const best = rated.filter(x => x.s > 0);
+  return (best.length ? best : rated.slice(0, 1)).slice(0, MAX_MATCHES).map(x => x.r);
 }
 
 function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality }) {
@@ -103,7 +126,10 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality }
 
   const sources = playable.map(s => {
     const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
-    const proxied = absolutizeProxyUrl(s.proxyUrl, base);
+    const referer = s.headers?.Referer || s.headers?.referer || '';
+    // Without a proxy of Kari's own, a stream that wants a Referer has to go through ours
+    const proxied = absolutizeProxyUrl(s.proxyUrl, base)
+      || (referer ? `/api/anime/proxy?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(referer)}` : '');
     const isM3U8 = Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8'));
     if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
     return {
@@ -157,7 +183,15 @@ function skipCacheKey({ mediaType, anilistId, tmdbId, title, season, episode }) 
   return `${mediaType}:${anilistId || tmdbId || title}:${season || 1}:${episode || 1}`;
 }
 
-async function resolveStreams({
+const inflight = new Map();
+/** Streams for one title, or null: then the reason is in the log. */
+function resolveStreams(params = {}) {
+  const key = JSON.stringify(params);
+  if (!inflight.has(key)) inflight.set(key, findStreams(params).finally(() => inflight.delete(key)));
+  return inflight.get(key);
+}
+
+async function findStreams({
   mode = 'movies',
   title = '',
   year = '',
@@ -178,14 +212,13 @@ async function resolveStreams({
   if (hit && hit.exp > Date.now()) return hit.val;
 
   const startAt = Date.now();
-  try {
-    // Step 1: Search
-    const search = await fetchJson('/api/search', { q: title, mode }, 10000);
-    const match = pickBestSearchMatch(search?.results, { tmdbId, anilistId, title, year });
-    if (!match || !match.id || !match.provider) {
-      throw new Error(`kari-api: no match for "${title}"`);
-    }
+  const ask = (path, query, limit) => {
+    const left = startAt + TIME_LIMIT - Date.now();
+    if (left < 1000) throw Object.assign(new Error(`${path}: no time left`), { outOfTime: true });
+    return fetchJson(path, query, Math.min(limit, left));
+  };
 
+  const streamsOf = async (match, isLast) => {
     // Step 2: Episodes (always pass provider + mediaId so kari-api stays stateless)
     const epQuery = {
       id: match.id,
@@ -201,18 +234,17 @@ async function resolveStreams({
     let epSeason = Number(season) || 1;
     let epNum = Number(episode) || 1;
     if (isSeries) {
-      const epData = await fetchJson('/api/episodes', epQuery, 12000);
+      const epData = await ask('/api/episodes', epQuery, 12000);
       const list = Array.isArray(epData?.episodes) ? epData.episodes : [];
       if (list.length) {
         const picked = list.find(e =>
           Number(e.episode) === epNum &&
           (isAnime || !e.season || Number(e.season) === epSeason)
-        ) || list.find(e => Number(e.episode) === epNum) || list[0];
-        if (picked?.id) {
-          epId = picked.id;
-          epSeason = Number(picked.season) || epSeason;
-          epNum = Number(picked.episode) || epNum;
-        }
+        );
+        if (!picked?.id) throw new Error(`does not have episode ${epNum}${isAnime ? '' : ` of season ${epSeason}`}`);
+        epId = picked.id;
+        epSeason = Number(picked.season) || epSeason;
+        epNum = Number(picked.episode) || epNum;
       }
     }
 
@@ -229,11 +261,10 @@ async function resolveStreams({
       anilistId: match.anilistId || anilistId,
       audio: isAnime ? audio : undefined
     };
-    const streamData = await fetchJson('/api/stream', streamQuery, 20000);
+    const streamData = await ask('/api/stream', streamQuery, isLast ? 20000 : 10000);
     const normalized = normalizeStreamPayload(streamData, { base, audio, isAnime, preferredQuality });
-    if (!normalized) throw new Error('kari-api: no playable HLS/MP4 sources');
+    if (!normalized) throw new Error('no playable HLS/MP4 sources');
 
-    health.recordSuccess(KARI_ID, Date.now() - startAt);
     streamCache.set(cacheKey, { exp: Date.now() + CACHE_TTL, val: normalized });
     if (streamCache.size > 200) streamCache.delete(streamCache.keys().next().value);
 
@@ -251,7 +282,26 @@ async function resolveStreams({
     }
 
     return normalized;
+  };
+
+  try {
+    // Step 1: Search
+    const search = await ask('/api/search', { q: title, mode }, 15000);
+    const matches = searchMatches(search?.results, { tmdbId, anilistId, title, year });
+    if (!matches.length) console.error(`Kari error: nothing found for "${title}" (${mode})`);
+    let result = null;
+    for (const match of matches) {
+      try { result = await streamsOf(match, match === matches.at(-1)); break; } catch (err) {
+        console.error(`Kari error: ${match.provider}, "${title}" (${mode}):`, err.message);
+        if (err.serviceDown) throw Object.assign(err, { logged: true });
+        if (err.outOfTime) break;
+      }
+    }
+    // Kari answered, even if it does not have this title: no reason to stop asking it for others
+    health.recordSuccess(KARI_ID, Date.now() - startAt);
+    return result;
   } catch (err) {
+    if (!err.logged) console.error('Kari error:', err.message);
     health.recordFailure(KARI_ID, err);
     return null;
   }
@@ -275,6 +325,8 @@ async function getHealth() {
 
 module.exports = {
   enabled,
+  browserUrl,
+  wakeUp,
   resolveStreams,
   getCachedSkipMarkers,
   getHealth

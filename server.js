@@ -64,6 +64,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
 app.locals.v = assetVersion; // for asset links in every view
 app.locals.icon = require('./services/icons');
 app.locals.watchHref = require('./services/vidsrc').watchHref;
+app.locals.animeServers = require('./services/anivexa').available();
+const kariClient = require('./services/kari-client');
 
 // Safe default view locals on every incoming request
 app.use((req, res, next) => {
@@ -76,7 +78,7 @@ app.use((req, res, next) => {
   res.locals.christmas = false;
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
-  res.locals.kariApiUrl = (process.env.KARI_API_URL || '').trim().replace(/\/+$/, '');
+  res.locals.kariApiUrl = kariClient.browserUrl();
   res.locals.q = '';
   res.locals.query = {};
   next();
@@ -137,7 +139,7 @@ app.use(async (req, res, next) => {
   res.locals.showWhosWatching = !!(req.session.justLoggedIn || req.query.whosWatching);
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
-  res.locals.kariApiUrl = (process.env.KARI_API_URL || '').trim().replace(/\/+$/, '');
+  res.locals.kariApiUrl = kariClient.browserUrl();
   res.locals.q = '';
   res.locals.query = req.query || {};
   delete req.session.justLoggedIn;

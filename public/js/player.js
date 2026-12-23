@@ -1547,21 +1547,27 @@
       return `${base}${raw.startsWith('/') ? '' : '/'}${raw}`;
     }
 
-    function pickKariMatch(results, { tmdbId, anilistId, title, year }) {
-      if (!Array.isArray(results) || !results.length) return null;
-      if (anilistId) {
-        const byAni = results.find(r => Number(r.anilistId) === Number(anilistId));
-        if (byAni) return byAni;
-      }
-      if (tmdbId && /^\d+$/.test(String(tmdbId))) {
-        const byTmdb = results.find(r => Number(r.tmdbId) === Number(tmdbId));
-        if (byTmdb) return byTmdb;
-      }
-      const clean = String(title || '').trim().toLowerCase();
-      return results.find(r => String(r.title || '').trim().toLowerCase() === clean && (!year || !r.year || String(r.year) === String(year)))
-        || results.find(r => String(r.title || '').trim().toLowerCase() === clean)
-        || results[0];
+    // The results worth trying, best first. Same rules as searchMatches in services/kari-client.js.
+    function kariMatches(results, { tmdbId, anilistId, title, year }) {
+      const plain = t => String(t || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      const known = (ours, theirs) => Number(ours) > 0 && Number(theirs) > 0;
+      const score = r => {
+        if (known(anilistId, r.anilistId)) return Number(r.anilistId) === Number(anilistId) ? 4 : -1; // another title
+        if (known(tmdbId, r.tmdbId)) return Number(r.tmdbId) === Number(tmdbId) ? 4 : -1;
+        if (plain(r.title) !== plain(title)) return 0;
+        return !year || !r.year || String(r.year) === String(year) ? 3 : 1;
+      };
+      const rated = (Array.isArray(results) ? results : [])
+        .filter(r => r && r.id && r.provider)
+        .map(r => ({ r, s: score(r) }))
+        .filter(x => x.s >= 0)
+        .sort((a, b) => b.s - a.s);
+      const best = rated.filter(x => x.s > 0);
+      return (best.length ? best : rated.slice(0, 1)).map(x => x.r);
     }
+    const kariTried = new Set(); // streams that did not play on this page: "Retry" goes on with the next one
+    const KARI_TRIES = 3;
+    const KARI_WAIT = 45 * 1000; // a sleeping server needs up to a minute; after this ours asks as well
 
     // Wake up Render-hosted kari-api early so cold starts happen before the user picks Artplayer
     if (KARI_API_URL) {
@@ -1577,8 +1583,23 @@
     // Call Kari REST API directly from the browser to bypass Vercel's 10s serverless timeout.
     // Caches search match & episode IDs in localStorage for 24h so repeat visits and episode
     // switches skip /api/search & /api/episodes and jump straight to 1-call /api/stream.
-    async function fetchKariDirect({ mode, title, year, tmdbId, anilistId, season, episode, audio, signal }) {
-      if (!KARI_API_URL || !title) return null;
+    async function fetchKariDirect({ signal, ...wanted }) {
+      if (!KARI_API_URL || !wanted.title) return null;
+      const limit = new AbortController();
+      const stop = () => limit.abort();
+      const timer = setTimeout(stop, KARI_WAIT);
+      signal.addEventListener('abort', stop);
+      try {
+        return await askKari({ ...wanted, signal: limit.signal });
+      } catch (err) {
+        if (err?.name === 'AbortError' && !signal.aborted) throw new Error(`Kari: no answer after ${KARI_WAIT / 1000} s`);
+        throw err;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
+      }
+    }
+    async function askKari({ mode, title, year, tmdbId, anilistId, season, episode, audio, signal }) {
       const isAnime = mode === 'anime';
       const isSeries = mode === 'tv' || mode === 'series' || isAnime;
       const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season || 1}:${episode || 1}:${audio || 'sub'}`;
@@ -1602,106 +1623,130 @@
           signal
         });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json?.error || `Kari HTTP ${res.status}`);
+        if (!res.ok) throw new Error(`${path}: HTTP ${res.status}${typeof json?.error === 'string' ? ` (${json.error})` : ''}`);
         return json;
       };
 
-      let match = savedMeta?.match || null;
-      if (!match) {
-        const search = await getJson('/api/search', { q: title, mode });
-        match = pickKariMatch(search?.results, { tmdbId, anilistId, title, year });
-        if (!match || !match.id || !match.provider) throw new Error('Kari: no match');
-      }
-
-      let epId = match.id;
-      let epSeason = Number(season) || 1;
-      let epNum = Number(episode) || 1;
-      let epList = Array.isArray(savedMeta?.episodes) ? savedMeta.episodes : null;
-      if (isSeries) {
-        if (!epList || !epList.length) {
-          const epData = await getJson('/api/episodes', {
-            id: match.id,
-            provider: match.provider,
-            mode,
-            title: match.title || title,
-            tmdbId: match.tmdbId || tmdbId,
-            anilistId: match.anilistId || anilistId,
-            audio: isAnime ? audio : undefined
-          });
-          epList = Array.isArray(epData?.episodes) ? epData.episodes : [];
+      const matchKey = m => `${m.provider}|${m.id}|${season || 1}|${episode || 1}|${audio || ''}`;
+      const forget = () => { try { localStorage.removeItem(metaKey); } catch {} };
+      if (savedMeta && !kariTried.has(matchKey(savedMeta.match))) {
+        try { return await streamsOf(savedMeta.match, savedMeta.episodes); } catch (err) {
+          if (err?.name === 'AbortError') throw err;
+          console.warn('Kari:', savedMeta.match.provider, err.message);
         }
-        if (epList.length) {
-          const picked = epList.find(e => Number(e.episode) === epNum && (isAnime || !e.season || Number(e.season) === epSeason))
-            || epList.find(e => Number(e.episode) === epNum)
-            || epList[0];
-          if (picked?.id) {
+      }
+      forget(); // the search below may find the same one again, but with today's episodes
+      const search = await getJson('/api/search', { q: title, mode });
+      const found = kariMatches(search?.results, { tmdbId, anilistId, title, year });
+      const matches = found.filter(m => !kariTried.has(matchKey(m))).slice(0, KARI_TRIES);
+      if (!matches.length) {
+        found.forEach(m => kariTried.delete(matchKey(m))); // all of them had their turn: start again next time
+        throw new Error(found.length ? 'Kari: no other source' : `Kari: nothing found for "${title}"`);
+      }
+      for (const m of matches) {
+        try { return await streamsOf(m); } catch (err) {
+          if (err?.name === 'AbortError') throw err;
+          console.warn('Kari:', m.provider, err.message);
+        }
+      }
+      throw new Error('Kari: no source has a stream');
+
+      async function streamsOf(match, savedEpisodes) {
+        let epId = match.id;
+        let epSeason = Number(season) || 1;
+        let epNum = Number(episode) || 1;
+        let epList = Array.isArray(savedEpisodes) ? savedEpisodes : null;
+        if (isSeries) {
+          if (!epList || !epList.length) {
+            const epData = await getJson('/api/episodes', {
+              id: match.id,
+              provider: match.provider,
+              mode,
+              title: match.title || title,
+              tmdbId: match.tmdbId || tmdbId,
+              anilistId: match.anilistId || anilistId,
+              audio: isAnime ? audio : undefined
+            });
+            epList = Array.isArray(epData?.episodes) ? epData.episodes : [];
+          }
+          if (epList.length) {
+            const picked = epList.find(e => Number(e.episode) === epNum && (isAnime || !e.season || Number(e.season) === epSeason));
+            if (!picked?.id) throw new Error(`does not have episode ${epNum}`);
             epId = picked.id;
             epSeason = Number(picked.season) || epSeason;
             epNum = Number(picked.episode) || epNum;
           }
         }
-      }
 
-      try {
-        localStorage.setItem(metaKey, JSON.stringify({
-          exp: Date.now() + META_TTL,
-          match: { id: match.id, provider: match.provider, title: match.title || title, tmdbId: match.tmdbId || tmdbId, anilistId: match.anilistId || anilistId },
-          episodes: isSeries && epList ? epList.map(e => ({ id: e.id, season: e.season, episode: e.episode })) : []
-        }));
-      } catch {}
-
-      const streamData = await getJson('/api/stream', {
-        id: epId,
-        mediaId: match.id,
-        provider: match.provider,
-        mode,
-        title: match.title || title,
-        season: isSeries ? epSeason : undefined,
-        episode: isSeries ? epNum : undefined,
-        tmdbId: match.tmdbId || tmdbId,
-        anilistId: match.anilistId || anilistId,
-        audio: isAnime ? audio : undefined
-      });
-
-      const subs = [];
-      const pushSub = (sub) => {
-        if (!sub) return;
-        const u = absolutizeKariProxy(sub.proxyUrl, KARI_API_URL) || sub.url;
-        if (!u || subs.some(x => x.url === u)) return;
-        const lang = sub.label || sub.lang || 'English';
-        subs.push({ url: u, lang, default: Boolean(sub.default || /eng/i.test(lang)) });
-      };
-      (Array.isArray(streamData?.subtitles) ? streamData.subtitles : []).forEach(pushSub);
-
-      const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
-      const sources = rawSources
-        .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
-        .map(s => {
-          const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
-          const proxied = absolutizeKariProxy(s.proxyUrl, KARI_API_URL);
-          if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
-          return {
-            url: proxied || s.url,
-            directUrl: hasHeaders ? '' : (s.url || ''),
-            hasReferer: hasHeaders,
-            isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
-            quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
-            label: s.resolverDisplayName || s.resolver || s.quality || 'Kari'
-          };
+        const streamData = await getJson('/api/stream', {
+          id: epId,
+          mediaId: match.id,
+          provider: match.provider,
+          mode,
+          title: match.title || title,
+          season: isSeries ? epSeason : undefined,
+          episode: isSeries ? epNum : undefined,
+          tmdbId: match.tmdbId || tmdbId,
+          anilistId: match.anilistId || anilistId,
+          audio: isAnime ? audio : undefined
         });
-      if (!sources.length) throw new Error('Kari: no playable HLS/MP4 sources');
 
-      const out = {
-        engine: 'kari',
-        provider: streamData?.sources?.[0]?.resolver || 'kari',
-        providerLabel: streamData?.sources?.[0]?.resolverDisplayName || 'Kari (Artplayer)',
-        sources,
-        subtitles: subs,
-        skipTimes: Array.isArray(streamData?.skipTimes) ? streamData.skipTimes : [],
-        via: 'kari-direct'
-      };
-      kariDirectCache.set(cacheKey, out);
-      return out;
+        const subs = [];
+        const pushSub = (sub) => {
+          if (!sub) return;
+          const u = absolutizeKariProxy(sub.proxyUrl, KARI_API_URL) || sub.url;
+          if (!u || subs.some(x => x.url === u)) return;
+          const lang = sub.label || sub.lang || 'English';
+          subs.push({ url: u, lang, default: Boolean(sub.default || /eng/i.test(lang)) });
+        };
+        (Array.isArray(streamData?.subtitles) ? streamData.subtitles : []).forEach(pushSub);
+
+        const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
+        const sources = rawSources
+          .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
+          .map(s => {
+            const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
+            const referer = s.headers?.Referer || s.headers?.referer || '';
+            // Without a proxy of Kari's own, a stream that wants a Referer has to go through the website's
+            const proxied = absolutizeKariProxy(s.proxyUrl, KARI_API_URL)
+              || (referer ? `/api/anime/proxy?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(referer)}` : '');
+            if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
+            return {
+              url: proxied || s.url,
+              directUrl: hasHeaders ? '' : (s.url || ''),
+              hasReferer: hasHeaders,
+              isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
+              quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
+              label: s.resolverDisplayName || s.resolver || s.quality || 'Kari'
+            };
+          });
+        if (!sources.length) throw new Error('no playable HLS/MP4 sources');
+        // Only a match that has a stream is worth remembering
+        try {
+          localStorage.setItem(metaKey, JSON.stringify({
+            exp: Date.now() + META_TTL,
+            match: { id: match.id, provider: match.provider, title: match.title || title, tmdbId: match.tmdbId || tmdbId, anilistId: match.anilistId || anilistId },
+            episodes: isSeries && epList ? epList.map(e => ({ id: e.id, season: e.season, episode: e.episode })) : []
+          }));
+        } catch {}
+
+        const out = {
+          engine: 'kari',
+          provider: streamData?.sources?.[0]?.resolver || 'kari',
+          providerLabel: streamData?.sources?.[0]?.resolverDisplayName || 'Kari (Artplayer)',
+          sources,
+          subtitles: subs,
+          skipTimes: Array.isArray(streamData?.skipTimes) ? streamData.skipTimes : [],
+          via: 'kari-direct',
+          failed() { // it was found, but it does not play
+            kariTried.add(matchKey(match));
+            kariDirectCache.delete(cacheKey);
+            forget();
+          }
+        };
+        kariDirectCache.set(cacheKey, out);
+        return out;
+      }
     }
 
     async function loadMediaArtplayer() {
@@ -1734,6 +1779,7 @@
             });
           } catch (kariErr) {
             if (kariErr && kariErr.name === 'AbortError') throw kariErr;
+            console.warn(kariErr?.message || 'Kari failed');
           }
         }
         if (!data) {
@@ -1779,6 +1825,7 @@
           candidateUrls,
           defaultSub,
           onFatalError: () => {
+            data.failed?.();
             destroyMediaArtplayer();
             showMediaMsg("This server isn't playing right now. Please try another server.", true);
           }
@@ -1789,6 +1836,7 @@
           initialSkipTimes: Array.isArray(data.skipTimes) ? data.skipTimes : [],
           qualityLabel: primary?.quality || '',
           onError: () => {
+            data.failed?.();
             destroyMediaArtplayer();
             showMediaMsg("This server isn't playing right now. Please try another server.", true);
           }
@@ -1956,6 +2004,8 @@
     }
 
     if (animeServerSel) {
+      // A server remembered from before may not be set up any more
+      if (![...animeServerSel.options].some(o => o.value === animeProvider)) animeProvider = 'auto';
       animeServerSel.value = animeProvider;
       animeServerSel.addEventListener('change', () => {
         animeProvider = animeServerSel.value;
@@ -2008,6 +2058,7 @@
             });
           } catch (kariErr) {
             if (kariErr && kariErr.name === 'AbortError') throw kariErr;
+            console.warn(kariErr?.message || 'Kari failed');
           }
         }
         if (!data) {
@@ -2082,6 +2133,7 @@
           candidateUrls,
           defaultSub,
           onFatalError: errData => {
+            data.failed?.();
             const detail = [data.providerLabel, errData.type, errData.details, errData.response?.code].filter(Boolean).join(' · ');
             fallbackToVidy(`Stream failed (${detail || 'playback error'})`);
           },
@@ -2118,9 +2170,9 @@
         attachArtCommonEvents(artInstance, resumeTime, {
           initialSkipTimes: Array.isArray(data.skipTimes) ? data.skipTimes : [],
           qualityLabel: primary?.quality || '',
-          onError: () => fallbackToVidy('Video playback error'),
+          onError: () => { data.failed?.(); fallbackToVidy('Video playback error'); },
           onReadyExtra: () => {
-            if (cfg.isSeries && data.provider && typeof window._cinebasePrefetchAnime === 'function') {
+            if (cfg.isSeries && data.provider && data.via !== 'kari-direct' && typeof window._cinebasePrefetchAnime === 'function') {
               window._cinebasePrefetchAnime(data.provider);
             }
           }

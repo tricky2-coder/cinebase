@@ -16,7 +16,7 @@
         <button type="button" class="on" data-audio="sub">Sub</button><button type="button" data-audio="dub">Dub</button>
       </div>
       <label class="w-select"><%- icon('server', 17) %><select id="anime-server" aria-label="Server">
-        <% [['vidy', 'Vidy (Default)'], ['pstream', 'Server 1'], ['auto', 'Artplayer (Auto)'], ['anizone', 'Server 2'], ['anikoto', 'Server 3'], ['anipm', 'Server 4'], ['animegg', 'Server 5'], ['animedunya', 'Server 6'], ['aniwaves', 'Server 7'], ['pahenime', 'Server 8'], ['animenosub', 'Server 9'], ['anihq', 'Server 10'], ['reanime', 'Server 11']].forEach(([value, name]) => { %><option value="<%= value %>"><%= name %></option><% }) %>
+        <% [['vidy', 'Vidy (Default)'], ['pstream', 'Server 1'], ['auto', 'Artplayer (Auto)'], ...animeServers.filter(s => s.id !== 'pstream').map(s => [s.id, s.label])].forEach(([value, name]) => { %><option value="<%= value %>"><%= name %></option><% }) %>
       </select><%- icon('chevron', 15) %></label>
       <% } else if (player.options.length > 1) { %>
       <label class="w-select"><%- icon('server', 17) %><select id="p-mirror" aria-label="Server"><% player.options.forEach(o => { %><option value="<%= o.domain %>"><%= o.label %></option><% }) %></select><%- icon('chevron', 15) %></label>

@@ -1,6 +1,7 @@
 // Hybrid provider resolver:
-// 1. If PROVIDER_SERVICE_URL (optional always-on Go sidecar) is set and healthy, query it first.
-// 2. Otherwise (or on timeout/error), transparently fall back to Option A built-in Node services.
+// 1. If KARI_API_URL is set, Kari is asked first, for films, series and anime.
+// 2. Then PROVIDER_SERVICE_URL (optional always-on Go sidecar), if it is set and healthy.
+// 3. Otherwise (or on timeout/error) the built-in Node services: STREAM_API_URL, Jellyfin, ANIVEXA_URL, ANIME_API_URL.
 
 const health = require('./provider-health');
 const kariClient = require('./kari-client');
@@ -9,6 +10,7 @@ const anivexa = require('./anivexa');
 const skipMarkers = require('./skip-markers');
 
 const SIDECAR_ID = 'go-sidecar';
+const ONLY_KARI = 'Kari gave no stream (see "Kari error"), and no other stream service is set up';
 
 function sidecarUrl() {
   return (process.env.PROVIDER_SERVICE_URL || '').trim().replace(/\/+$/, '');
@@ -45,6 +47,12 @@ async function fetchSidecar(path, query, timeoutMs = 2800) {
   }
 }
 
+/** Called when somebody looks around: sleeping stream services are up again by the time a title is played. */
+function wakeUp() {
+  kariClient.wakeUp();
+  anivexa.wakeUp();
+}
+
 async function getMediaStreams(params) {
   if (kariClient.enabled()) {
     const isSeries = params.type === 'Series' || params.type === 'tv';
@@ -75,11 +83,14 @@ async function getMediaStreams(params) {
       return { ...data, via: 'go-sidecar' };
     }
   }
+  if (kariClient.enabled() && !process.env.STREAM_API_URL && !process.env.JELLYFIN_URL) throw new Error(ONLY_KARI);
   const local = await mediaStreams.getMediaStreams(params);
   return { ...local, via: 'node' };
 }
 
 async function getAnimeSources(anilistId, ep, audio = 'sub', preferredProvider = null, meta = {}) {
+  // One of the servers 2-11 was picked (by an app, or on a page that is still open), but they are not set up
+  if (preferredProvider && !anivexa.enabled()) preferredProvider = 'auto';
   if (kariClient.enabled() && (!preferredProvider || preferredProvider === 'auto')) {
     const data = await kariClient.resolveStreams({
       mode: 'anime',
@@ -94,7 +105,7 @@ async function getAnimeSources(anilistId, ep, audio = 'sub', preferredProvider =
     if (data && Array.isArray(data.sources) && data.sources.length) {
       return {
         ...data,
-        providers: anivexa.DEFAULT_PROVIDERS,
+        providers: anivexa.available(),
         via: 'kari-api'
       };
     }
@@ -113,11 +124,12 @@ async function getAnimeSources(anilistId, ep, audio = 'sub', preferredProvider =
     if (data && Array.isArray(data.sources) && data.sources.length) {
       return {
         ...data,
-        providers: data.providers || anivexa.DEFAULT_PROVIDERS,
+        providers: data.providers || anivexa.available(),
         via: 'go-sidecar'
       };
     }
   }
+  if (kariClient.enabled() && !anivexa.enabled() && !process.env.ANIME_API_URL) throw new Error(ONLY_KARI);
   const local = await anivexa.getWatchSources(anilistId, ep, audio, preferredProvider, meta);
   return { ...local, via: 'node' };
 }
@@ -157,6 +169,7 @@ async function getProviderHealth() {
 }
 
 module.exports = {
+  wakeUp,
   getMediaStreams,
   getAnimeSources,
   getSkipMarkers,

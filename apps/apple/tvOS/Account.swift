@@ -175,7 +175,7 @@ struct YouView: View {
                     link("Lists", "square.stack", .lists); link("Calendar", "calendar", .calendar)
                     Button { joining = true } label: { name("Join a watch party", "person.2.wave.2") }
                 }
-                Section("Settings") {
+                Section {
                     Picker("Colours", selection: $p.theme) { ForEach(Theme.allCases) { Text($0.name).tag($0) } }
                     Toggle("Play the next episode by itself", isOn: $p.autoNext)
                     Toggle("Skip intros by itself", isOn: $p.skipIntros)
@@ -183,7 +183,7 @@ struct YouView: View {
                     Toggle("Less movement", isOn: $p.calm)
                     if session.christmas { Toggle("Christmas snow", isOn: $p.festive) }
                     if session.user?.isAdmin == true, session.active?.isKids != true { Toggle("Christmas look for everybody", isOn: Binding(get: { session.christmas }, set: { on in Task { await session.setChristmas(on) } })) }
-                }
+                } header: { Text("Settings").padding(.top, 36) }
             }.focusSection()
         }
         .padding(.top, 40).padding(.horizontal, 80)

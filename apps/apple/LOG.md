@@ -68,3 +68,8 @@ Kept while building. Newest facts are at the bottom of each part.
 | iPad: on the Search page the system shrank the search field to an icon, because the menu is in the middle of the bar | iPad test | A field of its own on the page |
 | Scrolling Home quickly ran into rows that were still empty | iPad screenshots | The next four rows are asked for in the same request |
 | Test robot: a cancelled run deleted all saved screenshots | Looking at the branch | Only devices with new pictures are replaced |
+| Now and then a poster stayed grey for good | Apple TV screenshots: two grey ones, others in each run | It had arrived between drawing the card and starting its download, and nobody drew it again. The card now checks what it has drawn, and a failed download is tried two more times. Has its own test. |
+| Apple TV: down from the menu landed on "i" instead of Play | Apple TV test | Until somebody is at the buttons, only Play can be chosen |
+| iPad: the film's name floated over the page below the menu | iPad screenshots | Shown on iPhones only |
+| iPhone tests: iOS offers to save the password, on top of the app | iPhone test | The test says "Not Now" |
+| iPad tests: a swipe took the app's window and made it small | iPad screenshots | The test scrolls in the middle of the page. The small window itself looks right. |

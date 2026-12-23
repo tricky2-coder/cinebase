@@ -3,11 +3,12 @@ import SwiftUI
 /// Quiet until the remote points at it, then white, as in Apple's own TV app
 struct Pill: ButtonStyle {
     var chosen = false
-    func makeBody(configuration: Configuration) -> some View { Face(button: configuration, chosen: chosen) }
+    var dims = true
+    func makeBody(configuration: Configuration) -> some View { Face(button: configuration, chosen: chosen, dims: dims) }
 
     private struct Face: View {
         let button: ButtonStyleConfiguration
-        let chosen: Bool
+        let chosen: Bool, dims: Bool
         @Environment(\.isFocused) private var focused
         @Environment(\.isEnabled) private var enabled
         var body: some View {
@@ -16,7 +17,7 @@ struct Pill: ButtonStyle {
                 .padding(.horizontal, 34).frame(minWidth: 88, minHeight: 68)
                 .background(Color.white.opacity(focused ? 1 : chosen ? 0.34 : 0.14), in: .capsule)
                 .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 18, y: 10)
-                .scaleEffect(button.isPressed ? 0.98 : focused ? 1.07 : 1).opacity(enabled ? 1 : 0.4)
+                .scaleEffect(button.isPressed ? 0.98 : focused ? 1.07 : 1).opacity(enabled || !dims ? 1 : 0.4)
                 .animation(.easeOut(duration: 0.16), value: focused).animation(.easeOut(duration: 0.1), value: button.isPressed)
         }
     }
@@ -129,6 +130,8 @@ struct Hero: View {
     @State private var index = 0
     /// 0 is Play
     @FocusState private var spot: Int?
+    /// Somebody is at the buttons, or on a page they opened from here
+    @State private var inside = false
     @Environment(\.sizes) private var sizes
     @Environment(Session.self) private var session
     @Environment(Preferences.self) private var preferences
@@ -145,15 +148,23 @@ struct Hero: View {
                 if let s = card.synopsis { Text(s).font(.callout).foregroundStyle(Color.muted).lineLimit(3).frame(width: 860, alignment: .leading) }
                 HStack(spacing: 24) {
                     Button { nav.play(card) } label: { Label("Play", systemImage: "play.fill") }.focused($spot, equals: 0).accessibilityIdentifier("hero-play")
-                    Button { session.toggleSaved(card) } label: { Image(systemName: session.isSaved(card) ? "checkmark" : "plus") }.focused($spot, equals: 1).accessibilityLabel(session.isSaved(card) ? "Remove from My List" : "Add to My List")
-                    Button { nav.open(.title(card)) } label: { Image(systemName: "info") }.focused($spot, equals: 2).accessibilityLabel("More about \(card.title)")
-                    if items.count > 1 { Button { go(1) } label: { Image(systemName: "chevron.right") }.focused($spot, equals: 3).accessibilityLabel("Next title") }
+                    // From the menu or the rows you always land on Play: until then nothing else can be chosen
+                    Group {
+                        Button { session.toggleSaved(card) } label: { Image(systemName: session.isSaved(card) ? "checkmark" : "plus") }.focused($spot, equals: 1).accessibilityLabel(session.isSaved(card) ? "Remove from My List" : "Add to My List")
+                        Button { nav.open(.title(card)) } label: { Image(systemName: "info") }.focused($spot, equals: 2).accessibilityLabel("More about \(card.title)")
+                        if items.count > 1 { Button { go(1) } label: { Image(systemName: "chevron.right") }.focused($spot, equals: 3).accessibilityLabel("Next title") }
+                    }.disabled(!inside)
                     HStack(spacing: 10) { ForEach(items.indices, id: \.self) { i in Capsule().fill(.white.opacity(i == index ? 1 : 0.3)).frame(width: i == index ? 32 : 10, height: 10) } }.padding(.leading, 20).accessibilityHidden(true)
-                }.pills()
+                }.buttonStyle(Pill(dims: false))
             }.padding(.horizontal, sizes.margin).padding(.bottom, 40)
         }
         .frame(width: 1920, height: 920)
         .focusSection().defaultFocus($spot, 0, priority: .userInitiated)
+        .task(id: spot == nil) {
+            if spot != nil { inside = true; return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled, nav.playing == nil, (nav.paths[nav.section] ?? []).isEmpty { inside = false }
+        }
         .task(id: Turn(index: index, still: spot != nil)) {
             // Turns by itself until somebody is choosing: Play must not change under their thumb
             guard items.count > 1, !preferences.calm, spot == nil else { return }

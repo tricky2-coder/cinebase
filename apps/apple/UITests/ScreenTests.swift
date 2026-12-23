@@ -19,6 +19,16 @@ final class ScreenTests: XCTestCase {
         app.launch()
         if !Self.signedIn { signIn(); Self.signedIn = true }
         XCTAssertTrue(app.descendants(matching: .any)["home"].waitForExistence(timeout: 30), "Home did not open")
+        fillScreen()
+    }
+    /// iPadOS keeps an app as small as somebody left it
+    private func fillScreen() {
+        guard isPad else { return }
+        let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame.size, now = app.frame.size
+        guard min(now.width, now.height) < min(screen.width, screen.height) - 1 else { return }
+        print("CB-NOTE the app was in a window of \(Int(now.width))x\(Int(now.height))")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.03)).doubleTap(); pause(1.5)
+        print("CB-NOTE after a double tap on its bar it has \(Int(app.frame.width))x\(Int(app.frame.height))")
     }
 
     private func signIn() {
@@ -29,6 +39,16 @@ final class ScreenTests: XCTestCase {
         let password = app.secureTextFields["password"]
         password.tap(); password.typeText(env["CB_PASSWORD"] ?? "")
         app.buttons["signin"].tap()
+        if app.buttons["Not Now"].firstMatch.waitForExistence(timeout: 12) { skipOffer() }
+    }
+    /// iOS offers to save the password, on top of everything else
+    private func skipOffer() { let no = app.buttons["Not Now"].firstMatch; if no.exists, no.isHittable { no.tap(); pause(1) } }
+    /// With a finger in the middle of the page: at the edges an iPad would take the window instead
+    private func scroll(_ times: Int = 1, up: Bool = false, fast: Bool = false) {
+        for _ in 0..<times {
+            let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)), high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            (up ? high : low).press(forDuration: 0.01, thenDragTo: up ? low : high, withVelocity: fast ? .fast : .default, thenHoldForDuration: 0)
+        }
     }
 
     private func shot(_ name: String) {
@@ -41,6 +61,7 @@ final class ScreenTests: XCTestCase {
     /// iPhone: the bar at the bottom. iPad: the bar at the top, or the sidebar.
     private func go(_ section: String) {
         for _ in 0..<12 {
+            skipOffer()
             for group in [app.tabBars.buttons, app.buttons, app.cells, app.staticTexts] {
                 let b = group[section].firstMatch
                 if b.exists, b.isHittable { b.tap(); return }
@@ -50,56 +71,71 @@ final class ScreenTests: XCTestCase {
         XCTFail("no \(section) in the menu. Buttons: \(app.buttons.allElementsBoundByIndex.prefix(30).map(\.label))")
     }
     private func back() {
-        let named = app.buttons["BackButton"].firstMatch
-        (named.exists ? named : app.navigationBars.buttons.firstMatch).tap(); pause(1)
+        for name in ["BackButton", "Back"] { let b = app.buttons[name].firstMatch; if b.exists, b.isHittable { b.tap(); pause(1); return } }
+        // As a thumb does it, from the side
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.004, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5))); pause(1)
     }
     private func play(_ i: Int = 0) {
         XCTAssertTrue(poster(i).waitForExistence(timeout: 20)); poster(i).tap()
         XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15)); app.buttons["play"].firstMatch.tap()
         XCTAssertTrue(any("player").waitForExistence(timeout: 20), "the player did not open")
     }
-    /// A tap beside the picture's buttons shows the controls
-    private func closePlayer() {
-        for _ in 0..<6 {
-            for name in ["close", "Close", "Done", "Dismiss"] {
-                let b = app.buttons[name].firstMatch
-                if b.exists, b.isHittable { b.tap(); pause(2); XCTAssertFalse(any("player").exists, "the player did not close"); return }
+    /// The player's buttons hide after a few seconds. One look at the whole screen is quick enough, a question for each button is not.
+    private func tapInPlayer(_ names: [String], orCorner: Bool = false, until done: () -> Bool) -> Bool {
+        typealias Found = (name: String, frame: CGRect)
+        var seen: [String] = []
+        for turn in 0..<8 {
+            var all: [Found] = [], whole = CGRect.zero
+            func walk(_ s: any XCUIElementSnapshot) {
+                if s.elementType == .button, s.frame.width > 0 { all.append((s.identifier + " " + s.label, s.frame)) }
+                for c in s.children { walk(c) }
             }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(0.8)
+            if let s = try? app.snapshot() { whole = s.frame; walk(s) }
+            if !all.isEmpty { seen = all.map { "\($0.name.trimmingCharacters(in: .whitespaces)) \(Int($0.frame.midX)),\(Int($0.frame.midY))" } }
+            var hit = all.first { b in names.contains { b.name.hasPrefix($0 + " ") } } ?? all.first { b in names.contains { b.name.lowercased().contains($0) } }
+            if hit == nil, orCorner, turn > 3 { hit = all.filter { $0.frame.midY < whole.minY + 160 }.min { $0.frame.minX < $1.frame.minX } }
+            if let hit {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: hit.frame.midX - whole.minX, dy: hit.frame.midY - whole.minY)).tap()
+                if done() { return true }
+            } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(0.3) }
         }
-        XCTFail("nothing to close the player with. Buttons: \(app.buttons.allElementsBoundByIndex.map(\.label))")
+        print("CB-NOTE looked for \(names) in the player, saw \(seen)")
+        return false
+    }
+    private func closePlayer() {
+        XCTAssertTrue(tapInPlayer(["close", "done", "dismiss"], orCorner: true) { any("player").waitForNonExistence(timeout: 4) }, "the player did not close")
     }
     private func pause(_ s: Double) { RunLoop.current.run(until: .now + s) }
 
     func test1Home() {
         XCTAssertTrue(any("hero").waitForExistence(timeout: 20)); pause(4); shot("02-home")
         any("hero").swipeLeft(); pause(1.5); shot("03-home-next")
-        let frames = app.buttons["frames"]
-        if frames.exists { frames.tap() }
-        for _ in 0..<3 { app.swipeUp() }
-        pause(1.5); shot("04-home-rows")
-        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
-        for _ in 0..<4 { app.swipeDown(velocity: .fast) }
-        if frames.exists { frames.tap(); let a = XCTAttachment(string: frames.label); a.name = "frames"; a.lifetime = .keepAlways; add(a); print("CB-NOTE scrolling Home: \(frames.label)") }
+        scroll(3); pause(1.5); shot("04-home-rows")
+        count(true); scroll(5, fast: true); scroll(5, up: true, fast: true); count(false); pause(1)
+        print("CB-NOTE scrolling Home: \(any("frames").label)")
     }
+    private func count(_ on: Bool) { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("cinebase.frames.\(on ? "start" : "stop")" as CFString), nil, nil, true) }
 
     func test2Title() {
-        app.swipeUp(); pause(1.5)
+        scroll(); pause(1.5)
         XCTAssertTrue(poster().waitForExistence(timeout: 20)); poster().tap()
         XCTAssertTrue(any("title").waitForExistence(timeout: 15)); XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15)); pause(3); shot("05-title")
-        app.swipeUp(); pause(1.5); shot("06-title-below")
-        if app.buttons["Details"].firstMatch.exists { app.buttons["Details"].firstMatch.tap(); pause(1) }
+        scroll(); pause(1.5); shot("06-title-below")
+        let details = app.buttons["Details"].firstMatch
+        if details.exists { for _ in 0..<5 where details.frame.minY < 150 { scroll(up: true) }; details.tap(); pause(1) }
         // To the very end and back a few times: this is where an iPad once stopped answering
-        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        scroll(4, fast: true)
         pause(1); XCTAssertTrue(any("facts").waitForExistence(timeout: 10), "no details at the end of the page"); shot("27-title-end")
-        for _ in 0..<2 { app.swipeDown(); app.swipeUp() }
+        for _ in 0..<2 { scroll(up: true); scroll() }
         back(); XCTAssertTrue(any("home").waitForExistence(timeout: 10), "back did not go back")
     }
 
     func test3Series() {
         go("Shows"); XCTAssertTrue(any("browse").waitForExistence(timeout: 15)); XCTAssertTrue(poster().waitForExistence(timeout: 20)); pause(2.5); shot("07-shows")
-        poster().tap(); XCTAssertTrue(app.buttons["episode"].firstMatch.waitForExistence(timeout: 25)); pause(2); shot("08-series")
-        app.swipeUp(); pause(1.5); shot("09-episodes")
+        poster().tap(); XCTAssertTrue(any("title").waitForExistence(timeout: 15), "the show did not open"); pause(4); shot("08-series")
+        let episode = app.buttons["episode"].firstMatch
+        for _ in 0..<4 where !episode.waitForExistence(timeout: 6) { scroll() }
+        XCTAssertTrue(episode.exists, "no episodes"); scroll(); pause(1.5); shot("09-episodes")
     }
 
     func test4Filters() {
@@ -125,19 +161,15 @@ final class ScreenTests: XCTestCase {
     }
 
     func test7Player() {
-        app.swipeUp(); play(); pause(12); shot("19-player")
+        scroll(); play(); pause(12); shot("19-player")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(1); shot("20-player-controls")
-        // The buttons go away by themselves after a moment, and a busy computer is slower than that
-        let options = app.buttons["options"].firstMatch
-        for _ in 0..<6 where !(options.exists && options.isHittable) { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(0.4) }
-        XCTAssertTrue(options.exists, "no button for subtitles and more"); options.tap()
-        XCTAssertTrue(app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 5), "its menu did not open"); shot("26-player-options")
+        XCTAssertTrue(tapInPlayer(["options"]) { app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 3) }, "the menu for subtitles and more did not open"); shot("26-player-options")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap(); pause(0.6)
         closePlayer()
         // It has to open and close a second time as well
         app.buttons["play"].firstMatch.tap(); XCTAssertTrue(any("player").waitForExistence(timeout: 20), "the player did not open again"); pause(8); closePlayer()
         // Seven seconds and more were watched: it has to be on Continue Watching now
-        go("Home"); go("Home"); pause(3); app.swipeDown(); pause(3)
+        go("Home"); go("Home"); pause(3); scroll(up: true); pause(3)
         XCTAssertTrue(app.buttons["watching"].firstMatch.waitForExistence(timeout: 15), "not on Continue Watching"); shot("21-continue")
     }
 
@@ -152,7 +184,7 @@ final class ScreenTests: XCTestCase {
 
     func test8Upright() throws {
         guard isPad else { throw XCTSkip("iPad only") }
-        XCUIDevice.shared.orientation = .portrait; pause(4); shot("22-ipad-upright"); app.swipeUp(); pause(1.5); shot("23-ipad-upright-rows")
+        XCUIDevice.shared.orientation = .portrait; pause(4); shot("22-ipad-upright"); scroll(); pause(1.5); shot("23-ipad-upright-rows")
     }
 
     func test9SignOut() {

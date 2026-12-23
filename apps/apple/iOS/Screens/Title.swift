@@ -41,7 +41,8 @@ struct TitleView: View {
         .scrollIndicators(.hidden)
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 220 } action: { _, now in scrolled = now }
         .toolbarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .principal) { Text(shown.title).font(.headline).lineLimit(1).opacity(scrolled ? 1 : 0).animation(.easeOut(duration: 0.2), value: scrolled) } }
+        // On an iPad the menu is in the middle of the bar, and the name would float over the page
+        .toolbar { if !sizes.isWide { ToolbarItem(placement: .principal) { Text(shown.title).font(.headline).lineLimit(1).opacity(scrolled ? 1 : 0).animation(.easeOut(duration: 0.2), value: scrolled) } } }
         .topShade(scrolled)
         .task {
             async let a: Void = page.load()

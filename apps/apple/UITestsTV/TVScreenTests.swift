@@ -43,8 +43,13 @@ final class TVScreenTests: XCTestCase {
         try await signIn(false)
         XCTAssertTrue(app.descendants(matching: .any)["home"].waitForExistence(timeout: 90))
         pause(4); press(.down); pause(1)
-        XCTAssertTrue(app.buttons["hero-play"].hasFocus, "down from the menu has to land on Play"); shot("tv-15-home-play")
-        press(.select); XCTAssertTrue(app.descendants(matching: .any)["player"].waitForExistence(timeout: 20), "the player did not open")
+        shot("tv-15-home-play")
+        guard app.buttons["hero-play"].hasFocus else { return XCTFail("down from the menu has to land on Play") }
+        // The other buttons have to be within reach from there, and Play again after a visit to the rows
+        press(.right, 2); XCTAssertFalse(app.buttons["hero-play"].hasFocus, "stuck on Play"); press(.left, 2); XCTAssertTrue(app.buttons["hero-play"].hasFocus, "no way back to Play")
+        press(.down); pause(1); press(.up); pause(1); XCTAssertTrue(app.buttons["hero-play"].hasFocus, "up from the rows has to land on Play")
+        press(.select)
+        guard app.descendants(matching: .any)["player"].waitForExistence(timeout: 20) else { return XCTFail("the player did not open") }
         pause(14); shot("tv-11-player"); press(.select); pause(1.5); shot("tv-12-player-controls")
         press(.menu); pause(1.5); if app.descendants(matching: .any)["player"].exists { press(.menu); pause(2) }
         XCTAssertFalse(app.descendants(matching: .any)["player"].exists, "Back did not close the player")

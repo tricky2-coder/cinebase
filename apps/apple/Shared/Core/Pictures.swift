@@ -117,13 +117,17 @@ struct Picture: View {
     var background: Color?
 
     @State private var loaded: (url: URL, image: UIImage)?
+    @State private var drawn = Drawn()
     @Environment(\.displayScale) private var scale
     @Environment(\.theme) private var theme
 
     private var pixels: CGFloat { (width * scale).rounded() }
+    /// What is on screen now. Not observed: writing it down must not draw anything again.
+    private final class Drawn { var url: URL? }
 
     var body: some View {
         let image = url.flatMap { u in loaded.flatMap { $0.url == u ? $0.image : nil } ?? Pictures.shared.ready(u, pixels: pixels) }
+        let _ = (drawn.url = image == nil ? nil : url)
         ZStack(alignment: alignment) {
             background ?? (mode == .fill ? theme.surface : .clear)
             if let image {
@@ -135,9 +139,16 @@ struct Picture: View {
         .frame(width: width, height: height, alignment: alignment)
         .clipped()
         .task(id: url) {
-            guard let url, Pictures.shared.ready(url, pixels: pixels) == nil else { return }
-            guard let image = await Pictures.shared.load(url, pixels: pixels), !Task.isCancelled else { return }
-            withAnimation(fade ? .easeOut(duration: 0.22) : nil) { loaded = (url, image) }
+            // Asks what was drawn, not what is ready: a picture can arrive just between drawing and here, and would stay grey
+            guard let url, drawn.url != url else { return }
+            // A download can fail for a moment, on a train for example
+            for wait in [0, 2, 6] {
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                if Task.isCancelled { return }
+                guard let image = await Pictures.shared.load(url, pixels: pixels) else { continue }
+                if !Task.isCancelled { withAnimation(fade ? .easeOut(duration: 0.22) : nil) { loaded = (url, image) } }
+                return
+            }
         }
         .accessibilityHidden(true)
     }

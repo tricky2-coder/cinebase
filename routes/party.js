@@ -6,6 +6,7 @@ const { watchHref } = require('../services/vidsrc');
 
 const router = express.Router();
 const profileOf = req => {
+  if (req.apiAuth) return req.apiAuth.profile; // an app, checked by requireApiProfile
   const p = req.session.activeProfile;
   if (!p || p.id !== Number(req.session.activeProfileId)) throw party.fail(400, 'Choose a profile first.');
   return p;
@@ -29,9 +30,20 @@ router.get('/party/:code', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.post('/api/party', startLimiter, api(async req => ({ code: await party.create(profileOf(req), req.body || {}) })));
-router.post('/api/party/:code/sync', api(req => party.sync(req.params.code, profileOf(req), req.body || {})));
-router.post('/api/party/:code/leave', api(async req => { await party.leave(req.params.code, req.body?.id, profileOf(req)); }));
-router.delete('/api/party/:code', api(async req => { await party.end(req.params.code, profileOf(req)); }));
+// At /api/party for the player page and at /api/v1/party for the apps
+const json = express.Router();
+json.get('/:code', api(async req => {
+  const p = await party.find(req.params.code);
+  if (!p) throw party.fail(404, 'This watch party has ended.');
+  const people = await party.people(p.code);
+  return { code: p.code, path: p.path, season: p.season, episode: p.episode, host: p.host, people: people.map(x => ({ id: x.id, name: x.name, avatar: x.avatar })) };
+}));
+json.post('/', startLimiter, api(async req => ({ code: await party.create(profileOf(req), req.body || {}) })));
+json.post('/:code/sync', api(req => party.sync(req.params.code, profileOf(req), req.body || {})));
+json.post('/:code/leave', api(async req => { await party.leave(req.params.code, req.body?.id, profileOf(req)); }));
+json.delete('/:code', api(async req => { await party.end(req.params.code, profileOf(req)); }));
+
+router.use('/api/party', json);
 
 module.exports = router;
+module.exports.json = json;

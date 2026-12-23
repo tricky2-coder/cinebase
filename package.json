@@ -7,6 +7,7 @@
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server.js",
     "dev": "node --env-file-if-exists=.env --watch --disable-warning=ExperimentalWarning server.js",
     "test": "node scripts/verify-prod.js",
+    "test:api": "node --env-file-if-exists=.env scripts/verify-api-v1.js",
     "import:omdb": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/import-omdb.js"
   },
   "keywords": [

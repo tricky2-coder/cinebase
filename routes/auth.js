@@ -1,8 +1,8 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { rateLimit } = require('express-rate-limit');
 const db = require('../db');
 const { safeNext } = require('../middleware/auth');
+const { loginLimiter } = require('../middleware/rate-limits');
 
 const router = express.Router();
 
@@ -187,25 +187,8 @@ function bodyStr(val) {
   return typeof val === 'string' ? val : '';
 }
 
-// 10 failed attempts per IP per 15 minutes; successful logins (redirects) don't count
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  skipSuccessfulRequests: true,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  handler: async (req, res, next) => {
-    try {
-      await renderLogin(res, 429, {
-        error: 'Too many failed attempts. Try again in 15 minutes.',
-        username: bodyStr(req.body?.username).trim(),
-        next: safeNext(bodyStr(req.body?.next))
-      });
-    } catch (err) {
-      next(err);
-    }
-  }
-});
+// The limit is shared with the app's API (middleware/rate-limits.js); this is how it shows its message on the website
+const withLoginPage = (req, res, next) => { req.renderLogin = renderLogin; next(); };
 
 // Landing path after sign-in
 const homeFor = () => '/';
@@ -217,7 +200,7 @@ router.get('/login', async (req, res) => {
   return renderLogin(res, 200, { next: safeNext(bodyStr(req.query?.next)) });
 });
 
-router.post('/login', loginLimiter, async (req, res, next) => {
+router.post('/login', withLoginPage, loginLimiter, async (req, res, next) => {
   const username = bodyStr(req.body?.username).trim();
   const password = bodyStr(req.body?.password);
   const target = safeNext(bodyStr(req.body?.next));

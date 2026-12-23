@@ -63,7 +63,7 @@ struct BrowseView: View {
                             if kind == .anime { menu("Format", "format", f.formats); menu("Status", "status", f.statuses); menu("Season", "season", f.seasons) }
                             else { menu("Theme", "theme", f.themes); menu("Service", "provider", f.providers); menu("Rating", "rating", f.ratings); menu("Length", "length", f.lengths); menu("Age", "cert", f.certs); menu("Language", "language", f.languages) }
                             menu("Year", "year", stride(from: f.maxYear, through: f.minYear, by: -1).map { Choice(id: String($0), name: String($0)) })
-                        }.padding(.horizontal, sizes.margin)
+                        }.pills().padding(.horizontal, sizes.margin)
                     }.scrollIndicators(.hidden).scrollClipDisabled().focusSection()
                 }
                 if let p = grid.problem, grid.items.isEmpty { EmptyState(icon: "wifi.exclamationmark", title: "\(kind.noun) didn’t load", text: p, button: "Try again") { Task { await grid.start(kind.path, query) } } }
@@ -71,6 +71,7 @@ struct BrowseView: View {
                 else { PosterGrid(items: grid.items) { await grid.reached($0) } }
             }.padding(.top, 30).padding(.bottom, 80)
         }
+        .edgeToEdge()
         .task(id: query) { await grid.start(kind.path, query) }.task { await filters.load() }
         .accessibilityIdentifier("browse")
     }
@@ -94,7 +95,7 @@ struct AnimeView: View {
                     TopTen(title: "Top 10 in Anime Today", items: h.top10)
                     Shelfful(title: "Airing Today", items: h.today) { PosterCard(card: $0, caption: $0.note) }
                     ForEach(h.rows) { r in Shelfful(title: r.title, items: r.items ?? []) { PosterCard(card: $0) } }
-                    NavigationLink("All anime", value: Route.browse(.anime, [:], title: "All Anime")).padding(.horizontal, sizes.margin)
+                    NavigationLink("All anime", value: Route.browse(.anime, [:], title: "All Anime")).pills().padding(.horizontal, sizes.margin)
                 } else if case .failed(let why) = home.state { EmptyState(icon: "wifi.exclamationmark", title: "Anime didn’t load", text: why, button: "Try again") { Task { await home.load(again: true) } }.padding(.top, 300) }
                 else { ProgressView().frame(maxWidth: .infinity, minHeight: 900) }
             }.padding(.bottom, 80)
@@ -114,6 +115,7 @@ struct SearchView: View {
                 PosterGrid(items: grid.items) { await grid.reached($0) }
             }.padding(.vertical, 40)
         }
+        .edgeToEdge()
         .searchable(text: $text, prompt: "Movies, shows, anime")
         .task(id: words) {
             if !words.isEmpty { try? await Task.sleep(for: .milliseconds(350)) }
@@ -176,7 +178,7 @@ struct TitleView: View {
                     Button { nav.playing = PlayRequest(href: card.href, title: p, season: progress?.s, episode: progress?.e, position: progress?.t) } label: { Label(progress?.label ?? "Play", systemImage: "play.fill") }.accessibilityIdentifier("play")
                     Button { session.toggleSaved(c) } label: { Label("My List", systemImage: session.isSaved(c) ? "checkmark" : "plus") }
                     if let href = p?.animeHref, let r = Route(href: href) { NavigationLink("Watch as anime", value: r) }
-                }
+                }.pills()
                 if let g = progress, g.d > 0, g.t > 30 { ProgressLine(value: g.t / g.d, height: 6).frame(width: 420) }
             }.padding(.horizontal, sizes.margin).padding(.bottom, 30)
         }.frame(width: 1920, height: 960).focusSection()
@@ -198,7 +200,7 @@ struct Episodes: View {
         VStack(alignment: .leading, spacing: 26) {
             if page.seasons.count > 1 {
                 ScrollView(.horizontal) {
-                    HStack(spacing: 18) { ForEach(page.seasons) { s in Button(page.card.isAnime ? "Episodes \(s.name)" : s.name) { season = s.n }.opacity(s.n == season ? 1 : 0.6) } }.padding(.horizontal, sizes.margin)
+                    HStack(spacing: 18) { ForEach(page.seasons) { s in Button(page.card.isAnime ? "Episodes \(s.name)" : s.name) { season = s.n }.buttonStyle(Pill(chosen: s.n == season)) } }.padding(.horizontal, sizes.margin)
                 }.scrollIndicators(.hidden).scrollClipDisabled().focusSection()
             }
             if let problem, list.isEmpty { Text(problem).foregroundStyle(Color.muted).padding(.horizontal, sizes.margin) }
@@ -259,7 +261,7 @@ struct PersonView: View {
                 } else if case .failed(let why) = page.state { EmptyState(icon: "person.slash", title: "This page didn’t load", text: why, button: "Try again") { Task { await page.load(again: true) } } }
                 else { ProgressView().frame(maxWidth: .infinity, minHeight: 700) }
             }.padding(.vertical, 40)
-        }.task { await page.load() }
+        }.edgeToEdge().task { await page.load() }
     }
 }
 
@@ -277,7 +279,7 @@ struct MyListView: View {
                 } else if case .failed(let why) = saved.state { EmptyState(icon: "wifi.exclamationmark", title: "My List didn’t load", text: why, button: "Try again") { Task { await saved.load(again: true) } } }
                 else { ProgressView().frame(maxWidth: .infinity, minHeight: 500) }
             }.padding(.vertical, 40)
-        }.task(id: session.changes) { await saved.load(again: true, fresh: true) }
+        }.edgeToEdge().task(id: session.changes) { await saved.load(again: true, fresh: true) }
     }
 }
 
@@ -310,7 +312,7 @@ struct ListsView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 44) {
                 if let i = index {
-                    ScrollView(.horizontal) { HStack(spacing: 18) { ForEach(i.tabs) { t in Button(t.name) { tab = t.id }.opacity(t.id == tab ? 1 : 0.6) } }.padding(.horizontal, sizes.margin) }.scrollIndicators(.hidden).scrollClipDisabled().focusSection()
+                    ScrollView(.horizontal) { HStack(spacing: 18) { ForEach(i.tabs) { t in Button(t.name) { tab = t.id }.buttonStyle(Pill(chosen: t.id == tab)) } }.padding(.horizontal, sizes.margin) }.scrollIndicators(.hidden).scrollClipDisabled().focusSection()
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(400), spacing: 40, alignment: .top), count: 4), spacing: 50) {
                         ForEach(i.cards) { c in
                             let l = built[c.id] ?? c
@@ -325,7 +327,7 @@ struct ListsView: View {
                 } else if let problem { EmptyState(icon: "wifi.exclamationmark", title: "Lists didn’t load", text: problem) }
                 else { ProgressView().frame(maxWidth: .infinity, minHeight: 600) }
             }.padding(.vertical, 40)
-        }.task(id: tab) { do { index = try await API.shared.get("lists/index", ["tab": tab], fresh: true) } catch is CancellationError {} catch { problem = error.localizedDescription } }
+        }.edgeToEdge().task(id: tab) { do { index = try await API.shared.get("lists/index", ["tab": tab], fresh: true) } catch is CancellationError {} catch { problem = error.localizedDescription } }
     }
 }
 
@@ -337,7 +339,7 @@ struct ListView: View {
         ScrollView {
             if let l = page.value { VStack(alignment: .leading, spacing: 30) { Text(l.name).font(.title2.weight(.bold)).padding(.horizontal, sizes.margin); Text("By \(l.by) · \(l.items.count) titles").foregroundStyle(Color.dim).padding(.horizontal, sizes.margin); PosterGrid(items: l.items) }.padding(.vertical, 40) }
             else if case .failed(let why) = page.state { EmptyState(icon: "square.stack", title: "This list didn’t load", text: why) } else { ProgressView().frame(maxWidth: .infinity, minHeight: 600) }
-        }.task { await page.load() }
+        }.edgeToEdge().task { await page.load() }
     }
 }
 
@@ -350,7 +352,7 @@ struct CalendarView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 54) {
-                ScrollView(.horizontal) { HStack(spacing: 18) { ForEach(-3..<12, id: \.self) { d in Button(d == 0 ? "Today" : date(d).formatted(.dateTime.weekday(.abbreviated).day())) { day = d }.opacity(d == day ? 1 : 0.6) } }.padding(.horizontal, sizes.margin) }.scrollIndicators(.hidden).scrollClipDisabled().focusSection()
+                ScrollView(.horizontal) { HStack(spacing: 18) { ForEach(-3..<12, id: \.self) { d in Button(d == 0 ? "Today" : date(d).formatted(.dateTime.weekday(.abbreviated).day())) { day = d }.buttonStyle(Pill(chosen: d == day)) } }.padding(.horizontal, sizes.margin) }.scrollIndicators(.hidden).scrollClipDisabled().focusSection()
                 if let d = data {
                     Shelfful(title: "Movies", items: d.movies) { PosterCard(card: $0, caption: $0.title) }
                     Shelfful(title: "Shows", items: d.shows) { PosterCard(card: $0, caption: $0.note) }
@@ -359,6 +361,7 @@ struct CalendarView: View {
                 } else if let problem { EmptyState(icon: "wifi.exclamationmark", title: "The calendar didn’t load", text: problem) } else { ProgressView().frame(maxWidth: .infinity, minHeight: 500) }
             }.padding(.vertical, 40)
         }
+        .edgeToEdge()
         .task(id: day) {
             data = nil; problem = nil
             let c = Calendar.current.dateComponents([.year, .month, .day], from: date(day))

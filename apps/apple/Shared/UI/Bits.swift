@@ -166,7 +166,11 @@ struct EmptyState: View {
             Text(title).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
             if !text.isEmpty { Text(text).font(.subheadline).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(maxWidth: 420) }
             if let button, let action {
+                #if os(tvOS)
+                Button(button, action: action).buttonStyle(Pill()).padding(.top, 8)
+                #else
                 Button(button, action: action).buttonStyle(.borderedProminent).tint(Color(hex: 0xf4f4f5)).foregroundStyle(.black).padding(.top, 8)
+                #endif
             }
         }
         .padding(28)

@@ -14,6 +14,8 @@ struct Card: Decodable, Hashable, Identifiable, Sendable {
     var poster: URL?
     var backdrop: URL?
     var logo: URL?
+    /// The poster without any lettering, for behind the logo
+    var cleanPoster: URL?
     var trailer: String?
     var color: String?
     /// "S2 E6" on the calendar, "Episode 172" in the schedule, a role on a person's page
@@ -36,6 +38,7 @@ struct Card: Decodable, Hashable, Identifiable, Sendable {
         poster = f.link("poster_large") ?? f.link("poster_url")
         backdrop = f.link("backdrop_url")
         logo = f.link("logo_url")
+        cleanPoster = f.link("clean_poster_url")
         trailer = f.text("trailer_key")
         color = f.text("art_color")
         airingAt = f.number("airingAt"); entry = f.int("item_id")

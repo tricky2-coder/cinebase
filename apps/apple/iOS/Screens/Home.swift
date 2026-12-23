@@ -196,7 +196,7 @@ struct HeroSlide: View {
         let wide = sizes.isWide
         ZStack(alignment: wide ? .bottomLeading : .bottom) {
             // Upright artwork on a phone, wide artwork where there is room for it
-            Picture(url: wide ? card.backdrop ?? card.poster : card.poster ?? card.backdrop, width: size.width, height: size.height, alignment: .top)
+            Picture(url: wide ? card.backdrop ?? card.poster : card.cleanPoster ?? card.poster ?? card.backdrop, width: size.width, height: size.height, alignment: .top)
                 .zoomSource("hero|\(card.href)", space, radius: 0)
             LinearGradient(colors: [.black.opacity(0.5), .clear], startPoint: .top, endPoint: .init(x: 0.5, y: 0.22)).allowsHitTesting(false)
             Fade(start: wide ? 0.42 : 0.4)

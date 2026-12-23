@@ -6,6 +6,7 @@ struct PlayerScreen: View {
     let request: PlayRequest
     @Environment(Preferences.self) private var preferences
     @Environment(Session.self) private var session
+    @Environment(Navigator.self) private var nav
     @State private var model: PlayerModel?
 
     var body: some View {
@@ -23,6 +24,8 @@ struct PlayerScreen: View {
             AppDelegate.isPlaying = false
             UIApplication.shared.isIdleTimerDisabled = false
             model?.stop()
+            // The system's close button closes the player without telling anybody
+            if nav.playing?.id == request.id { nav.playing = nil }
         }
     }
 }
@@ -37,7 +40,7 @@ struct PlayerBody: View {
         ZStack {
             switch model.phase {
             case .finding: finding
-            case .app: AppPlayer(model: model) { dismiss() }.ignoresSafeArea()
+            case .app: AppPlayer(model: model).ignoresSafeArea()
             case .web(let url): WebPlayer(url: url) { model.webReported(event: $0.event, time: $0.time, length: $0.length, season: $0.season, episode: $0.episode) }.id(url).ignoresSafeArea()
             case .failed(let why): failed(why)
             }
@@ -85,7 +88,7 @@ struct PlayerBody: View {
                 Button(m.type == "outro" && model.next != nil ? "Next episode" : m.label) { model.jump(over: m) }.buttonStyle(MainButton()).transition(.opacity)
             }
         }
-        .padding(.bottom, isApp ? 74 : 16)
+        .padding(.bottom, isApp ? 120 : 16)
         .animation(.easeOut(duration: 0.2), value: model.skip)
     }
 
@@ -167,17 +170,22 @@ struct SubtitleLine: View {
     let text: String
     @Environment(\.horizontalSizeClass) private var width
     var body: some View {
-        VStack { Spacer(); Text(text).font(.system(size: width == .regular ? 28 : 19, weight: .semibold)).multilineTextAlignment(.center).foregroundStyle(.white).shadow(color: .black, radius: 1).shadow(color: .black, radius: 3).padding(.horizontal, 40).padding(.bottom, 34) }
-            .allowsHitTesting(false).accessibilityHidden(true)
+        GeometryReader { g in
+            // Held upright, the picture is a strip in the middle: the words go right below it
+            let upright = g.size.height > g.size.width
+            Text(text).font(.system(size: width == .regular ? 28 : 19, weight: .semibold)).multilineTextAlignment(.center).foregroundStyle(.white).shadow(color: .black, radius: 1).shadow(color: .black, radius: 3)
+                .padding(.horizontal, 40).padding(.bottom, upright ? 0 : 34).padding(.top, upright ? g.size.height / 2 + g.size.width * 9 / 32 + 14 : 0)
+                .frame(width: g.size.width, height: g.size.height, alignment: upright ? .top : .bottom)
+        }
+        .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
 /// The player of iOS itself: gestures, picture in picture, AirPlay, speed, all as people know them
 struct AppPlayer: UIViewControllerRepresentable {
     let model: PlayerModel
-    let close: () -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(model, close) }
+    func makeCoordinator() -> Coordinator { Coordinator(model) }
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let c = AVPlayerViewController()
         c.player = model.player
@@ -185,16 +193,15 @@ struct AppPlayer: UIViewControllerRepresentable {
         c.canStartPictureInPictureAutomaticallyFromInline = true
         c.updatesNowPlayingInfoCenter = true
         c.delegate = context.coordinator
-        let close = UIButton(configuration: .plain(), primaryAction: UIAction(image: UIImage(systemName: "xmark")) { _ in context.coordinator.close() })
-        close.tintColor = .white
-        close.accessibilityLabel = "Close"; close.accessibilityIdentifier = "close"
-        let options = UIButton(configuration: .plain())
-        options.setImage(UIImage(systemName: "captions.bubble"), for: .normal)
-        options.tintColor = .white; options.showsMenuAsPrimaryAction = true; options.accessibilityLabel = "Subtitles and episodes"
+        var look: UIButton.Configuration
+        if #available(iOS 26, *) { look = .glass() } else { look = .filled(); look.baseBackgroundColor = UIColor(white: 0.15, alpha: 0.75) }
+        look.image = UIImage(systemName: "captions.bubble"); look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        look.baseForegroundColor = .white; look.cornerStyle = .capsule; look.contentInsets = .zero
+        let options = UIButton(configuration: look)
+        options.showsMenuAsPrimaryAction = true; options.accessibilityLabel = "Subtitles, episodes and watch party"; options.accessibilityIdentifier = "options"
         options.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak model] done in MainActor.assumeIsolated { done(model.map(Coordinator.menu) ?? []) } }])
-        let bar = UIStackView(arrangedSubviews: [close, options])
-        bar.spacing = 4; bar.translatesAutoresizingMaskIntoConstraints = false
-        context.coordinator.bar = bar
+        options.translatesAutoresizingMaskIntoConstraints = false
+        context.coordinator.bar = options
         context.coordinator.attach(to: c)
         return c
     }
@@ -202,25 +209,30 @@ struct AppPlayer: UIViewControllerRepresentable {
 
     @MainActor final class Coordinator: NSObject, AVPlayerViewControllerDelegate, UIGestureRecognizerDelegate {
         let model: PlayerModel
-        let close: () -> Void
         var bar: UIView?
         private var hiding: Task<Void, Never>?
-        init(_ model: PlayerModel, _ close: @escaping () -> Void) { self.model = model; self.close = close }
+        private var shownAt = Date.now
+        init(_ model: PlayerModel) { self.model = model }
 
-        /// Our two buttons come and go with a tap, like the controls below them
+        /// Picture in picture goes on from this screen; closing it would end the film
+        func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(_ c: AVPlayerViewController) -> Bool { false }
+
+        /// Our button comes and goes with a tap, like the system's. It sits below the volume, where the system has nothing.
         func attach(to c: AVPlayerViewController) {
             guard let bar else { return }
             c.view.addSubview(bar)
-            NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo: c.view.safeAreaLayoutGuide.leadingAnchor, constant: 8), bar.topAnchor.constraint(equalTo: c.view.safeAreaLayoutGuide.topAnchor, constant: 6)])
+            let down: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 108 : 81
+            NSLayoutConstraint.activate([bar.trailingAnchor.constraint(equalTo: c.view.safeAreaLayoutGuide.trailingAnchor, constant: -21), bar.centerYAnchor.constraint(equalTo: c.view.safeAreaLayoutGuide.topAnchor, constant: down), bar.widthAnchor.constraint(equalToConstant: 44), bar.heightAnchor.constraint(equalToConstant: 44)])
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
             tap.cancelsTouchesInView = false; tap.delegate = self
             c.view.addGestureRecognizer(tap)
             hideSoon()
         }
-        @objc private func tapped() { set(bar?.alpha == 0) }
+        /// The system hides its buttons a little earlier than we do: a late tap brings them back, so it must not hide ours
+        @objc private func tapped() { set(bar?.alpha == 0 || Date.now.timeIntervalSince(shownAt) > 2.5) }
         private func set(_ on: Bool) {
             UIView.animate(withDuration: 0.2) { self.bar?.alpha = on ? 1 : 0 }
-            if on { hideSoon() } else { hiding?.cancel() }
+            if on { shownAt = .now; hideSoon() } else { hiding?.cancel() }
         }
         private func hideSoon() {
             hiding?.cancel()

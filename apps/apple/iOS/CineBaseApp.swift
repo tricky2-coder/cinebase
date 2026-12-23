@@ -150,7 +150,7 @@ struct MainTabs: View {
                 .defaultVisibility(.hidden, for: .tabBar)
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
+        .tabViewStyle(.sidebarAdaptable).defaultAdaptableTabBarPlacement(.tabBar)
         .minimizing()
         .onChange(of: nav.again) { nav.paths[nav.section] = [] }
         .onChange(of: width) { _, new in if new != .regular, [.myList, .lists, .calendar].contains(nav.section) { nav.section = .home } }

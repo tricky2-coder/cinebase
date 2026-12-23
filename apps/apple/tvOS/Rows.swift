@@ -1,5 +1,32 @@
 import SwiftUI
 
+/// Quiet until the remote points at it, then white, as in Apple's own TV app
+struct Pill: ButtonStyle {
+    var chosen = false
+    func makeBody(configuration: Configuration) -> some View { Face(button: configuration, chosen: chosen) }
+
+    private struct Face: View {
+        let button: ButtonStyleConfiguration
+        let chosen: Bool
+        @Environment(\.isFocused) private var focused
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            let ink: Color = focused ? .black : button.role == .destructive ? Color(hex: 0xff8a80) : .white
+            button.label.font(.callout.weight(.semibold)).lineLimit(1).foregroundStyle(ink)
+                .padding(.horizontal, 34).frame(minWidth: 88, minHeight: 68)
+                .background(Color.white.opacity(focused ? 1 : chosen ? 0.34 : 0.14), in: .capsule)
+                .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 18, y: 10)
+                .scaleEffect(button.isPressed ? 0.98 : focused ? 1.07 : 1).opacity(enabled ? 1 : 0.4)
+                .animation(.easeOut(duration: 0.16), value: focused).animation(.easeOut(duration: 0.1), value: button.isPressed)
+        }
+    }
+}
+extension View {
+    func pills() -> some View { menuStyle(.button).buttonStyle(Pill()) }
+    /// Pages set their own margins, so the system's must not be added to them
+    func edgeToEdge() -> some View { ignoresSafeArea(edges: .horizontal) }
+}
+
 /// The system lifts and tilts whatever the remote points at; the picture only has to be there
 struct PosterCard: View {
     let card: Card
@@ -90,8 +117,8 @@ struct PosterGrid: View {
     var reached: ((Card) async -> Void)?
     @Environment(\.sizes) private var sizes
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(sizes.poster.width), spacing: sizes.gap, alignment: .top), count: 6), spacing: 48) {
-            ForEach(items) { c in PosterCard(card: c, caption: captions ? c.note ?? c.title : nil).task { await reached?(c) } }
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(220), spacing: sizes.gap, alignment: .top), count: 7), spacing: 48) {
+            ForEach(items) { c in PosterCard(card: c, width: 220, caption: captions ? c.note ?? c.title : nil).task { await reached?(c) } }
         }.padding(.horizontal, sizes.margin).focusSection()
     }
 }
@@ -100,7 +127,8 @@ struct PosterGrid: View {
 struct Hero: View {
     let items: [Card]
     @State private var index = 0
-    @FocusState private var focused: Bool
+    /// 0 is Play
+    @FocusState private var spot: Int?
     @Environment(\.sizes) private var sizes
     @Environment(Session.self) private var session
     @Environment(Preferences.self) private var preferences
@@ -116,23 +144,24 @@ struct Hero: View {
                 FactsLine(card: card).font(.callout.weight(.medium)).foregroundStyle(.white.opacity(0.86))
                 if let s = card.synopsis { Text(s).font(.callout).foregroundStyle(Color.muted).lineLimit(3).frame(width: 860, alignment: .leading) }
                 HStack(spacing: 24) {
-                    Button { nav.play(card) } label: { Label("Play", systemImage: "play.fill") }.accessibilityIdentifier("hero-play")
-                    Button { session.toggleSaved(card) } label: { Image(systemName: session.isSaved(card) ? "checkmark" : "plus") }.accessibilityLabel(session.isSaved(card) ? "Remove from My List" : "Add to My List")
-                    Button { nav.open(.title(card)) } label: { Image(systemName: "info") }.accessibilityLabel("More about \(card.title)")
-                    if items.count > 1 { Button { go(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next title") }
+                    Button { nav.play(card) } label: { Label("Play", systemImage: "play.fill") }.focused($spot, equals: 0).accessibilityIdentifier("hero-play")
+                    Button { session.toggleSaved(card) } label: { Image(systemName: session.isSaved(card) ? "checkmark" : "plus") }.focused($spot, equals: 1).accessibilityLabel(session.isSaved(card) ? "Remove from My List" : "Add to My List")
+                    Button { nav.open(.title(card)) } label: { Image(systemName: "info") }.focused($spot, equals: 2).accessibilityLabel("More about \(card.title)")
+                    if items.count > 1 { Button { go(1) } label: { Image(systemName: "chevron.right") }.focused($spot, equals: 3).accessibilityLabel("Next title") }
                     HStack(spacing: 10) { ForEach(items.indices, id: \.self) { i in Capsule().fill(.white.opacity(i == index ? 1 : 0.3)).frame(width: i == index ? 32 : 10, height: 10) } }.padding(.leading, 20).accessibilityHidden(true)
-                }.focused($focused)
+                }.pills()
             }.padding(.horizontal, sizes.margin).padding(.bottom, 40)
         }
         .frame(width: 1920, height: 920)
-        .focusSection()
-        .task(id: index) {
-            // Turns by itself until somebody is reading or choosing
-            guard items.count > 1, !preferences.calm else { return }
+        .focusSection().defaultFocus($spot, 0, priority: .userInitiated)
+        .task(id: Turn(index: index, still: spot != nil)) {
+            // Turns by itself until somebody is choosing: Play must not change under their thumb
+            guard items.count > 1, !preferences.calm, spot == nil else { return }
             if items.indices.contains((index + 1) % items.count) { Pictures.shared.prepare([items[(index + 1) % items.count].backdrop], pixels: 1920 * UIScreen.main.scale) }
             try? await Task.sleep(for: .seconds(10))
             if !Task.isCancelled { go(1) }
         }
     }
+    private struct Turn: Equatable { let index: Int, still: Bool }
     private func go(_ by: Int) { withAnimation(.easeInOut(duration: 0.6)) { index = (index + by + items.count) % items.count } }
 }

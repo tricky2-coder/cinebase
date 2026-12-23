@@ -69,8 +69,11 @@ struct ProfilesView: View {
                     Logo(size: 40)
                     Text("Who’s watching?").font(.largeTitle.weight(.bold))
                     if session.profiles.isEmpty, let p = session.problem { EmptyState(icon: "wifi.exclamationmark", title: "Your profiles didn’t load", text: p, button: "Try again") { Task { await session.refresh() } } }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 16), spacing: 16)], spacing: 26) {
-                        ForEach(session.profiles) { p in
+                    let perRow = width == .regular ? 4 : 2
+                    VStack(spacing: 26) {
+                      ForEach(Array(stride(from: 0, to: session.profiles.count, by: perRow)), id: \.self) { from in
+                       HStack(alignment: .top, spacing: 28) {
+                        ForEach(session.profiles[from..<min(from + perRow, session.profiles.count)]) { p in
                             Button { choose(p) } label: {
                                 VStack(spacing: 10) {
                                     AvatarView(path: p.avatar, size: size).overlay { if busy == p.id { ZStack { Color.black.opacity(0.5); ProgressView() }.clipShape(.rect(cornerRadius: size * 0.22)) } }
@@ -79,7 +82,9 @@ struct ProfilesView: View {
                                 }.foregroundStyle(.white).contentShape(.rect)
                             }.buttonStyle(PressStyle()).hoverEffect(.lift).accessibilityLabel(p.hasPin ? "\(p.name), locked" : p.name).accessibilityIdentifier("profile-\(p.name)")
                         }
-                    }.frame(maxWidth: 560)
+                       }
+                      }
+                    }
                     HStack(spacing: 26) {
                         if session.active != nil { Button("Cancel") { session.backFromChoosing() } }
                         Button("Sign out", role: .destructive) { Task { await session.signOut() } }

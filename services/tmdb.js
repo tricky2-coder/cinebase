@@ -437,13 +437,16 @@ const season = (tvId, n) => cached(`season:${tvId}:${n}`, 6 * HOUR, async () => 
 
 // Title-treatment logo (the stylised title art Netflix / Apple TV put on their heroes).
 // English first, then language-neutral; null when TMDB has none so views fall back to text.
-const logo = (media, id) => cached(`logo:${media}:${id}`, 24 * HOUR, async () => {
+// The same answer holds posters without any lettering, which the phone app puts behind that logo.
+const titleArt = (media, id) => cached(`titleart:${media}:${id}`, 24 * HOUR, async () => {
   const d = await call(`/${media === 'tv' ? 'tv' : 'movie'}/${id}/images`, { include_image_language: 'en,null' });
   const logos = d.logos || [];
   const best = list => list.sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0))[0];
   const pick = best(logos.filter(l => l.iso_639_1 === 'en')) || best(logos.filter(l => !l.iso_639_1));
-  return pick ? `${IMG}/w500${pick.file_path}` : null;
+  const clean = best((d.posters || []).filter(p => !p.iso_639_1));
+  return { logo: pick ? `${IMG}/w500${pick.file_path}` : null, poster: clean ? `${IMG}/w780${clean.file_path}` : null };
 });
+const logo = async (media, id) => (await titleArt(media, id)).logo;
 
 // Wide artwork and a title logo for an anime: AniList only has narrow banners.
 // Matched on the exact name (without "Season 2" and the like), so a wrong show never supplies the picture.
@@ -489,7 +492,11 @@ async function attachLogos(items, ms = 2500) {
   const timeout = new Promise(r => setTimeout(r, ms, null));
   await Promise.all(items.map(async it => {
     if (!it || !it.tmdb_id || it.anilist_id || it.logo_url) return;
-    try { it.logo_url = await Promise.race([logo(it.type === 'Series' ? 'tv' : 'movie', it.tmdb_id), timeout]); }
+    try {
+      const art = await Promise.race([titleArt(it.type === 'Series' ? 'tv' : 'movie', it.tmdb_id), timeout]);
+      it.logo_url = art?.logo || null;
+      if (art?.poster) it.clean_poster_url = art.poster;
+    }
     catch { /* keep the text title */ }
   }));
   return items;

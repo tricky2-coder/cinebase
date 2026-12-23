@@ -20,7 +20,7 @@ struct SignInView: View {
                     step(2, "Sign in and check that this code is shown")
                     step(3, "Tap Approve. This screen goes on by itself.")
                 }
-                Button("Use a username and password") { typing = true }.padding(.top, 16)
+                Button("Use a username and password") { typing = true }.pills().padding(.top, 16)
             }.frame(maxWidth: 760, alignment: .leading)
             VStack(spacing: 34) {
                 ZStack {
@@ -28,7 +28,7 @@ struct SignInView: View {
                     if let picture { Image(uiImage: picture).interpolation(.none).resizable().padding(26) } else if problem == nil { ProgressView().tint(.black) }
                 }.frame(width: 420, height: 420)
                 if let code { Text(code.user).font(.system(size: 76, weight: .bold, design: .monospaced)).foregroundStyle(theme.accent).accessibilityLabel(code.user.map(String.init).joined(separator: " ")).accessibilityIdentifier("code") }
-                if let problem { Text(problem).font(.callout).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(width: 520); Button("Try again") { round += 1 } }
+                if let problem { Text(problem).font(.callout).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(width: 520); Button("Try again") { round += 1 }.pills() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,7 +83,7 @@ struct PasswordView: View {
             SecureField("Password", text: $password).textContentType(.password).accessibilityIdentifier("password")
             TextField("Server address", text: $server).keyboardType(.URL)
             if let problem { Text(problem).font(.callout).foregroundStyle(Color(hex: 0xff8a80)) }
-            Button(busy ? "Signing in…" : "Sign in", action: go).disabled(busy || username.isEmpty || password.isEmpty).accessibilityIdentifier("signin")
+            Button(busy ? "Signing in…" : "Sign in", action: go).disabled(busy || username.isEmpty || password.isEmpty).pills().accessibilityIdentifier("signin")
         }.frame(width: 860).padding(60)
     }
     private func go() {
@@ -109,7 +109,7 @@ struct ProfilesView: View {
                     }.frame(width: 240)
                 }
             }
-            Button("Sign out") { Task { await session.signOut() } }
+            Button("Sign out") { Task { await session.signOut() } }.pills()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onExitCommand(perform: session.active == nil ? nil : { session.backFromChoosing() })
@@ -139,7 +139,7 @@ struct PinView: View {
             HStack(spacing: 18) {
                 ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], id: \.self) { k in Button(k) { tap(k) } }
                 Button { if !pin.isEmpty { pin.removeLast() } } label: { Image(systemName: "delete.left") }.accessibilityLabel("Delete")
-            }.focusSection()
+            }.pills().focusSection()
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.background).disabled(busy)
     }
     private func tap(_ k: String) {
@@ -168,12 +168,12 @@ struct YouView: View {
                 Text(session.user?.name ?? "").foregroundStyle(Color.dim)
                 Button("Switch profile") { session.askWhoIsWatching() }
                 Button("Sign out", role: .destructive) { asking = true }
-            }.frame(width: 440).focusSection()
+            }.pills().frame(width: 440).focusSection()
             List {
                 Section {
                     link("My List", "plus.rectangle.on.rectangle", .myList); link("Continue Watching", "clock.arrow.circlepath", .history)
                     link("Lists", "square.stack", .lists); link("Calendar", "calendar", .calendar)
-                    Button { joining = true } label: { Label("Join a watch party", systemImage: "person.2.wave.2") }
+                    Button { joining = true } label: { name("Join a watch party", "person.2.wave.2") }
                 }
                 Section("Settings") {
                     Picker("Colours", selection: $p.theme) { ForEach(Theme.allCases) { Text($0.name).tag($0) } }
@@ -195,5 +195,6 @@ struct YouView: View {
         }
         .accessibilityIdentifier("you")
     }
-    private func link(_ s: String, _ icon: String, _ r: Route) -> some View { NavigationLink(value: r) { Label(s, systemImage: icon) } }
+    private func link(_ s: String, _ icon: String, _ r: Route) -> some View { NavigationLink(value: r) { name(s, icon) } }
+    private func name(_ s: String, _ icon: String) -> some View { HStack(spacing: 24) { Image(systemName: icon).frame(width: 48); Text(s) } }
 }

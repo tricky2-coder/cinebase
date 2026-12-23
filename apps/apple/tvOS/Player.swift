@@ -20,7 +20,7 @@ struct PlayerScreen: View {
                     VStack(spacing: 30) {
                         Image(systemName: "play.slash").font(.system(size: 80, weight: .light)).foregroundStyle(Color.dim)
                         Text("This isn’t playing").font(.title3.weight(.semibold)); Text(why).font(.callout).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(maxWidth: 1000)
-                        HStack(spacing: 24) { Button("Try again") { model.retry() }; Button("Back") { dismiss() } }
+                        HStack(spacing: 24) { Button("Try again") { model.retry() }; Button("Back") { dismiss() } }.pills()
                     }
                 }
                 if model.phase == .app, let t = model.party.notice ?? model.party.waitingFor {

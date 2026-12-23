@@ -38,10 +38,36 @@ final class ScreenTests: XCTestCase {
     }
     private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     private func poster(_ i: Int = 0) -> XCUIElement { app.buttons.matching(identifier: "poster").element(boundBy: i) }
-    /// iPhone: the bar at the bottom. iPad: the bar at the top.
+    /// iPhone: the bar at the bottom. iPad: the bar at the top, or the sidebar.
     private func go(_ section: String) {
-        let b = app.tabBars.buttons[section].exists ? app.tabBars.buttons[section] : app.buttons[section].firstMatch
-        XCTAssertTrue(b.waitForExistence(timeout: 10), "no \(section) in the menu"); b.tap()
+        for _ in 0..<12 {
+            for group in [app.tabBars.buttons, app.buttons, app.cells, app.staticTexts] {
+                let b = group[section].firstMatch
+                if b.exists, b.isHittable { b.tap(); return }
+            }
+            pause(0.8)
+        }
+        XCTFail("no \(section) in the menu. Buttons: \(app.buttons.allElementsBoundByIndex.prefix(30).map(\.label))")
+    }
+    private func back() {
+        let named = app.buttons["BackButton"].firstMatch
+        (named.exists ? named : app.navigationBars.buttons.firstMatch).tap(); pause(1)
+    }
+    private func play(_ i: Int = 0) {
+        XCTAssertTrue(poster(i).waitForExistence(timeout: 20)); poster(i).tap()
+        XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15)); app.buttons["play"].firstMatch.tap()
+        XCTAssertTrue(any("player").waitForExistence(timeout: 20), "the player did not open")
+    }
+    /// A tap beside the picture's buttons shows the controls
+    private func closePlayer() {
+        for _ in 0..<6 {
+            for name in ["close", "Close", "Done", "Dismiss"] {
+                let b = app.buttons[name].firstMatch
+                if b.exists, b.isHittable { b.tap(); pause(2); XCTAssertFalse(any("player").exists, "the player did not close"); return }
+            }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(0.8)
+        }
+        XCTFail("nothing to close the player with. Buttons: \(app.buttons.allElementsBoundByIndex.map(\.label))")
     }
     private func pause(_ s: Double) { RunLoop.current.run(until: .now + s) }
 
@@ -63,7 +89,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(any("title").waitForExistence(timeout: 15)); XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15)); pause(3); shot("05-title")
         app.swipeUp(); pause(1.5); shot("06-title-below")
         for _ in 0..<2 { app.swipeUp() }
-        app.navigationBars.buttons.firstMatch.tap(); pause(1); XCTAssertTrue(any("home").exists)
+        back(); XCTAssertTrue(any("home").exists, "back did not go back")
     }
 
     func test3Series() {
@@ -95,14 +121,14 @@ final class ScreenTests: XCTestCase {
     }
 
     func test7Player() {
-        app.swipeUp(); XCTAssertTrue(poster().waitForExistence(timeout: 20)); poster().tap()
-        XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15)); app.buttons["play"].firstMatch.tap()
-        XCTAssertTrue(any("player").waitForExistence(timeout: 20)); pause(12); shot("19-player")
-        app.tap(); pause(1); shot("20-player-controls")
+        app.swipeUp(); play(); pause(12); shot("19-player")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(1); shot("20-player-controls")
+        XCTAssertTrue(app.buttons["options"].firstMatch.exists, "no button for subtitles"); app.buttons["options"].firstMatch.tap(); pause(1); shot("26-player-options")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap(); pause(0.6)
+        closePlayer()
+        // It has to open and close a second time as well
+        app.buttons["play"].firstMatch.tap(); XCTAssertTrue(any("player").waitForExistence(timeout: 20), "the player did not open again"); pause(8); closePlayer()
         // Seven seconds and more were watched: it has to be on Continue Watching now
-        if !app.buttons["close"].firstMatch.isHittable { app.tap(); pause(0.6) }
-        app.buttons["close"].firstMatch.tap(); pause(2)
-        XCTAssertFalse(any("player").exists, "the player did not close")
         go("Home"); go("Home"); pause(3); app.swipeDown(); pause(3)
         XCTAssertTrue(app.buttons["watching"].firstMatch.waitForExistence(timeout: 15), "not on Continue Watching"); shot("21-continue")
     }

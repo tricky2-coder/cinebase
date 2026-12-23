@@ -138,7 +138,7 @@ struct TitleView: View {
         return HStack(spacing: 8) {
             if let s = shown.score { HStack(spacing: 3) { Image(systemName: "star.fill").foregroundStyle(Color.star).imageScale(.small); Text(s) } }
             if let y = shown.year { Text(y) }
-            if let c = p?.facts?.certificate { Text(c).font(.caption.weight(.semibold)).padding(.horizontal, 5).padding(.vertical, 2).overlay { RoundedRectangle(cornerRadius: 4).stroke(.white.opacity(0.45), lineWidth: 1) } }
+            if let c = p?.facts?.certificate { Text(c).font(.caption.weight(.semibold)).padding(.horizontal, 5).padding(.vertical, 2).overlay { RoundedRectangle(cornerRadius: 4).stroke(.white.opacity(0.45), lineWidth: 1) }.fixedSize() }
             if let p, p.isSeries, !shown.isAnime { Text(p.seasons.count == 1 ? "1 season" : "\(p.seasons.count) seasons") }
             else if let p, shown.isAnime, let n = p.facts?.episodes, n > 1 { Text("\(n) episodes") }
             else if let m = p?.minutes { Text(Words.minutes(m)) }

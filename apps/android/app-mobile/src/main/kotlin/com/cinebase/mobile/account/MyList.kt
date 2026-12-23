@@ -49,7 +49,7 @@ fun MyListScreen() {
         val kinds = remember(all, saved) { val there = arrange(all, saved, Kind.ALL, SavedSort.ADDED).map { it.mediaType }.toSet(); Kind.entries.filter { it.type == null || it.type in there } }
         // The last anime was taken off: the choice "Anime" is gone too
         LaunchedEffect(kinds) { if (kind !in kinds) kind = Kind.ALL }
-        if (kinds.size == 1) Message("My List is empty", "Tap the plus on anything you want to watch later.", Modifier.verticalScroll(rememberScrollState()), Icons.Rounded.Add, "Find something") { app.nav.tab(Routes.HOME) }
+        if (kinds.size == 1) Blank("My List is empty", "Tap the plus on anything you want to watch later.", Icons.Rounded.Add, "Find something") { app.nav.tab(Routes.HOME) }
         else PosterGrid(items, grid) {
             if (kinds.size > 2) item(span = { GridItemSpan(maxLineSpan) }, contentType = "picks") {
                 Row(Modifier.bleed(LocalSizes.current.margin).horizontalScroll(rememberScrollState()).padding(horizontal = LocalSizes.current.margin), Arrangement.spacedBy(8.dp)) { kinds.forEach { k -> Pick(k.label, k == kind, { kind = k }) } }
@@ -74,7 +74,7 @@ fun SortMenu(choices: List<Pair<String, String>>, chosen: String, choose: (Strin
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort") }
-        DropdownMenu(open, { open = false }) {
+        Menu(open, { open = false }) {
             choices.forEach { (id, name) ->
                 DropdownMenuItem({ Text(name) }, onClick = { open = false; choose(id) }, trailingIcon = { if (id == chosen) Icon(Icons.Rounded.Check, "Chosen") })
             }
@@ -126,7 +126,7 @@ fun HistoryScreen() {
     }
 
     LoadedPage("Continue Watching", loader, "This didn’t load", actions = { if (!loader.state.data.isNullOrEmpty()) TextButton(onClick = { clearing = true }) { Text("Clear all", color = Color.White) } }) { items ->
-        if (items.isEmpty()) Message("Nothing here yet", "What you start watching waits here for you.", Modifier.verticalScroll(rememberScrollState()), Icons.Rounded.History, "Find something") { app.nav.tab(Routes.HOME) }
+        if (items.isEmpty()) Blank("Nothing here yet", "What you start watching waits here for you.", Icons.Rounded.History, "Find something") { app.nav.tab(Routes.HOME) }
         else LazyVerticalGrid(
             GridCells.Adaptive(if (sizes.isWide) 240.dp else 150.dp), Modifier.fillMaxSize(), grid, pagePadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(sizes.gap + 4.dp),
@@ -142,7 +142,7 @@ fun HistoryScreen() {
                         IconButton(onClick = { menu = true }) {
                             Icon(Icons.Rounded.MoreVert, "More for ${item.name}", Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .5f)).padding(5.dp).size(20.dp), tint = Color.White)
                         }
-                        DropdownMenu(menu, { menu = false }) {
+                        Menu(menu, { menu = false }) {
                             DropdownMenuItem({ Text("Details") }, { menu = false; app.nav.title(item) }, leadingIcon = { Icon(Icons.Rounded.Info, null) })
                             DropdownMenuItem({ Text("Remove") }, { menu = false; remove(item) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                         }

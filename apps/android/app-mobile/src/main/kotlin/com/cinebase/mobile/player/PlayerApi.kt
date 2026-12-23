@@ -41,7 +41,8 @@ suspend fun CineApi.skipMarkers(detail: TitleDetail, season: Int?, episode: Int?
     return client.get<SkipMarkers>("skip", mapOf(
         "type" to if (detail.isAnime) "anime" else if (detail.isSeries) "series" else "movie",
         "title" to i.title, "anilistId" to i.anilistId, "tmdbId" to i.tmdbId, "imdbId" to i.imdbId,
-        "season" to season?.toString(), "episode" to episode?.toString(), "duration" to (durationMs / 1000).toString(),
+        // The seasons of an anime here are only tabs of 100 episodes, which nobody outside this app knows
+        "season" to (if (detail.isAnime) 1 else season)?.toString(), "episode" to episode?.toString(), "duration" to (durationMs / 1000).toString(),
     )).markers.filter { it.end > it.start }
 }
 

@@ -50,4 +50,13 @@
 
 **Known limits**
 - The server's anime week runs Monday to Sunday in UTC, so far from UTC the first or last day can miss some hours.
-- The release build is not signed; publishing needs a signing key.
+- The release build is signed with the debug key; publishing needs a signing key of its own.
+
+## UI polish (2026-12-23)
+
+- **Look:** the website's Inter font, one set of text sizes, colours and corners; main buttons take the theme's colour like the website; website easing for pages, sheets and controls; cards and buttons give way when pressed; rows rest at a card's edge.
+- **Every screen:** loading shapes match the page, content fades in, empty and error pages are centred.
+- **Smoother:** the release build is signed with the debug key so it can be installed. App work over 16 ms, scrolling Home and Movies on the emulator: 45 of 394 frames (debug), 3 of 393 (release).
+- **Player and server:** falls back from a stream's direct address to the server's own; finding and opening have a time limit each; "No stream" only when the server says so, with the trailer; other failures have their own text.
+- **Fixed:** "Read more" lost after scrolling, the year slider changing while scrolling the filters, switches that were off looking on in the coloured themes, a picked subtitle language lost at the next episode.
+- **Not tried:** a real phone, TalkBack, 320 dp, tablets, a real stream. The picture can turn pink or green on the emulator after a while (the old player too).

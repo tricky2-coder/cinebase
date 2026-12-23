@@ -35,6 +35,7 @@ import com.cinebase.mobile.*
 import com.cinebase.mobile.R
 import com.cinebase.mobile.ui.*
 import kotlinx.coroutines.*
+import androidx.compose.animation.*
 import androidx.compose.foundation.selection.*
 import androidx.compose.ui.focus.*
 import com.cinebase.mobile.player.Party
@@ -57,6 +58,7 @@ private fun ProfileSheet(join: () -> Unit) {
     val app = LocalApp.current
     val nav = app.nav
     val vm = viewModel(key = "who") { ProfileSwitcher(app.container) }
+    val main = Tones.Main
     val me = app.session.profile
     val unread by app.container.people.unreadCount.collectAsStateWithLifecycle()
     BottomSheet({ app.profileSheet = false }) { close ->
@@ -64,13 +66,13 @@ private fun ProfileSheet(join: () -> Unit) {
             app.session.profiles.forEach { p ->
                 val on = p.id == me.id
                 Column(
-                    Modifier.width(80.dp).clip(RoundedCornerShape(12.dp)).selectable(on, role = Role.Button) { if (on) close {} else vm.choose(p, me, app.session.profiles) }.padding(6.dp),
+                    Modifier.width(80.dp).clip(RoundedCornerShape(Corners.Panel)).selectable(on, role = Role.Button) { if (on) close {} else vm.choose(p, me, app.session.profiles) }.padding(6.dp),
                     Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally,
                 ) {
-                    val shape = RoundedCornerShape(12.dp)
-                    Box(Modifier.size(64.dp).clip(shape).border(if (on) 3.dp else 0.dp, if (on) Color.White else Color.Transparent, shape)) {
+                    val shape = RoundedCornerShape(Corners.Panel)
+                    Box(Modifier.size(64.dp).clip(shape).border(if (on) 3.dp else 1.dp, if (on) main else Color.White.copy(alpha = .1f), shape)) {
                         Picture(app.container.resolve(p.avatar), null, Modifier.fillMaxSize())
-                        if (vm.busy == p.id && vm.ask == null) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), Color.White, 3.dp) }
+                        Veil(vm.busy == p.id && vm.ask == null) { CircularProgressIndicator(Modifier.size(24.dp), Color.White, 3.dp) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(p.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = if (on) Color.White else Tones.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -79,7 +81,7 @@ private fun ProfileSheet(join: () -> Unit) {
                 }
             }
         }
-        vm.message?.takeIf { vm.ask == null }?.let { Text(it, Modifier.padding(horizontal = 24.dp, vertical = 8.dp).announce(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        Problem(vm.message.takeIf { vm.ask == null }, Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         Line("Switch profile", { close { app.container.session.showProfilePicker() } }, Modifier.padding(top = 4.dp), Icons.Rounded.SwitchAccount)
         HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 4.dp), color = Tones.Line)
         fun open(route: String): () -> Unit = { close { nav.page(route) } }
@@ -107,14 +109,16 @@ private fun JoinParty(onDone: () -> Unit) {
     fun go() { if (code != null) { app.container.appScope.launch(Dispatchers.Main) { Party.join(app, code) }; onDone() } }
     AlertDialog(
         onDismissRequest = onDone,
-        title = { Text("Join a watch party") },
+        shape = RoundedCornerShape(Corners.Sheet),
+        title = { Text("Join a watch party", style = MaterialTheme.typography.titleLarge) },
         text = {
-            OutlinedTextField(
-                text, { text = it.take(300) }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Code or invite link") }, singleLine = true,
-                isError = text.isNotBlank() && code == null && text.trim().length >= 10,
-                supportingText = { Text("The person who started it can share the link.") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { go() }),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("The person who started it can share the link.")
+                Field(
+                    text, { text = it.take(300) }, "Code or invite link", Modifier.focusRequester(focus), wrong = text.isNotBlank() && code == null && text.trim().length >= 10,
+                    options = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), actions = KeyboardActions(onGo = { go() }),
+                )
+            }
         },
         confirmButton = { TextButton(onClick = ::go, enabled = code != null) { Text("Join") } },
         dismissButton = { TextButton(onClick = onDone) { Text("Cancel", color = Color.White) } },
@@ -127,12 +131,13 @@ private fun JoinParty(onDone: () -> Unit) {
 @Composable
 private fun CardHead(item: CatalogItem, note: String?) {
     Row(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        Picture(Pictures.face(item.posterUrl ?: item.posterLarge), null, Modifier.size(48.dp, 72.dp).clip(RoundedCornerShape(8.dp)))
+        Picture(Pictures.face(item.posterUrl ?: item.posterLarge), null, Modifier.size(52.dp, 78.dp).clip(RoundedCornerShape(Corners.Small)))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(item.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (!note.isNullOrBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = Tones.Muted)
         }
     }
+    HorizontalDivider(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 6.dp), color = Tones.Line)
 }
 
 @Composable
@@ -177,21 +182,22 @@ private fun AddToList(item: CatalogItem) {
     BottomSheet({ app.addToListFor = null }) { close ->
         CardHead(item, "Add to a list")
         val lists = loader.state.data
-        when {
+        // The sheet grows when the lists arrive instead of jumping up
+        Column(Modifier.animateContentSize(Motion.normal())) { when {
             lists != null -> lists.forEach { l ->
                 Row(
                     Modifier.fillMaxWidth().toggleable(l.has, role = Role.Checkbox) { toggle(l) }.heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 6.dp),
                     Arrangement.spacedBy(18.dp), Alignment.CenterVertically,
                 ) {
-                    Icon(if (l.has) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null, tint = if (l.has) LocalCineTheme.current.accent else Tones.Dim)
+                    Crossfade(l.has, animationSpec = Motion.quick(), label = "tick") { has -> Icon(if (has) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, null, tint = if (has) LocalCineTheme.current.accent else Tones.Dim) }
                     Text(l.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (!l.isPublic) Icon(Icons.Rounded.Lock, "Private", Modifier.size(16.dp), tint = Tones.Dim)
                 }
             }
             loader.state.error != null && !loader.state.loading -> Line("Your lists didn’t load", { loader.load() }, icon = Icons.Rounded.Refresh, note = "Tap to try again.")
             else -> Box(Modifier.fillMaxWidth().height(72.dp), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), Color.White, 3.dp) }
-        }
-        problem?.let { Text(it, Modifier.padding(horizontal = 24.dp, vertical = 6.dp).announce(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        } }
+        Problem(problem, Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
         Line("New list", { making = true }, icon = Icons.Rounded.Add)
         MainButton("Done", { close {} }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), icon = null)
         if (making) ListForm("New list", "Create", app.session.profile.isKids, onNo = { making = false }) { name, about, public ->

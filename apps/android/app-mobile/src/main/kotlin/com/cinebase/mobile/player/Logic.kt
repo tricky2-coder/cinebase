@@ -1,5 +1,8 @@
 package com.cinebase.mobile.player
 
+import com.cinebase.core.network.ApiException
+import com.cinebase.mobile.ui.friendly
+import java.net.SocketTimeoutException
 import java.util.Locale
 
 /** 65_000 -> "1:05", 3_725_000 -> "1:02:05". */
@@ -46,6 +49,17 @@ fun resumeAt(savedSeconds: Double?, durationSeconds: Double?): Long {
     val d = durationSeconds ?: 0.0
     return if (t <= 5 || (d > 0 && t > d - 20)) 0 else (t * 1000).toLong()
 }
+
+/** What to say when asking for streams failed; null = the server looked and has none. */
+fun streamTrouble(e: Exception): String? = when {
+    e !is ApiException -> if (e is SocketTimeoutException) SLOW else e.friendly()
+    // Its own answer. A 502 without this code comes from something in between
+    e.status == 502 && e.code == "upstream_unavailable" -> null
+    e.status == 503 -> "The stream service is busy. Please try again in a minute."
+    e.status == 502 || e.status == 504 -> SLOW
+    else -> e.friendly()
+}
+const val SLOW = "The server took too long to find a stream. Please try again."
 
 private const val CARD_MS = 10_000L
 

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -76,13 +77,16 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import com.cinebase.core.model.Episode
 import com.cinebase.mobile.LocalApp
+import com.cinebase.mobile.ui.Corners
 import com.cinebase.mobile.ui.LocalCineTheme
 import com.cinebase.mobile.ui.MainButton
 import com.cinebase.mobile.ui.Message
+import com.cinebase.mobile.ui.Motion
 import com.cinebase.mobile.ui.Pick
 import com.cinebase.mobile.ui.Picture
 import com.cinebase.mobile.ui.Pictures
@@ -93,6 +97,8 @@ import com.cinebase.mobile.ui.friendly
 import com.cinebase.mobile.ui.minutes
 import kotlinx.coroutines.delay
 
+private val leave = tween<IntOffset>(Motion.NORMAL, easing = Motion.Out)
+
 /**
  * A sheet inside the player: from the right when the phone lies on its side, from the bottom when it is upright.
  * Not a dialog, because a dialog's window would bring the system bars back.
@@ -100,22 +106,22 @@ import kotlinx.coroutines.delay
 @Composable
 fun SidePanel(panel: Panel?, onClose: () -> Unit, content: @Composable (Panel) -> Unit) {
     BackHandler(panel != null, onClose)
-    AnimatedVisibility(panel != null, enter = fadeIn(tween(160)), exit = fadeOut(tween(200))) {
+    AnimatedVisibility(panel != null, enter = fadeIn(Motion.normal()), exit = fadeOut(Motion.normal())) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close", onClick = onClose))
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val aside = maxWidth > maxHeight
         AnimatedVisibility(
             panel != null, Modifier.align(if (aside) Alignment.CenterEnd else Alignment.BottomCenter),
-            enter = if (aside) slideInHorizontally(tween(260)) { it } else slideInVertically(tween(260)) { it },
-            exit = if (aside) slideOutHorizontally(tween(200)) { it } else slideOutVertically(tween(200)) { it },
+            enter = if (aside) slideInHorizontally(Motion.page()) { it } else slideInVertically(Motion.page()) { it },
+            exit = if (aside) slideOutHorizontally(leave) { it } else slideOutVertically(leave) { it },
         ) {
             val p = remember { mutableStateOf(panel) }.apply { if (panel != null) value = panel }.value ?: return@AnimatedVisibility
-            val shape = if (aside) RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp) else RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+            val shape = if (aside) RoundedCornerShape(topStart = Corners.Sheet, bottomStart = Corners.Sheet) else RoundedCornerShape(topStart = Corners.Sheet, topEnd = Corners.Sheet)
             val sides = if (aside) WindowInsetsSides.Vertical + WindowInsetsSides.End else WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
             Column(
-                (if (aside) Modifier.fillMaxHeight().width(minOf(440.dp, this@BoxWithConstraints.maxWidth * .66f)) else Modifier.fillMaxWidth().fillMaxHeight(.62f))
-                    .clip(shape).background(LocalCineTheme.current.surface)
+                (if (aside) Modifier.fillMaxHeight().width(minOf(440.dp, this@BoxWithConstraints.maxWidth * .66f)) else Modifier.fillMaxWidth().then(if (p == Panel.EPISODES) Modifier.fillMaxHeight(.62f) else Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * .7f)))
+                    .clip(shape).background(Tones.Panel)
                     // Taps here must not reach the picture
                     .pointerInput(Unit) { detectTapGestures { } }
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(sides)),
@@ -133,7 +139,7 @@ fun SidePanel(panel: Panel?, onClose: () -> Unit, content: @Composable (Panel) -
 @Composable
 private fun Choice(text: String, chosen: Boolean, onClick: () -> Unit, enabled: Boolean = true) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).selectable(chosen, enabled, Role.RadioButton, onClick).defaultMinSize(minHeight = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp).alpha(if (enabled) 1f else .4f),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.Panel)).selectable(chosen, enabled, Role.RadioButton, onClick).defaultMinSize(minHeight = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp).alpha(if (enabled) 1f else .4f),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(22.dp), tint = LocalCineTheme.current.accent) else Spacer(Modifier.size(22.dp))
@@ -146,7 +152,7 @@ private fun Heading(text: String) = Text(text, Modifier.padding(start = 12.dp, t
 
 @Composable
 fun TracksPanel(vm: PhonePlayerViewModel) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
         if (vm.isAnimeTitle) {
             Heading("Version")
             Choice("Original with subtitles", !vm.dub, { vm.chooseDub(false) })
@@ -168,7 +174,7 @@ fun TracksPanel(vm: PhonePlayerViewModel) {
 @Composable
 fun SpeedPanel(vm: PhonePlayerViewModel) {
     val together = vm.party.isOn
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
         if (together) Text("In a watch party everybody watches at normal speed.", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = Tones.Muted)
         listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f).forEach { s -> Choice(if (s == 1f) "Normal" else speedLabel(s), vm.speed == s, { vm.changeSpeed(s) }, enabled = !together) }
     }
@@ -190,8 +196,13 @@ fun EpisodesPanel(vm: PhonePlayerViewModel, onPick: (Int, Int) -> Unit) {
     }
     val list = found
     val current = if (season == vm.season) vm.episode else null
+    // The wheel only when it takes a moment; most seasons are there at once
     when {
-        list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp) }
+        list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+            var slow by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { delay(250); slow = true }
+            if (slow) CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp)
+        }
         list.isFailure -> Message("Episodes didn’t load", list.exceptionOrNull()?.friendly(), button = "Try again", onClick = { tries++ })
         list.getOrThrow().isEmpty() -> Message("No episodes yet", null)
         else -> {
@@ -209,12 +220,12 @@ fun EpisodesPanel(vm: PhonePlayerViewModel, onPick: (Int, Int) -> Unit) {
 private fun EpisodeLine(e: Episode, pictures: Boolean, current: Boolean, onClick: () -> Unit) {
     val app = LocalApp.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (current) Tones.Fill else Color.Transparent)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.Panel)).background(if (current) Tones.Fill else Color.Transparent)
             .clickable(enabled = e.aired && !current, onClick = onClick).padding(8.dp).alpha(if (e.aired) 1f else .5f),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         // Without a picture of its own the names still line up
-        if (pictures) Picture(app.container.resolve(Pictures.still(e.still)), null, Modifier.size(112.dp, 63.dp).clip(RoundedCornerShape(8.dp)))
+        if (pictures) Picture(app.container.resolve(Pictures.still(e.still)), null, Modifier.size(112.dp, 63.dp).clip(RoundedCornerShape(Corners.Small)))
         Column(Modifier.weight(1f).defaultMinSize(minHeight = 40.dp), Arrangement.Center) {
             val plain = e.name.isBlank() || e.name == "Episode ${e.n}"
             Text(if (plain) "Episode ${e.n}" else "${e.n}. ${e.name}", style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -235,7 +246,7 @@ fun PartyPanel(vm: PhonePlayerViewModel) {
     val context = LocalContext.current
     val party = vm.party
     val code = party.code
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 20.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 20.dp), Arrangement.spacedBy(12.dp)) {
         if (code == null) {
             Text("Watch together, each on your own screen. When somebody plays, pauses, jumps or changes the episode, it happens for everyone.", style = MaterialTheme.typography.bodyLarge, color = Color.White)
             Text("You get a link to send to your friends. They need an account here to join.", style = MaterialTheme.typography.bodyMedium, color = Tones.Muted)
@@ -246,7 +257,7 @@ fun PartyPanel(vm: PhonePlayerViewModel) {
         }
         val link = app.container.resolve("/party/$code") ?: code
         Text("Send this link to the people you want to watch with.", style = MaterialTheme.typography.bodyMedium, color = Tones.Muted)
-        Text(link, Modifier.fillMaxWidth().background(Tones.Fill, RoundedCornerShape(10.dp)).padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = Color.White)
+        Text(link, Modifier.fillMaxWidth().background(Tones.Fill, RoundedCornerShape(Corners.Panel)).padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = Color.White)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MainButton("Share", { share(context, vm.detail?.item?.title, link) }, icon = Icons.Rounded.Share)
             var copied by remember { mutableStateOf(false) }

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -70,6 +69,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.cinebase.mobile.ui.Motion
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -186,10 +186,10 @@ fun Gestures(vm: PhonePlayerViewModel, activity: Activity?, locked: Boolean, fil
     ) {
         JumpMark(jump.coerceAtMost(0), jumpAt, jumps, Modifier.align(Alignment.CenterStart))
         JumpMark(jump.coerceAtLeast(0), jumpAt, jumps, Modifier.align(Alignment.CenterEnd))
-        AnimatedVisibility(hint != null, Modifier.align(Alignment.TopCenter), enter = fadeIn(tween(100)), exit = fadeOut(tween(250))) {
+        AnimatedVisibility(hint != null, Modifier.align(Alignment.TopCenter), enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.normal())) {
             val h = remember { mutableStateOf<Hint?>(null) }.apply { if (hint != null) value = hint }.value ?: return@AnimatedVisibility
             Row(
-                Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 20.dp).background(Color(0xCC18181C), CircleShape).padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 20.dp).background(Color.Black.copy(alpha = .62f), CircleShape).padding(horizontal = 16.dp, vertical = 10.dp),
                 Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
             ) {
                 Icon(h.icon, null, Modifier.size(22.dp), tint = Color.White)
@@ -205,12 +205,12 @@ fun Gestures(vm: PhonePlayerViewModel, activity: Activity?, locked: Boolean, fil
 /** The half circle with "+20 s" and a ripple from the finger. */
 @Composable
 private fun JumpMark(seconds: Int, at: Offset, count: Int, modifier: Modifier) {
-    AnimatedVisibility(seconds != 0, modifier.fillMaxHeight().fillMaxWidth(.36f), enter = fadeIn(tween(80)), exit = fadeOut(tween(300))) {
+    AnimatedVisibility(seconds != 0, modifier.fillMaxHeight().fillMaxWidth(.36f), enter = fadeIn(tween(80)), exit = fadeOut(Motion.page())) {
         var shown by remember { mutableIntStateOf(seconds) }
         if (seconds != 0) shown = seconds
         val back = shown < 0
         val ripple = remember { Animatable(0f) }
-        LaunchedEffect(count) { ripple.snapTo(0f); ripple.animateTo(1f, tween(450, easing = LinearOutSlowInEasing)) }
+        LaunchedEffect(count) { ripple.snapTo(0f); ripple.animateTo(1f, tween(520, easing = Motion.Ease)) }
         Box(
             Modifier.fillMaxSize().clip(if (back) RoundedCornerShape(topEndPercent = 100, bottomEndPercent = 100) else RoundedCornerShape(topStartPercent = 100, bottomStartPercent = 100))
                 .background(Color.Black.copy(alpha = .42f))

@@ -1,7 +1,6 @@
 package com.cinebase.mobile.home
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -33,7 +32,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -48,6 +49,7 @@ import com.cinebase.mobile.R
 import com.cinebase.mobile.Routes
 import com.cinebase.mobile.ui.LocalCineTheme
 import com.cinebase.mobile.ui.LocalSizes
+import com.cinebase.mobile.ui.Motion
 import com.cinebase.mobile.ui.Picture
 import com.cinebase.mobile.ui.Tones
 
@@ -56,16 +58,21 @@ val TOP_BAR = 56.dp
 
 /**
  * The bar on top of every tab: the CineBase mark (or the tab's [title]), the calendar and your picture. Lies over the
- * page, clear at first and solid once the page has [scrolled] under it.
+ * page, clear at first and solid once the page has [scrolled] under it. Its lower edge is soft, so it cuts no line through the artwork.
  */
 @Composable
 fun TabTopBar(title: String?, scrolled: Boolean) {
     val app = LocalApp.current
     val margin = LocalSizes.current.margin
     val back = MaterialTheme.colorScheme.background
-    val solid = animateFloatAsState(if (scrolled) .95f else 0f, tween(200), label = "bar")
+    val solid = animateFloatAsState(if (scrolled) 1f else 0f, Motion.normal(), label = "bar")
     Row(
-        Modifier.fillMaxWidth().drawBehind { drawRect(back, alpha = solid.value) }
+        Modifier.fillMaxWidth()
+            .drawWithCache {
+                val all = Size(size.width, size.height + 20.dp.toPx())
+                val shade = Brush.verticalGradient(0f to back.copy(alpha = .98f), .72f to back.copy(alpha = .96f), 1f to back.copy(alpha = 0f), endY = all.height)
+                onDrawBehind { if (solid.value > 0f) drawRect(shade, size = all, alpha = solid.value) }
+            }
             .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .heightIn(min = TOP_BAR).padding(start = margin, end = margin - 8.dp),
         verticalAlignment = Alignment.CenterVertically,

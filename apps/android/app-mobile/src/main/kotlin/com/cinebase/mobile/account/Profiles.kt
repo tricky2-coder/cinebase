@@ -35,6 +35,7 @@ import com.cinebase.mobile.*
 import com.cinebase.mobile.R
 import com.cinebase.mobile.ui.*
 import kotlinx.coroutines.*
+import androidx.compose.animation.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.focus.*
@@ -144,20 +145,37 @@ class ProfileSwitcher(private val container: MobileContainer) : ViewModel() {
 @Composable
 fun WhoIsWatchingScreen(state: SessionState.ChooseProfile, container: MobileContainer) {
     val vm = viewModel(key = "who") { ProfileSwitcher(container) }
-    val scope = rememberCoroutineScope()
     var manage by rememberSaveable { mutableStateOf(state.manage) }
     var signingOut by rememberSaveable { mutableStateOf(false) }
     val active = state.profiles.firstOrNull { it.id == state.lastProfileId }
 
-    val editing = vm.editing
-    if (editing != null) {
-        val profile = state.profiles.firstOrNull { it.id == editing }
-        // Gone meanwhile (just deleted)
-        if (editing != 0 && profile == null) LaunchedEffect(Unit) { vm.editing = null }
-        else { EditProfile(profile, state.profiles, container, vm) { vm.editing = null }; return }
+    // Gone meanwhile (just deleted)
+    val editing = vm.editing?.takeIf { id -> id == 0 || state.profiles.any { it.id == id } }
+    LaunchedEffect(editing, vm.editing) { if (editing == null) vm.editing = null }
+    // The form comes up over the faces and goes down again
+    AnimatedContent(
+        editing, Modifier.fillMaxSize().ambient(), label = "form",
+        transitionSpec = {
+            if (targetState != null) fadeIn(Motion.normal()) + slideInVertically(Motion.page()) { it / 14 } togetherWith fadeOut(tween(90))
+            else fadeIn(Motion.normal()) togetherWith fadeOut(tween(Motion.QUICK, easing = Motion.Out)) + slideOutVertically(tween(Motion.QUICK, easing = Motion.Out)) { it / 14 }
+        },
+    ) { id ->
+        if (id == null) Faces(state, container, vm, active, manage, { manage = it }) { signingOut = true }
+        else {
+            // Still known while the form of a deleted profile goes away
+            val before = remember { arrayOfNulls<Profile>(1) }
+            state.profiles.firstOrNull { it.id == id }?.let { before[0] = it }
+            EditProfile(before[0], state.profiles, container, vm) { vm.editing = null }
+        }
     }
+    PinDialog(vm, container, state.profiles)
+    if (signingOut) SignOut(container) { signingOut = false }
+}
 
-    fun leaveManage() { manage = false; vm.forget() }
+@Composable
+private fun Faces(state: SessionState.ChooseProfile, container: MobileContainer, vm: ProfileSwitcher, active: Profile?, manage: Boolean, setManage: (Boolean) -> Unit, signOut: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    fun leaveManage() { setManage(false); vm.forget() }
     val mayGoBack = state.back?.profile?.hasPin == false
     BackHandler(manage || mayGoBack) { if (manage && !(state.manage && mayGoBack)) leaveManage() else { vm.forget(); container.session.closeProfilePicker() } }
 
@@ -176,35 +194,48 @@ fun WhoIsWatchingScreen(state: SessionState.ChooseProfile, container: MobileCont
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(horizontal = 20.dp, vertical = 24.dp),
             Arrangement.spacedBy(28.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (manage) "Edit profiles" else "Who’s watching?", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-                if (state.offline) Text("You are offline.", style = MaterialTheme.typography.bodyMedium, color = Tones.Muted)
-                vm.message?.takeIf { vm.ask == null }?.let { Text(it, Modifier.announce(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // On its side the phone needs the height for the faces
+                if (LocalSizes.current.height >= 480.dp) Mark(52.dp, Modifier.padding(bottom = 24.dp))
+                AnimatedContent(if (manage) "Edit profiles" else "Who’s watching?", contentAlignment = Alignment.Center, transitionSpec = { fadeIn(Motion.normal()) togetherWith fadeOut(tween(90)) }, label = "title") {
+                    Text(it, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
+                }
+                if (state.offline) Text("You are offline.", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = Tones.Muted)
+                Problem(vm.message.takeIf { vm.ask == null }, Modifier.padding(top = 8.dp), TextAlign.Center)
             }
-            Column(verticalArrangement = Arrangement.spacedBy(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            // The row for "Add profile" opens up instead of pushing everything away at once
+            Column(Modifier.animateContentSize(Motion.normal()), Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally) {
                 tiles.chunked(columns).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         row.forEach { p ->
                             if (p == null) FaceTile("Add profile", face, onClick = { vm.edit(null, active, state.profiles) }) {
                                 Box(Modifier.fillMaxSize().background(Tones.Fill), Alignment.Center) { Icon(Icons.Rounded.Add, null, tint = Tones.Muted, modifier = Modifier.size(44.dp)) }
-                            } else FaceTile(p.name, face, p.hasPin, p.isKids, onClick = { if (manage) vm.edit(p, active, state.profiles) else vm.choose(p, active, state.profiles) }) {
+                            } else FaceTile(p.name, face, p.hasPin, p.isKids, here = !manage && state.profiles.size > 1 && p.id == active?.id, dim = vm.busy != null && vm.busy != p.id && vm.ask == null, onClick = { if (manage) vm.edit(p, active, state.profiles) else vm.choose(p, active, state.profiles) }) {
                                 Picture(container.resolve(p.avatar), null, Modifier.fillMaxSize())
-                                if (vm.busy == p.id && vm.ask == null) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), Alignment.Center) { CircularProgressIndicator(Modifier.size(32.dp), Color.White, 3.dp) }
-                                else if (manage) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), Alignment.Center) { Icon(Icons.Rounded.Edit, null, tint = Color.White, modifier = Modifier.size(34.dp)) }
+                                val busy = vm.busy == p.id && vm.ask == null
+                                Veil(manage && !busy) { Icon(Icons.Rounded.Edit, null, tint = Color.White, modifier = Modifier.size(32.dp)) }
+                                Veil(busy) { CircularProgressIndicator(Modifier.size(32.dp), Color.White, 3.dp) }
                             }
                         }
                     }
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SideButton(if (manage) "Done" else "Manage profiles", { if (manage) leaveManage() else manage = true }, icon = if (manage) Icons.Rounded.Check else Icons.Rounded.Edit)
-                if (!manage && active?.isKids != true) TextButton(onClick = { signingOut = true }, Modifier.heightIn(min = 48.dp)) { Text("Sign out", color = Tones.Muted) }
+                SideButton(if (manage) "Done" else "Manage profiles", { if (manage) leaveManage() else setManage(true) }, icon = if (manage) Icons.Rounded.Check else Icons.Rounded.Edit)
+                AnimatedVisibility(!manage && active?.isKids != true, enter = fadeIn(Motion.normal()) + expandVertically(Motion.normal()), exit = fadeOut(Motion.quick()) + shrinkVertically(Motion.normal())) {
+                    TextButton(onClick = signOut, Modifier.heightIn(min = 48.dp)) { Text("Sign out", color = Tones.Muted) }
+                }
             }
         }
     }
+}
 
-    PinDialog(vm, container, state.profiles)
-    if (signingOut) SignOut(container) { signingOut = false }
+/** Darkens a face and puts something on it. */
+@Composable
+fun Veil(on: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(on, enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), Alignment.Center) { content() }
+    }
 }
 
 @Composable
@@ -214,20 +245,38 @@ fun SignOut(container: MobileContainer, onNo: () -> Unit) =
 fun Modifier.announce() = semantics { liveRegion = LiveRegionMode.Polite }
 
 @Composable
-private fun FaceTile(name: String, size: Dp, locked: Boolean = false, kids: Boolean = false, onClick: () -> Unit, picture: @Composable BoxScope.() -> Unit) {
-    Column(Modifier.width(size + 12.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(size).clip(RoundedCornerShape(12.dp)), content = picture)
-        Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (locked) Icon(Icons.Rounded.Lock, "Has a PIN", tint = Tones.Dim, modifier = Modifier.size(16.dp))
+private fun FaceTile(name: String, size: Dp, locked: Boolean = false, kids: Boolean = false, here: Boolean = false, dim: Boolean = false, onClick: () -> Unit, picture: @Composable BoxScope.() -> Unit) {
+    val touch = rememberTouch()
+    val accent = LocalCineTheme.current.accent
+    val shape = RoundedCornerShape(Corners.Panel)
+    val light = animateFloatAsState(if (dim) .35f else 1f, Motion.normal(), label = "dim")
+    Column(
+        Modifier.width(size + 12.dp).graphicsLayer { alpha = light.value }.press(touch).clickable(touch, null, role = Role.Button, onClick = onClick).padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // The website's edge: a thin light one, and the theme's colour around the profile this phone is on
+        Box(Modifier.size(size).clip(shape).indication(touch, ripple()).border(if (here) 2.5.dp else 1.dp, if (here) accent else Color.White.copy(alpha = .1f), shape), content = picture)
+        Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall, color = if (here) accent else Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (locked) Icon(Icons.Rounded.Lock, "Has a PIN", tint = Tones.Dim, modifier = Modifier.size(14.dp))
         }
         if (kids) KidsLabel(Modifier.padding(top = 4.dp))
     }
 }
 
+/** A small face to pick from a row of them. */
+@Composable
+fun FacePick(url: String?, name: String?, on: Boolean, size: Dp, onClick: () -> Unit) {
+    val touch = rememberTouch()
+    val shape = RoundedCornerShape(Corners.Panel)
+    val main = Tones.Main
+    val edge by animateColorAsState(if (on) main else main.copy(alpha = 0f), Motion.quick(), label = "edge")
+    Picture(url, name, Modifier.press(touch).size(size).clip(shape).border(3.dp, edge, shape).selectable(on, touch, ripple(), role = Role.RadioButton, onClick = onClick))
+}
+
 @Composable
 fun KidsLabel(modifier: Modifier = Modifier) =
-    Text("Kids", modifier.clip(CircleShape).background(Color.White.copy(alpha = .14f)).padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+    Text("Kids", modifier.clip(CircleShape).background(Tones.Fill).padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
 
 // ---------------------------------------------------------------- PIN
 
@@ -252,19 +301,15 @@ fun PinDialog(vm: ProfileSwitcher, container: MobileContainer, all: List<Profile
     val who = adult ?: ask.target
     BasicAlertDialog(onDismissRequest = vm::close) {
         Column(
-            Modifier.clip(RoundedCornerShape(28.dp)).background(LocalCineTheme.current.surface).verticalScroll(rememberScrollState()).padding(24.dp),
+            Modifier.clip(RoundedCornerShape(Corners.Sheet)).background(Tones.Panel).verticalScroll(rememberScrollState()).padding(24.dp),
             Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally,
         ) {
             if (ask.adults.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
                 ask.adults.forEach { a ->
-                    Picture(
-                        container.resolve(a.avatar), a.name,
-                        Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).border(if (a == adult) 3.dp else 0.dp, if (a == adult) Color.White else Color.Transparent, RoundedCornerShape(10.dp))
-                            .selectable(a == adult) { adult = a; pin = "" },
-                    )
+                    FacePick(container.resolve(a.avatar), a.name, a == adult, 56.dp) { adult = a; pin = "" }
                 }
             // On its side the phone only has room for the boxes above the keyboard
-            } else if (LocalSizes.current.height >= 480.dp) Picture(container.resolve(who.avatar), null, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
+            } else if (LocalSizes.current.height >= 480.dp) Picture(container.resolve(who.avatar), null, Modifier.size(64.dp).clip(RoundedCornerShape(Corners.Panel)))
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Enter ${who.name}’s PIN", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 val problem = vm.message
@@ -273,7 +318,7 @@ fun PinDialog(vm: ProfileSwitcher, container: MobileContainer, all: List<Profile
                     Modifier.announce(), style = MaterialTheme.typography.bodyMedium, color = if (problem != null) MaterialTheme.colorScheme.error else Tones.Muted, textAlign = TextAlign.Center,
                 )
             }
-            PinBoxes(pin, { v -> if (vm.busy == null) { pin = v; if (v.length == 4) vm.typed(v, adult, all) } }, "4-digit PIN", Modifier.graphicsLayer { translationX = shake.value.dp.toPx() }, focus = true)
+            PinBoxes(pin, { v -> if (vm.busy == null) { pin = v; if (v.length == 4) vm.typed(v, adult, all) } }, "4-digit PIN", Modifier.graphicsLayer { translationX = shake.value.dp.toPx() }, focus = true, wrong = vm.message != null && (pin.isEmpty() || pin.length == 4))
             TextButton(onClick = vm::close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", color = Color.White) }
         }
     }
@@ -281,7 +326,7 @@ fun PinDialog(vm: ProfileSwitcher, container: MobileContainer, all: List<Profile
 
 /** Four boxes that are one number field, so the phone's own keyboard, pasting and TalkBack work. */
 @Composable
-fun PinBoxes(pin: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier, focus: Boolean = false) {
+fun PinBoxes(pin: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier, focus: Boolean = false, wrong: Boolean = false) {
     val requester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     if (focus) LaunchedEffect(Unit) { delay(80); runCatching { requester.requestFocus() }; keyboard?.show() }
@@ -298,10 +343,13 @@ fun PinBoxes(pin: String, change: (String) -> Unit, label: String, modifier: Mod
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 repeat(4) { i ->
                     val here = focused && i == minOf(pin.length, 3)
-                    Box(
-                        Modifier.size(50.dp, 58.dp).clip(RoundedCornerShape(12.dp)).background(Tones.Fill).border(if (here) 2.dp else 1.dp, if (here) Color.White else Tones.Line, RoundedCornerShape(12.dp)),
-                        Alignment.Center,
-                    ) { if (i < pin.length) Box(Modifier.size(13.dp).clip(CircleShape).background(Color.White)) }
+                    val shape = RoundedCornerShape(Corners.Panel)
+                    val edge by animateColorAsState(if (wrong) MaterialTheme.colorScheme.error else if (here) Color.White else Tones.Line, Motion.quick(), label = "edge")
+                    Box(Modifier.size(50.dp, 58.dp).clip(shape).background(Tones.Fill).border(if (here) 2.dp else 1.dp, edge, shape), Alignment.Center) {
+                        // Each digit pops in under the finger
+                        val dot = animateFloatAsState(if (i < pin.length) 1f else 0f, if (i < pin.length) spring(.55f, 700f) else tween(120), label = "digit")
+                        Box(Modifier.size(13.dp).graphicsLayer { scaleX = dot.value; scaleY = dot.value; alpha = dot.value.coerceIn(0f, 1f) }.clip(CircleShape).background(Color.White))
+                    }
                 }
             }
         },
@@ -336,6 +384,10 @@ private fun EditProfile(profile: Profile?, all: List<Profile>, container: Mobile
         } catch (e: CancellationException) { throw e } catch (e: Exception) { problem = e.friendly() }
     }
     BackHandler { if (!busy) onDone() }
+    val margin = LocalSizes.current.margin
+    // Starts at the face it has
+    val faces = rememberLazyListState()
+    LaunchedEffect(avatars) { avatars.indexOfFirst { it.path == avatar }.takeIf { it > 0 }?.let { faces.scrollToItem(it - 1) } }
 
     // Its PIN can only be changed by the profile itself, and a Kids profile may not change anything
     val fixedPin = hadPin && profile?.isKids == true
@@ -350,42 +402,46 @@ private fun EditProfile(profile: Profile?, all: List<Profile>, container: Mobile
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onDone, enabled = !busy) { Icon(Icons.Rounded.Close, "Close") }
-            Text(if (profile == null) "New profile" else "Edit profile", Modifier.weight(1f).padding(start = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = ::save, enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (busy) "Saving…" else "Save") }
-        }
+        // Same bar as every page
+        CenterAlignedTopAppBar(
+            title = { Text(if (id == 0) "New profile" else "Edit profile", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, maxLines = 1) },
+            navigationIcon = { IconButton(onClick = onDone, enabled = !busy) { Icon(Icons.Rounded.Close, "Close") } },
+            actions = { TextButton(onClick = ::save, enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (busy) "Saving…" else "Save") } },
+            windowInsets = WindowInsets(0), colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
+        )
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 560.dp).padding(vertical = 12.dp),
-            Arrangement.spacedBy(18.dp), Alignment.CenterHorizontally,
+            Arrangement.spacedBy(20.dp), Alignment.CenterHorizontally,
         ) {
-            Picture(container.resolve(avatar.ifEmpty { null }), null, Modifier.size(112.dp).clip(RoundedCornerShape(16.dp)))
-            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(avatars, key = { it.id }) { a ->
-                    val on = a.path == avatar
-                    Picture(
-                        container.resolve(a.path), a.name,
-                        Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).border(if (on) 3.dp else 0.dp, if (on) Color.White else Color.Transparent, RoundedCornerShape(12.dp)).selectable(on, role = Role.RadioButton) { avatar = a.path },
-                    )
-                }
+            Crossfade(avatar, Modifier.size(112.dp).clip(RoundedCornerShape(Corners.Sheet)), Motion.normal(), label = "face") { Picture(container.resolve(it.ifEmpty { null }), null, Modifier.fillMaxSize()) }
+            // The height is there before the faces are
+            LazyRow(Modifier.height(64.dp), faces, contentPadding = PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(avatars, key = { it.id }, contentType = { "face" }) { a -> FacePick(container.resolve(a.path), a.name, a.path == avatar, 64.dp) { avatar = a.path } }
             }
-            OutlinedTextField(
-                name, { name = it.take(40) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("Name") }, singleLine = true, shape = RoundedCornerShape(12.dp),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
+            Field(
+                name, { name = it.take(40) }, "Name", Modifier.padding(horizontal = margin),
+                options = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done), actions = KeyboardActions(onDone = { keyboard?.hide() }),
             )
-            Column {
+            Group {
                 val may = kids || mayBeKids(profile?.id, all)
-                SwitchLine("Kids profile", kids, { kids = it }, if (may) "Leaving it needs a grown-up’s PIN." else "Lock another grown-up’s profile with a PIN first, so children can’t leave Kids.", may && !fixedPin, 20.dp)
-                if (!kids) {
-                    SwitchLine("Lock with a PIN", lock, { lock = it; changing = false; pin = "" }, "Asks for 4 digits before this profile opens.", inset = 20.dp)
-                    if (lock && hadPin && !changing) TextButton(onClick = { changing = true }, Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp)) { Text("Change PIN") }
+                SwitchLine("Kids profile", kids, { kids = it }, if (may) "Leaving it needs a grown-up’s PIN." else "Lock another grown-up’s profile with a PIN first, so children can’t leave Kids.", may && !fixedPin, 16.dp)
+                Opening(!kids) {
+                    Between()
+                    SwitchLine("Lock with a PIN", lock, { lock = it; changing = false; pin = "" }, "Asks for 4 digits before this profile opens.", inset = 16.dp)
+                }
+                Opening(!kids && lock && hadPin && !changing) {
+                    Between()
+                    Line("Change PIN", { changing = true }, inset = 16.dp)
+                }
+                Opening(needsPin) {
+                    Between()
+                    Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                        Text(if (hadPin) "New PIN" else "Choose a PIN", style = MaterialTheme.typography.titleSmall)
+                        PinBoxes(pin, { pin = it; if (it.length == 4) keyboard?.hide() }, "New 4-digit PIN", focus = true)
+                    }
                 }
             }
-            if (needsPin) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (hadPin) "New PIN" else "Choose a PIN", style = MaterialTheme.typography.titleSmall)
-                PinBoxes(pin, { pin = it; if (it.length == 4) keyboard?.hide() }, "New 4-digit PIN", focus = true)
-            }
-            problem?.let { Text(it, Modifier.padding(horizontal = 20.dp).announce(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+            Problem(problem, Modifier.padding(horizontal = margin), TextAlign.Center)
             if (profile != null && all.size > 1 && !fixedPin) TextButton(onClick = { deleting = true }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
                 Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                 Text("Delete profile", Modifier.padding(start = 8.dp), color = MaterialTheme.colorScheme.error)
@@ -397,3 +453,8 @@ private fun EditProfile(profile: Profile?, all: List<Profile>, container: Mobile
         vm.change(id, null) { busy = false; problem = it; if (it == null) onDone() }
     }
 }
+
+/** A part of the form that opens and closes. */
+@Composable
+private fun Opening(on: Boolean, content: @Composable ColumnScope.() -> Unit) =
+    AnimatedVisibility(on, enter = fadeIn(Motion.normal()) + expandVertically(Motion.normal()), exit = fadeOut(Motion.quick()) + shrinkVertically(Motion.normal())) { Column(content = content) }

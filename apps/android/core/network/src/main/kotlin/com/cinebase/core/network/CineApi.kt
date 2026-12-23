@@ -182,6 +182,6 @@ class CineApi(val client: ApiClient) {
         )
 
     /** Anime direct sources. [audio] is "sub" or "dub". */
-    suspend fun animeStreams(anilistId: String, episode: Int, audio: String, title: String?, year: String?): StreamsResponse =
-        client.get("streams/anime/$anilistId/$episode", mapOf("audio" to audio, "title" to title, "year" to year))
+    suspend fun animeStreams(anilistId: String, episode: Int, audio: String, title: String?, year: String?, tmdbId: String? = null): StreamsResponse =
+        client.get("streams/anime/$anilistId/$episode", mapOf("audio" to audio, "title" to title, "year" to year, "tmdbId" to tmdbId))
 }

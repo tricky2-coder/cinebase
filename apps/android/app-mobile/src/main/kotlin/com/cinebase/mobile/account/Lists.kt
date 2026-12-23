@@ -35,6 +35,7 @@ import com.cinebase.mobile.*
 import com.cinebase.mobile.R
 import com.cinebase.mobile.ui.*
 import kotlinx.coroutines.*
+import androidx.compose.animation.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.*
 import androidx.compose.ui.focus.*
@@ -86,20 +87,17 @@ fun ListsScreen() {
         if (index != null && index.sorts.isNotEmpty()) SortMenu(index.sorts.map { it.key to it.name }, vm.sort) { vm.sort = it }
         IconButton(onClick = { making = true }) { Icon(Icons.Rounded.Add, "New list") }
     }) {
-        val error = vm.index.state.error
-        if (index == null) {
-            if (error != null && !vm.index.state.loading) Message("Lists didn’t load", error.friendly(), icon = Icons.Rounded.CloudOff, button = "Try again") { vm.index.load() } else Loading()
-        } else LazyVerticalGrid(
+        Stages(vm.index.state, { Blank("Lists didn’t load", vm.index.state.error?.friendly(), Icons.Rounded.CloudOff, "Try again") { vm.index.load() } }) { index -> LazyVerticalGrid(
             GridCells.Fixed(when { sizes.width < 600.dp -> 2; sizes.width < 900.dp -> 3; else -> 4 }), Modifier.fillMaxSize(), grid, pagePadding(4.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "find", span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
                 TextField(
-                    vm.text, { vm.text = it.take(60) }, Modifier.fillMaxWidth(), placeholder = { Text("Lists, or a title in them", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                    vm.text, { vm.text = it.take(60) }, Modifier.fillMaxWidth(), placeholder = { Text("Lists, or a title in them", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = RoundedCornerShape(Corners.Panel),
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     trailingIcon = { if (vm.text.isNotEmpty()) IconButton(onClick = { vm.text = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    colors = TextFieldDefaults.colors(focusedContainerColor = Tones.Fill, unfocusedContainerColor = Tones.Fill, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = Color.White),
+                    colors = fieldColors(),
                 )
             }
             if (vm.text.isBlank()) item(key = "tabs", span = { GridItemSpan(maxLineSpan) }, contentType = "head") {
@@ -121,7 +119,7 @@ fun ListsScreen() {
                     else Message(if (vm.text.isBlank()) "Nothing here yet" else "No list has “${vm.text.trim()}” in it", null, icon = Icons.AutoMirrored.Rounded.List)
                 }
             }
-        }
+        } }
     }
     if (making) ListForm("New list", "Create", kids = app.session.profile.isKids, onNo = { making = false }) { name, about, public ->
         val id = app.container.api.createList(name, about, public)
@@ -135,8 +133,9 @@ fun ListsScreen() {
 @Composable
 private fun ListTile(list: ListCard, modifier: Modifier, onClick: () -> Unit) {
     val back = LocalCineTheme.current.surface
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1.55f).clip(RoundedCornerShape(12.dp)).background(back)) {
+    val touch = rememberTouch()
+    Column(modifier.press(touch).clickable(touch, null, role = Role.Button, onClick = onClick)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1.55f).clip(RoundedCornerShape(LocalSizes.current.radius)).background(back).indication(touch, ripple())) {
             val shown = list.posters.filterNotNull().take(4)
             val w = maxHeight / 1.5f
             if (shown.isEmpty()) Icon(Icons.AutoMirrored.Rounded.List, null, Modifier.align(Alignment.Center).size(32.dp), tint = Tones.Dim)
@@ -174,13 +173,14 @@ fun ListForm(title: String, yes: String, kids: Boolean, start: ListInfo = ListIn
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onNo() },
-        title = { Text(title) },
+        shape = RoundedCornerShape(Corners.Sheet),
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(name, { name = it.take(60) }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text("Name") }, singleLine = true, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next))
-                OutlinedTextField(about, { about = it.take(300) }, Modifier.fillMaxWidth(), label = { Text("Description (optional)") }, maxLines = 4, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
+                Field(name, { name = it.take(60) }, "Name", Modifier.focusRequester(focus), options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next))
+                Field(about, { about = it.take(300) }, "Description (optional)", maxLines = 4, options = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences))
                 if (!kids) SwitchLine("Public", public, { public = it }, if (public) "Everybody here can see it." else "Only this profile can see it.", inset = 0.dp)
-                problem?.let { Text(it, Modifier.announce(), color = MaterialTheme.colorScheme.error) }
+                Problem(problem)
             }
         },
         confirmButton = { TextButton(onClick = ::go, enabled = !busy && name.isNotBlank()) { Text(yes) } },
@@ -215,7 +215,7 @@ fun ListScreen(id: String) {
             var open by remember { mutableStateOf(false) }
             if (page.own || page.canDelete || shareable) Box {
                 IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, "List options") }
-                DropdownMenu(open, { open = false }) {
+                Menu(open, { open = false }) {
                     if (page.own) {
                         DropdownMenuItem({ Text("Name and privacy") }, { open = false; form = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
                         if (page.items.isNotEmpty()) DropdownMenuItem({ Text("Edit titles") }, { open = false; editing = true }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.List, null) })
@@ -238,7 +238,7 @@ fun ListScreen(id: String) {
                         scope.launch {
                             try { val copy = api.createList(p.list.name, p.list.description.orEmpty(), false, copyOf = id); app.say("Saved to your lists"); copy?.let(app.nav::list) } catch (e: CancellationException) { throw e } catch (e: Exception) { app.say(e.friendly()) } finally { copying = false }
                         }
-                    }, icon = Icons.Rounded.Add, enabled = !copying)
+                    }, modifier = Modifier.padding(top = 6.dp), icon = Icons.Rounded.Add, enabled = !copying)
                 }
             }
             if (p.items.isEmpty()) item(key = "none", span = { GridItemSpan(maxLineSpan) }) {
@@ -266,6 +266,8 @@ private fun EditTitles(id: String, page: ListPage, loader: Loader<ListPage>) {
     val items by rememberUpdatedState(page.items)
     var dragged by remember { mutableStateOf<Any?>(null) }
     var offset by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    var landing by remember { mutableStateOf<Job?>(null) }
 
     fun move(from: Int, to: Int) = loader.change { it.copy(items = it.items.moved(from, to)) }
     // The server wants every title of the list; if it changed elsewhere it says so and the page loads again
@@ -282,10 +284,16 @@ private fun EditTitles(id: String, page: ListPage, loader: Loader<ListPage>) {
         offset += me.offset - there
         haptics.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
     }
+    // Let go, the row glides to its place
+    fun land() {
+        save()
+        landing = scope.launch { animate(offset, 0f, animationSpec = Motion.quick()) { v, _ -> offset = v }; dragged = null }
+    }
     // Held at the edge, the list goes on scrolling
     LaunchedEffect(dragged) {
         while (dragged != null) {
             withFrameNanos { }
+            if (landing?.isActive == true) continue
             val info = state.layoutInfo
             val me = info.visibleItemsInfo.firstOrNull { it.key == dragged } ?: continue
             val top = me.offset + offset
@@ -300,7 +308,7 @@ private fun EditTitles(id: String, page: ListPage, loader: Loader<ListPage>) {
             val at by rememberUpdatedState(i)
             Row(
                 (if (on) Modifier.zIndex(1f).graphicsLayer { translationY = offset } else Modifier.animateItem())
-                    .fillMaxWidth().background(if (on) LocalCineTheme.current.surface else MaterialTheme.colorScheme.background).padding(start = 4.dp, end = LocalSizes.current.margin - 8.dp).heightIn(min = 76.dp)
+                    .fillMaxWidth().background(if (on) Tones.Panel else MaterialTheme.colorScheme.background).padding(start = 4.dp, end = LocalSizes.current.margin - 8.dp).heightIn(min = 76.dp)
                     .semantics {
                         customActions = listOfNotNull(
                             if (at > 0) CustomAccessibilityAction("Move up") { move(at, at - 1); save(); true } else null,
@@ -312,14 +320,14 @@ private fun EditTitles(id: String, page: ListPage, loader: Loader<ListPage>) {
                 Box(
                     Modifier.size(48.dp).pointerInput(key) {
                         detectDragGestures(
-                            onDragStart = { offset = 0f; dragged = key; haptics.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) },
-                            onDragEnd = { dragged = null; offset = 0f; save() },
-                            onDragCancel = { dragged = null; offset = 0f; save() },
+                            onDragStart = { landing?.cancel(); offset = 0f; dragged = key; haptics.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) },
+                            onDragEnd = ::land,
+                            onDragCancel = ::land,
                         ) { change, by -> change.consume(); offset += by.y; follow() }
                     },
                     Alignment.Center,
                 ) { Icon(Icons.Rounded.DragHandle, "Drag to move ${item.name}", tint = Tones.Muted) }
-                Picture(Pictures.face(item.posterUrl), null, Modifier.size(42.dp, 63.dp).clip(RoundedCornerShape(6.dp)))
+                Picture(Pictures.face(item.posterUrl), null, Modifier.size(42.dp, 63.dp).clip(RoundedCornerShape(Corners.Small)))
                 Text(item.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 IconButton(onClick = {
                     val gone = item.listKey ?: return@IconButton

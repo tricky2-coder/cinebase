@@ -42,13 +42,14 @@ class DirectStreamResolver(
     suspend fun resolve(detail: TitleDetail, source: PlaybackSource.Direct, season: Int?, episode: Int?): List<ResolvedStream> {
         val item = detail.item
         val response = if (detail.isAnime) {
-            api.animeStreams(item.anilistId ?: return emptyList(), episode ?: 1, source.audio, item.title, item.releaseYear)
+            api.animeStreams(item.anilistId ?: return emptyList(), episode ?: 1, source.audio, item.title, item.releaseYear, item.tmdbId)
         } else {
             val isSeries = item.type == "Series"
             api.mediaStreams(
                 title = item.title,
                 year = item.releaseYear,
-                tmdbId = item.tmdbId ?: return emptyList(),
+                // The server takes an IMDb number in the same place
+                tmdbId = item.tmdbId ?: item.imdbId ?: return emptyList(),
                 type = if (isSeries) "Series" else "Movie",
                 season = if (isSeries) season ?: 1 else null,
                 episode = if (isSeries) episode ?: 1 else null,
@@ -57,11 +58,15 @@ class DirectStreamResolver(
         val subtitles = response.subtitles.mapNotNull { s ->
             apiClient.resolve(s.url)?.let { SubtitleTrack(it, s.lang, s.default) }
         }
-        return response.sources.mapNotNull { s ->
+        return response.sources.flatMap { s ->
             // Hosts that need a Referer (or encrypted playlists) go through the CineBase proxy;
             // everything else is fetched directly so the server isn't relaying video.
-            val url = if (s.hasReferer || s.directUrl.isNullOrBlank()) apiClient.resolve(s.url) else s.directUrl
-            url?.let { ResolvedStream(it, s.isM3U8 || SniffRules.isHls(it), userAgent = userAgent, subtitles = subtitles) }
+            val direct = s.directUrl?.takeUnless { it.isBlank() || s.hasReferer }
+            val isHls = s.isM3U8 || (direct != null && SniffRules.isHls(direct))
+            // Like the website: a playlist this device can't fetch itself (http, a host that refuses it) is tried through the
+            // server next. Not whole files: the proxy doesn't pass on more than 50 MB.
+            listOfNotNull(direct, apiClient.resolve(s.url).takeIf { direct == null || isHls }).distinct()
+                .map { ResolvedStream(it, isHls || SniffRules.isHls(it), userAgent = userAgent, subtitles = subtitles) }
         }
     }
 }

@@ -1,9 +1,24 @@
 package com.cinebase.mobile.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +34,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,7 +52,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +63,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -50,6 +71,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -91,9 +113,26 @@ fun Picture(url: String?, description: String?, modifier: Modifier = Modifier, s
     AsyncImage(request, description, modifier, placeholder = blank, error = blank, fallback = blank, contentScale = scale, alignment = align)
 }
 
+// ---------------------------------------------------------------- TOUCH
+
+/** Gives way under the finger, like the iPhone app. Drawn in its own layer, so nothing is measured again. */
+@Composable
+fun Modifier.press(source: InteractionSource, to: Float = .96f): Modifier {
+    val pressed by source.collectIsPressedAsState()
+    val scale = animateFloatAsState(if (pressed) to else 1f, if (pressed) tween(90) else spring(dampingRatio = .7f, stiffness = 500f), label = "press")
+    return graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+}
+
+@Composable
+fun rememberTouch(): MutableInteractionSource = remember { MutableInteractionSource() }
+
+/** A row of cards comes to rest at the edge of a card. */
+@Composable
+fun rowRest(state: LazyListState): FlingBehavior = rememberSnapFlingBehavior(state, SnapPosition.Start)
+
 // ---------------------------------------------------------------- BUTTONS
 
-/** The white pill for the main action of a page. */
+/** The pill for the main action of a page: white, or the theme's colour. */
 @Composable
 fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = Icons.Rounded.PlayArrow, enabled: Boolean = true) =
     Pill(text, onClick, modifier, icon, Tones.Main, Tones.OnMain, enabled)
@@ -105,9 +144,10 @@ fun SideButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 
 @Composable
 private fun Pill(text: String, onClick: () -> Unit, modifier: Modifier, icon: ImageVector?, back: Color, ink: Color, enabled: Boolean) {
+    val touch = rememberTouch()
     Row(
-        modifier.defaultMinSize(minHeight = 48.dp).clip(CircleShape).background(if (enabled) back else back.copy(alpha = back.alpha * .4f))
-            .clickable(enabled, onClick = onClick).padding(start = if (icon == null) 22.dp else 16.dp, end = 22.dp, top = 8.dp, bottom = 8.dp),
+        modifier.press(touch).defaultMinSize(minHeight = 48.dp).clip(CircleShape).background(if (enabled) back else back.copy(alpha = back.alpha * .4f))
+            .clickable(touch, ripple(), enabled, role = Role.Button, onClick = onClick).padding(start = if (icon == null) 22.dp else 16.dp, end = 22.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(24.dp))
@@ -117,18 +157,24 @@ private fun Pill(text: String, onClick: () -> Unit, modifier: Modifier, icon: Im
 
 @Composable
 fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 48.dp, back: Color = Tones.Fill, tint: Color = Color.White) {
-    Box(modifier.size(size).clip(CircleShape).background(back).clickable(onClickLabel = label, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(size * .5f))
+    val touch = rememberTouch()
+    Box(modifier.press(touch, .9f).size(size).clip(CircleShape).background(back).clickable(touch, ripple(), onClickLabel = label, role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        // Plus to tick and back: the new one grows in
+        AnimatedContent(icon, transitionSpec = { (fadeIn(Motion.quick()) + scaleIn(Motion.quick(), .6f)) togetherWith fadeOut(tween(90)) }, label = "icon") {
+            Icon(it, null, tint = tint, modifier = Modifier.size(size * .5f))
+        }
     }
 }
 
 /** A choice in a row of choices. The chosen one is white. */
 @Composable
 fun Pick(text: String, chosen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, trailing: ImageVector? = null) {
+    val touch = rememberTouch()
+    val back by animateColorAsState(if (chosen) Tones.Main else Tones.Fill, Motion.quick(), label = "pick")
     // 48 dp to touch, 36 dp to look at
-    Box(modifier.height(48.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.press(touch).height(48.dp).clip(CircleShape).selectable(chosen, touch, ripple(), role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.height(36.dp).clip(CircleShape).background(if (chosen) Tones.Main else Tones.Fill).padding(horizontal = 14.dp),
+            Modifier.height(36.dp).clip(CircleShape).background(back).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             val ink = if (chosen) Tones.OnMain else Color.White
@@ -148,10 +194,12 @@ fun PosterCard(item: CatalogItem, modifier: Modifier = Modifier, width: Dp = Loc
     val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(LocalSizes.current.radius)
     val name = item.name
-    Column(modifier.width(width)) {
+    val touch = rememberTouch()
+    Column(modifier.width(width).press(touch)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(shape).background(LocalCineTheme.current.surface)
                 .combinedClickable(
+                    touch, ripple(),
                     onClick = onClick ?: { app.nav.title(item) },
                     onLongClickLabel = "More",
                     onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); app.menuFor = item },
@@ -183,10 +231,11 @@ fun minutes(m: Int): String = if (m >= 60) (if (m % 60 == 0) "${m / 60}h" else "
 fun WatchingCard(item: CatalogItem, modifier: Modifier = Modifier, width: Dp = LocalSizes.current.wide, onLongClick: (() -> Unit)? = null) {
     val app = LocalApp.current
     val haptics = LocalHapticFeedback.current
-    Column(modifier.width(width)) {
+    val touch = rememberTouch()
+    Column(modifier.width(width).press(touch)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(LocalSizes.current.radius)).background(LocalCineTheme.current.surface)
-                .combinedClickable(onClick = { app.nav.play(item) }, onLongClickLabel = "More",
+                .combinedClickable(touch, ripple(), onClick = { app.nav.play(item) }, onLongClickLabel = "More",
                     onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); if (onLongClick != null) onLongClick() else app.menuFor = item })
                 .semantics { contentDescription = listOfNotNull("Resume ${item.name}", item.place().takeIf { it != "Resume" }).joinToString() },
         ) {
@@ -215,30 +264,36 @@ fun ProgressLine(value: Float, modifier: Modifier = Modifier) {
 
 /** A row's title. With [onClick] it gets an arrow and opens the whole list. */
 @Composable
-fun RowHeader(title: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, trailing: @Composable RowScope.() -> Unit = {}) {
+fun RowHeader(title: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null) {
     val margin = LocalSizes.current.margin
-    Row(modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).padding(horizontal = margin - 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Large letters: both would be cut short next to each other
+    val below = trailing != null && LocalDensity.current.fontScale > 1.15f
+    if (below) Column(modifier) {
+        RowHeader(title, onClick = onClick)
+        Row(Modifier.padding(horizontal = margin), content = trailing!!)
+    } else Row(modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).padding(horizontal = margin - 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f, fill = false).clip(RoundedCornerShape(8.dp)).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .defaultMinSize(minHeight = 48.dp).padding(horizontal = 8.dp).semantics(mergeDescendants = true) { heading() },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (onClick != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Tones.Dim, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.weight(.001f))
-        trailing()
+        trailing?.invoke(this)
     }
 }
 
 /** A row of posters under its title. Draws nothing when it is empty. */
 @Composable
-fun PosterRow(title: String, items: List<CatalogItem>, modifier: Modifier = Modifier, onHeader: (() -> Unit)? = null, trailing: @Composable RowScope.() -> Unit = {}, caption: (CatalogItem) -> String? = { null }) {
+fun PosterRow(title: String, items: List<CatalogItem>, modifier: Modifier = Modifier, onHeader: (() -> Unit)? = null, trailing: (@Composable RowScope.() -> Unit)? = null, caption: (CatalogItem) -> String? = { null }) {
     if (items.isEmpty()) return
     val sizes = LocalSizes.current
+    val state = rememberLazyListState()
     Column(modifier) {
         RowHeader(title, onClick = onHeader, trailing = trailing)
-        LazyRow(contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(sizes.gap)) {
+        LazyRow(state = state, flingBehavior = rowRest(state), contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(sizes.gap)) {
             itemsIndexed(items, key = { i, it -> "${it.key}#$i" }, contentType = { _, _ -> "poster" }) { _, item -> PosterCard(item, caption = caption(item)) }
         }
     }
@@ -253,9 +308,10 @@ fun TopTenRow(title: String, items: List<CatalogItem>, modifier: Modifier = Modi
     val number = with(LocalDensity.current) { (w * 1.12f).toSp() }
     val outline = with(LocalDensity.current) { 2.dp.toPx() }
     val style = remember(number, outline) { TextStyle(fontSize = number, lineHeight = number, fontWeight = FontWeight.Black, letterSpacing = number * -.08f, color = Color.White.copy(alpha = .55f), drawStyle = Stroke(outline)) }
+    val state = rememberLazyListState()
     Column(modifier) {
         RowHeader(title)
-        LazyRow(contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyRow(state = state, flingBehavior = rowRest(state), contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             itemsIndexed(items.take(10), key = { i, it -> "${it.key}#$i" }) { i, item ->
                 val lead = w * if (i == 9) .72f else .4f
                 Box(Modifier.width(w + lead).height(w * 1.5f)) {

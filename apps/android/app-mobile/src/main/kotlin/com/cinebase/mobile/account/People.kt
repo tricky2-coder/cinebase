@@ -65,12 +65,10 @@ fun NotificationsScreen() {
         var pulled by remember { mutableStateOf(false) }
         LaunchedEffect(loader.state.loading) { if (!loader.state.loading) pulled = false }
         androidx.compose.material3.pulltorefresh.PullToRefreshBox(pulled, { pulled = true; loader.load() }, Modifier.fillMaxSize()) {
-            when {
-                items == null && loader.state.error != null && !loader.state.loading -> Message("Notifications didn’t load", loader.state.error?.friendly(), Modifier.verticalScroll(rememberScrollState()), Icons.Rounded.CloudOff, "Try again") { loader.load() }
-                items == null -> Loading()
-                items.isEmpty() -> Message("Nothing new", "New films and shows of the people you follow appear here.", Modifier.verticalScroll(rememberScrollState()), Icons.Rounded.Notifications)
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBar.current + 24.dp)) {
-                    items(items, key = { it.id }) { n ->
+            Stages(Loadable(items, loader.state.loading, loader.state.error), { Blank("Notifications didn’t load", loader.state.error?.friendly(), Icons.Rounded.CloudOff, "Try again") { loader.load() } }) { items ->
+                if (items.isEmpty()) Blank("Nothing new", "New films and shows of the people you follow appear here.", Icons.Rounded.Notifications, "People you follow") { app.nav.page(Routes.FOLLOWING) }
+                else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBar.current + 24.dp)) {
+                    items(items, key = { it.id }, contentType = { "notice" }) { n ->
                         fun remove() {
                             gone = gone + n.id
                             loader.act(app::say, undo = { gone = gone - n.id }) { api.deleteNotification(n.id); if (!n.isRead) people.seedUnread((people.unreadCount.value - 1).coerceAtLeast(0)) }
@@ -93,7 +91,7 @@ private fun Notice(n: PersonNotification, remove: () -> Unit, onClick: () -> Uni
             .semantics(mergeDescendants = true) { customActions = listOf(CustomAccessibilityAction("Remove") { remove(); true }) },
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
-        Picture(Pictures.face(n.posterUrl ?: n.personPhoto), null, Modifier.size(48.dp, 72.dp).clip(RoundedCornerShape(8.dp)))
+        Picture(Pictures.face(n.posterUrl ?: n.personPhoto), null, Modifier.size(48.dp, 72.dp).clip(RoundedCornerShape(Corners.Small)))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(n.workTitle, style = MaterialTheme.typography.titleSmall, color = if (n.isRead) Tones.Muted else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text("New from ${n.personName}", style = MaterialTheme.typography.bodySmall, color = Tones.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -112,7 +110,16 @@ private fun SwipeAway(modifier: Modifier, remove: () -> Unit, content: @Composab
     val state = rememberSwipeToDismissBoxState(positionalThreshold = { it * .4f })
     LaunchedEffect(state.currentValue) { if (state.currentValue != SwipeToDismissBoxValue.Settled) { remove(); delay(600); state.reset() } }
     SwipeToDismissBox(state, modifier = modifier, backgroundContent = {
-        Row(Modifier.fillMaxSize().background(Color(0xFF7A1F1F)).padding(horizontal = 24.dp), if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Arrangement.End else Arrangement.Start, Alignment.CenterVertically) { Icon(Icons.Rounded.Delete, null, tint = Color.White) }
+        // Nothing behind a line that lies still
+        if (state.dismissDirection == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
+        // The bin grows when letting go would remove the line
+        val far = state.targetValue != SwipeToDismissBoxValue.Settled
+        val bin = animateFloatAsState(if (far) 1.2f else .85f, spring(.6f, 600f), label = "bin")
+        val red = MaterialTheme.colorScheme.error
+        Row(
+            Modifier.fillMaxSize().background(red.copy(alpha = .3f)).padding(horizontal = 24.dp),
+            if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) Arrangement.End else Arrangement.Start, Alignment.CenterVertically,
+        ) { Icon(Icons.Rounded.Delete, null, Modifier.graphicsLayer { scaleX = bin.value; scaleY = bin.value }, tint = Color.White) }
     }) { content() }
 }
 
@@ -146,9 +153,9 @@ fun FollowingScreen() {
     }
 
     LoadedPage("People you follow", loader, "This didn’t load") { list ->
-        if (list.isEmpty()) Message("You don’t follow anybody yet", "Open an actor or director and tap Follow. You will hear about their new work.", Modifier.verticalScroll(rememberScrollState()), Icons.Rounded.People)
+        if (list.isEmpty()) Blank("You don’t follow anybody yet", "Open an actor or director and tap Follow. You will hear about their new work.", Icons.Rounded.People, "Find somebody") { app.nav.tab(Routes.SEARCH) }
         else LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBar.current + 24.dp)) {
-            items(list, key = { it.ref?.key ?: it.name }) { p ->
+            items(list, key = { it.ref?.key ?: it.name }, contentType = { "person" }) { p ->
                 Row(
                     Modifier.animateItem().fillMaxWidth().clickable { p.ref?.let { app.nav.person(it.source.path, it.id) } }.padding(start = sizes.margin, end = sizes.margin - 12.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,

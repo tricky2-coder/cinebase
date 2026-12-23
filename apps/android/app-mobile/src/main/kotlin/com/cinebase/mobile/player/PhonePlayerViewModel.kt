@@ -40,6 +40,7 @@ import com.cinebase.core.player.PlaybackSource
 import com.cinebase.core.player.ResolvedStream
 import com.cinebase.mobile.BuildConfig
 import com.cinebase.mobile.MobileContainer
+import com.cinebase.mobile.title.titlePage
 import com.cinebase.mobile.ui.friendly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -50,7 +51,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.IOException
 import java.util.Locale
 import java.util.UUID
 
@@ -62,7 +62,7 @@ enum class Phase {
     LOST,
     /** The server has no direct stream. */
     NO_STREAM,
-    /** The title itself could not be loaded; see [PhonePlayerViewModel.trouble]. */
+    /** The title could not be loaded, or its streams don't play; see [PhonePlayerViewModel.trouble]. */
     TROUBLE,
 }
 
@@ -85,6 +85,10 @@ class PhonePlayerViewModel(
     var phase by mutableStateOf(Phase.FINDING); private set
     var trouble by mutableStateOf<String?>(null); private set
     var detail by mutableStateOf<TitleDetail?>(null); private set
+    /** Key of the trailer on YouTube; only looked up when there is nothing to play. */
+    var trailer by mutableStateOf<String?>(null); private set
+    /** The first picture of this stream is on the screen. */
+    var hasPicture by mutableStateOf(false); private set
     var season by mutableStateOf<Int?>(null); private set
     var episode by mutableStateOf<Int?>(null); private set
     var episodeName by mutableStateOf<String?>(null); private set
@@ -128,6 +132,10 @@ class PhonePlayerViewModel(
     private var flushedAt = SystemClock.elapsedRealtime()
     private var savedPosition = -1L
     private var isStopped = false
+    /** Languages picked by hand, as they are called in the list: subtitle files don't say their language code. */
+    private val wanted = mutableMapOf<Int, String>()
+    private var mustChoose = false
+    private var broke: PlaybackException? = null
     private var session: MediaSession? = null
     private var waitingForNetwork: ConnectivityManager.NetworkCallback? = null
 
@@ -150,8 +158,9 @@ class PhonePlayerViewModel(
             }
         }
 
-        override fun onPlayerError(error: PlaybackException) { opening?.complete(false) ?: brokeOff(error) }
-        override fun onTracksChanged(tracks: Tracks) { texts = tracks.list(C.TRACK_TYPE_TEXT); audios = tracks.list(C.TRACK_TYPE_AUDIO) }
+        override fun onPlayerError(error: PlaybackException) { broke = error; opening?.complete(false) ?: brokeOff(error) }
+        override fun onRenderedFirstFrame() { hasPicture = true }
+        override fun onTracksChanged(tracks: Tracks) { texts = tracks.list(C.TRACK_TYPE_TEXT); audios = tracks.list(C.TRACK_TYPE_AUDIO); chooseAgain() }
         override fun onVideoSizeChanged(size: VideoSize) { if (size.width > 0) videoSize = size }
     }
 
@@ -201,6 +210,7 @@ class PhonePlayerViewModel(
         seasons.clear()
         prefetch?.cancel(); prefetch = null; prefetched = null
         position = 0; duration = 0; episodeName = null; next = null
+        trailer = null; hasPicture = false
         detail = container.catalog.cachedTitle(ref)
         val place = async { try { container.api.savedPlace(ref) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
         val d = detail ?: try { container.catalog.title(ref) } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -275,16 +285,36 @@ class PhonePlayerViewModel(
         hideCard(); cardDismissed = false
         candidates.clear()
         cine.stop()
-        // Nobody waits longer than this, however many streams there are
-        val until = SystemClock.elapsedRealtime() + WAIT_MS
         val found = try {
-            withTimeoutOrNull(WAIT_MS) { takePrefetched() ?: resolve(season, episode, tell = true) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) {
-            if (e is IOException && e !is ApiException) { trouble = e.friendly(); phase = Phase.TROUBLE; return }
-            null
+            withTimeoutOrNull(FIND_MS) { takePrefetched() ?: resolve(season, episode, tell = true) } ?: return fail(SLOW)
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { return fail(streamTrouble(e)) }
+        if (found.isEmpty()) return fail(null)
+        candidates = ArrayDeque(found)
+        // Nobody waits longer than this, however many streams there are
+        if (!openFirst(from, SystemClock.elapsedRealtime() + OPEN_MS)) wontPlay()
+    }
+
+    /** [why] null = the server has no stream. */
+    private fun fail(why: String?) {
+        cine.stop()
+        trouble = why
+        phase = if (why == null) Phase.NO_STREAM else Phase.TROUBLE
+        findTrailer()
+    }
+
+    /** There were streams, but none of them started. */
+    private fun wontPlay() {
+        if (broke?.isConnection == true && connectivity?.activeNetwork == null) { cine.stop(); phase = Phase.LOST; waitForNetwork() }
+        else fail("The server found a stream, but it doesn’t start. Try again later.")
+    }
+
+    private fun findTrailer() {
+        val r = ref ?: return
+        if (trailer != null) return
+        viewModelScope.launch {
+            val key = try { container.api.titlePage(r).trailer } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            if (ref == r) trailer = key
         }
-        candidates = ArrayDeque(found.orEmpty())
-        if (!openFirst(from, until)) { cine.stop(); phase = Phase.NO_STREAM }
     }
 
     private suspend fun resolve(s: Int?, e: Int?, tell: Boolean): List<ResolvedStream> {
@@ -292,7 +322,7 @@ class PhonePlayerViewModel(
         if (!d.isAnime) return resolver.resolve(d, PlaybackSource.Direct(), s, e)
         suspend fun version(dubbed: Boolean) = try {
             resolver.resolve(d, PlaybackSource.Direct(if (dubbed) PlaybackSource.AUDIO_DUB else PlaybackSource.AUDIO_SUB, anime = true), s, e)
-        } catch (_: ApiException) { emptyList() }
+        } catch (e: ApiException) { if (streamTrouble(e) == null) emptyList() else throw e }
         return version(dub).ifEmpty {
             // Rather the other version than none
             version(!dub).also { if (it.isNotEmpty() && tell) party.say(if (dub) "No dub for this episode. Playing with subtitles." else "Only the dub is available for this episode.") }
@@ -311,6 +341,7 @@ class PhonePlayerViewModel(
     /** True once it can really play. */
     private suspend fun openStream(stream: ResolvedStream, from: Long, patience: Long): Boolean {
         cine.stop()
+        hasPicture = false; mustChoose = true; broke = null
         val done = CompletableDeferred<Boolean>()
         opening = done
         cine.play(stream, if (party.isOn) (party.target * 1000).toLong() else from)
@@ -325,6 +356,8 @@ class PhonePlayerViewModel(
         duration = d
         position = player.currentPosition
         phase = Phase.PLAYING
+        // Sound without a picture, or no screen to draw on: don't wait for ever
+        if (!hasPicture) viewModelScope.launch { delay(1_500); if (player.currentMediaItem != null && phase == Phase.PLAYING) hasPicture = true }
         if (party.isOn) party.loaded()
         findMarkers(d)
         return true
@@ -353,7 +386,7 @@ class PhonePlayerViewModel(
         if (phase != Phase.PLAYING) return
         val at = position
         saveNow()
-        if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT) {
+        if (error.isConnection) {
             phase = Phase.LOST
             hideCard()
             waitForNetwork()
@@ -362,11 +395,14 @@ class PhonePlayerViewModel(
         // Go on at the same moment with the next stream; addresses also run out, so then ask for new ones, once a minute at most
         begin {
             phase = Phase.FINDING
-            if (openFirst(at, SystemClock.elapsedRealtime() + WAIT_MS)) return@begin
+            position = at
+            if (openFirst(at, SystemClock.elapsedRealtime() + OPEN_MS)) return@begin
             val now = SystemClock.elapsedRealtime()
-            if (now - refoundAt > 60_000 || refoundAt == 0L) { refoundAt = now; find(at) } else { cine.stop(); phase = Phase.NO_STREAM }
+            if (now - refoundAt > 60_000 || refoundAt == 0L) { refoundAt = now; find(at) } else wontPlay()
         }
     }
+
+    private val PlaybackException.isConnection get() = errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED || errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
 
     private fun waitForNetwork() {
         if (connectivity == null || connectivity.activeNetwork != null) return
@@ -442,6 +478,19 @@ class PhonePlayerViewModel(
 
     /** [id] from [Track.id]; null = no subtitles. The language is kept for the next episodes. */
     fun choose(type: Int, id: String?) {
+        val name = (if (type == C.TRACK_TYPE_TEXT) texts else audios).firstOrNull { it.id == id }?.label
+        if (name == null) wanted -= type else wanted[type] = name
+        select(type, id)
+    }
+
+    /** A new stream has its own tracks: take the language picked before, if it has it. */
+    private fun chooseAgain() {
+        if (!mustChoose || texts.isEmpty() && audios.isEmpty()) return
+        mustChoose = false
+        for ((type, name) in wanted.toMap()) (if (type == C.TRACK_TYPE_TEXT) texts else audios).firstOrNull { it.label == name && !it.chosen }?.let { select(type, it.id) }
+    }
+
+    private fun select(type: Int, id: String?) {
         val b = player.trackSelectionParameters.buildUpon()
         if (id == null) b.setTrackTypeDisabled(type, true).clearOverridesOfType(type) else {
             val (g, t) = id.split(':').map { it.toInt() }
@@ -596,5 +645,9 @@ class PhonePlayerViewModel(
     override fun jump(to: Double) = seekTo((to * 1000).toLong())
     override fun goTo(season: Int, episode: Int) = play(if (isAnimeTitle) detail?.let { EpisodeNavigator.animeTab(it, episode) } ?: 1 else season, episode)
 
-    private companion object { const val WAIT_MS = 25_000L }
+    private companion object {
+        /** The server asks several places, one after the other. */
+        const val FIND_MS = 30_000L
+        const val OPEN_MS = 20_000L
+    }
 }

@@ -378,7 +378,8 @@ data class ProgressResponse(val progress: Progress? = null)
  */
 @Serializable
 data class StreamSource(
-    val url: String,
+    // One entry without an address must not cost the others
+    val url: String = "",
     val directUrl: String? = null,
     val hasReferer: Boolean = false,
     val isM3U8: Boolean = false,
@@ -387,7 +388,7 @@ data class StreamSource(
 
 @Serializable
 data class StreamSubtitle(
-    val url: String,
+    val url: String = "",
     val lang: String? = null,
     val default: Boolean = false,
 )

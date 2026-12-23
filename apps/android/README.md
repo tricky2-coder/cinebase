@@ -45,7 +45,7 @@ Requirements: Android Studio (Ladybug or newer) or JDK 17 + Android SDK 35.
 3. Run on an **Android TV (API 33/34) emulator** or a real device with ADB debugging on.
 4. Unit tests: `./gradlew :core:model:test :core:network:test :core:player:test :feature:person:test :app-tv:testDebugUnitTest`
 
-**Phone app:** `./gradlew :app-mobile:installDebug` on a phone with USB debugging. It talks to the site in
+**Phone app:** `./gradlew :app-mobile:installRelease` on a phone with USB debugging (`installDebug` works too, but scrolls less smoothly). It talks to the site in
 `cinebase.mobileBaseUrl` (gradle.properties); for a server on this computer add
 `-Pcinebase.mobileBaseUrl=http://10.0.2.2:3000` (emulator) or `http://YOUR-PC-IP:3000` (phone).
 Tests: `./gradlew :core:model:test :app-mobile:testDebugUnitTest`. What was built, decided and tested is in [LOG.md](LOG.md).

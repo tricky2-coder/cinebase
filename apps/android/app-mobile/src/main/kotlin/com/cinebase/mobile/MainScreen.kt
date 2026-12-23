@@ -71,6 +71,7 @@ import com.cinebase.mobile.browse.ScheduleScreen
 import com.cinebase.mobile.browse.SearchScreen
 import com.cinebase.mobile.home.HomeScreen
 import com.cinebase.mobile.player.PlayerScreen
+import com.cinebase.mobile.ui.Motion
 import com.cinebase.mobile.title.PersonScreen
 import com.cinebase.mobile.title.TitleScreen
 import com.cinebase.mobile.ui.LocalBottomBar
@@ -111,10 +112,10 @@ fun MainScreen(container: MobileContainer, state: SessionState.Ready) {
         Box(Modifier.fillMaxSize()) {
             NavHost(
                 controller, startDestination = Routes.HOME, modifier = Modifier.fillMaxSize(),
-                enterTransition = { if (toTab()) fadeIn(tween(160)) else slideInHorizontally(tween(280)) { it / 5 } + fadeIn(tween(200)) },
-                exitTransition = { fadeOut(tween(if (toTab()) 120 else 200)) },
-                popEnterTransition = { fadeIn(tween(200)) },
-                popExitTransition = { if (toTab() && fromTab()) fadeOut(tween(120)) else slideOutHorizontally(tween(260)) { it / 5 } + fadeOut(tween(180)) },
+                enterTransition = { if (toTab()) fadeIn(tween(160)) else slideInHorizontally(Motion.page()) { it / 6 } + fadeIn(Motion.normal()) },
+                exitTransition = { if (toTab()) fadeOut(tween(120)) else slideOutHorizontally(Motion.page()) { -it / 14 } + fadeOut(tween(Motion.NORMAL, easing = Motion.Out)) },
+                popEnterTransition = { if (toTab() && fromTab()) fadeIn(tween(160)) else slideInHorizontally(Motion.page()) { -it / 14 } + fadeIn(Motion.normal()) },
+                popExitTransition = { if (toTab() && fromTab()) fadeOut(tween(120)) else slideOutHorizontally(tween(260, easing = Motion.Out)) { it / 6 } + fadeOut(tween(Motion.QUICK, easing = Motion.Out)) },
             ) {
                 composable(Routes.HOME) { HomeScreen() }
                 composable(Routes.MOVIES) { BrowseScreen(Catalogue.MOVIE, emptyMap(), null, isTab = true) }
@@ -175,7 +176,7 @@ private fun BottomBar(route: String?, nav: Navigator) {
                 icon = { Icon(if (on) tab.chosen else tab.icon, null) },
                 label = { Text(tab.label, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible, maxLines = 1) },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = Color.White.copy(alpha = .14f),
+                    selectedIconColor = Color.White, selectedTextColor = Color.White, indicatorColor = com.cinebase.mobile.ui.LocalCineTheme.current.fill,
                     unselectedIconColor = Color.White.copy(alpha = .6f), unselectedTextColor = Color.White.copy(alpha = .6f),
                 ),
             )

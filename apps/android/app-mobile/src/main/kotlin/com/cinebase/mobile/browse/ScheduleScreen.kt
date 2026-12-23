@@ -1,5 +1,8 @@
 package com.cinebase.mobile.browse
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -37,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -55,16 +62,20 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cinebase.core.model.CatalogItem
 import com.cinebase.core.network.CineApi
 import com.cinebase.mobile.LocalApp
+import com.cinebase.mobile.ui.Corners
+import com.cinebase.mobile.ui.Ghost
 import com.cinebase.mobile.ui.LocalBottomBar
 import com.cinebase.mobile.ui.LocalCineTheme
 import com.cinebase.mobile.ui.LocalSizes
-import com.cinebase.mobile.ui.Loading
 import com.cinebase.mobile.ui.Message
+import com.cinebase.mobile.ui.Motion
 import com.cinebase.mobile.ui.PageBar
 import com.cinebase.mobile.ui.Picture
 import com.cinebase.mobile.ui.Pictures
 import com.cinebase.mobile.ui.Tones
 import com.cinebase.mobile.ui.friendly
+import com.cinebase.mobile.ui.press
+import com.cinebase.mobile.ui.rememberTouch
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -86,16 +97,33 @@ fun ScheduleScreen() {
 
     Column(Modifier.fillMaxSize()) {
         PageBar("Anime schedule")
-        val data = s.data
-        when {
-            data != null -> {
+        // The week comes up out of its grey shapes
+        Crossfade(when { s.data != null -> 1; s.isEmptyAndFailed -> 2; else -> 0 }, animationSpec = Motion.normal(), label = "schedule") { phase ->
+            val data = s.data
+            if (phase == 1 && data != null) {
                 val zone = ZoneId.systemDefault()
                 val today = Instant.ofEpochSecond(now).atZone(zone).toLocalDate()
                 val days = remember(data, today, zone) { weekOf(data, today, zone) }
                 Refreshable(s.loading, { model.week.load { app.say(it.friendly()) } }) { Week(days, today, now) }
+            } else if (phase == 2) Message("The schedule didn’t load", s.error?.friendly(), icon = Icons.Rounded.CloudOff, button = "Try again") { model.week.load() }
+            else GhostWeek()
+        }
+    }
+}
+
+@Composable
+private fun GhostWeek() {
+    val margin = LocalSizes.current.margin
+    Column(Modifier.fillMaxSize().clipToBounds()) {
+        Row(Modifier.padding(horizontal = margin - 4.dp)) { repeat(7) { Ghost(Modifier.weight(1f).padding(horizontal = 2.dp).height(60.dp), RoundedCornerShape(Corners.Panel)) } }
+        Column(Modifier.padding(start = margin, end = margin, top = 16.dp), Arrangement.spacedBy(16.dp)) {
+            repeat(6) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Ghost(Modifier.size(62.dp, 14.dp), RoundedCornerShape(5.dp))
+                    Ghost(Modifier.padding(start = 14.dp).size(52.dp, 78.dp), RoundedCornerShape(Corners.Small))
+                    Ghost(Modifier.size(150.dp, 14.dp), RoundedCornerShape(5.dp))
+                }
             }
-            s.isEmptyAndFailed -> Message("The schedule didn’t load", s.error?.friendly(), icon = Icons.Rounded.CloudOff, button = "Try again") { model.week.load() }
-            else -> Loading()
         }
     }
 }
@@ -129,10 +157,13 @@ private val dayLong = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
 
 @Composable
 private fun DayTab(date: LocalDate, isToday: Boolean, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val ink = if (on) Tones.OnMain else Color.White
+    val ink by animateColorAsState(if (on) Tones.OnMain else Color.White, Motion.quick(), label = "ink")
+    val main = Tones.Main
+    val fill = animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "day")
+    val touch = rememberTouch()
     Column(
-        modifier.padding(horizontal = 2.dp).clip(RoundedCornerShape(14.dp)).background(if (on) Tones.Main else Color.Transparent)
-            .selectable(on, role = Role.Tab, onClick = onClick).defaultMinSize(minHeight = 60.dp).padding(vertical = 6.dp)
+        modifier.padding(horizontal = 2.dp).press(touch).clip(RoundedCornerShape(Corners.Panel)).drawBehind { drawRect(main, alpha = fill.value) }
+            .selectable(on, touch, ripple(), role = Role.Tab, onClick = onClick).defaultMinSize(minHeight = 60.dp).padding(vertical = 6.dp)
             .clearAndSetSemantics { contentDescription = (if (isToday) "Today, " else "") + dayLong.format(date) },
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
@@ -148,11 +179,11 @@ private fun Episode(item: CatalogItem, isPast: Boolean) {
     val context = LocalContext.current
     val time = remember(item.airingAt, context) { item.airingAt?.let { android.text.format.DateFormat.getTimeFormat(context).format(Date(it.toLong() * 1000)) } }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { app.nav.title(item) }.padding(8.dp).alpha(if (isPast) .5f else 1f).semantics(mergeDescendants = true) { },
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Corners.Panel)).clickable { app.nav.title(item) }.padding(8.dp).alpha(if (isPast) .6f else 1f).semantics(mergeDescendants = true) { },
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(time.orEmpty(), Modifier.widthIn(min = with(LocalDensity.current) { 76.sp.toDp() }), style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, softWrap = false)
-        Picture(Pictures.poster(item.posterUrl), null, Modifier.size(52.dp, 78.dp).clip(RoundedCornerShape(6.dp)))
+        Text(time.orEmpty(), Modifier.widthIn(min = with(LocalDensity.current) { 14.sp.toDp() * 5.5f }), style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, softWrap = false)
+        Picture(Pictures.poster(item.posterUrl), null, Modifier.size(52.dp, 78.dp).clip(RoundedCornerShape(Corners.Small)))
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             Text(item.name, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             item.episode?.let { Text("Episode $it", style = MaterialTheme.typography.bodySmall, color = Tones.Muted) }

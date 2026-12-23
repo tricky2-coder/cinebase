@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -51,6 +53,8 @@ import com.cinebase.core.model.Choice
 import com.cinebase.core.model.FeedRow
 import com.cinebase.core.model.RowOption
 import com.cinebase.mobile.LocalApp
+import com.cinebase.mobile.ui.Corners
+import com.cinebase.mobile.ui.Ghost
 import com.cinebase.mobile.ui.GhostRow
 import com.cinebase.mobile.ui.LocalSizes
 import com.cinebase.mobile.ui.Picture
@@ -59,6 +63,9 @@ import com.cinebase.mobile.ui.PosterRow
 import com.cinebase.mobile.ui.RowHeader
 import com.cinebase.mobile.ui.Tones
 import com.cinebase.mobile.ui.place
+import com.cinebase.mobile.ui.press
+import com.cinebase.mobile.ui.rememberTouch
+import com.cinebase.mobile.ui.rowRest
 import kotlinx.coroutines.launch
 
 /** One row of the feed: posters, themes, or grey shapes while it is on its way. [now]: what is picked, if there is a choice. */
@@ -74,7 +81,7 @@ internal fun HomeRow(row: FeedRow, now: RowOption?, onChoose: () -> Unit) {
             val link = if (now == null) row.link else now.href
             PosterRow(
                 if (now == null) whole else row.prefix ?: whole, items, onHeader = link?.let { { nav.href(it, whole) } },
-                trailing = { if (now != null) HeaderPick(now.label, onChoose) },
+                trailing = if (now != null) { { HeaderPick(now.label, onChoose) } } else null,
             )
         }
     }
@@ -83,9 +90,10 @@ internal fun HomeRow(row: FeedRow, now: RowOption?, onChoose: () -> Unit) {
 /** What the row shows, and a tap away from something else. A long name is cut off, the arrow stays. */
 @Composable
 private fun HeaderPick(label: String, onClick: () -> Unit) {
+    val touch = rememberTouch()
     Box(
-        Modifier.padding(end = 8.dp).widthIn(max = LocalSizes.current.width * if (LocalSizes.current.width < 360.dp) .37f else .44f).heightIn(min = 48.dp).clip(CircleShape)
-            .clickable(onClickLabel = "Change", role = Role.DropdownList, onClick = onClick),
+        Modifier.padding(end = 8.dp).press(touch).widthIn(max = LocalSizes.current.width * if (LocalSizes.current.width < 360.dp) .37f else .44f).heightIn(min = 48.dp).clip(CircleShape)
+            .clickable(touch, ripple(), onClickLabel = "Change", role = Role.DropdownList, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Row(Modifier.heightIn(min = 34.dp).background(Tones.Fill, CircleShape).padding(start = 13.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -100,11 +108,13 @@ internal fun Services(list: List<Choice>) {
     val nav = LocalApp.current.nav
     val sizes = LocalSizes.current
     val side = if (sizes.isWide) 74.dp else 60.dp
+    val state = rememberLazyListState()
     Column {
         RowHeader("Services")
-        LazyRow(contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyRow(state = state, flingBehavior = rowRest(state), contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(list, key = { it.key }, contentType = { "service" }) { p ->
-                Box(Modifier.size(side).clip(RoundedCornerShape(side * .23f)).clickable(role = Role.Button) { nav.href(p.href, p.name) }.semantics { contentDescription = p.name }) {
+                val touch = rememberTouch()
+                Box(Modifier.press(touch, .92f).size(side).clip(RoundedCornerShape(side * .23f)).clickable(touch, ripple(), role = Role.Button) { nav.href(p.href, p.name) }.semantics { contentDescription = p.name }) {
                     Picture(p.picture, null, Modifier.fillMaxSize())
                 }
             }
@@ -117,20 +127,35 @@ private fun Themes(title: String, tiles: List<Choice>, base: String) {
     val nav = LocalApp.current.nav
     val sizes = LocalSizes.current
     val w = sizes.wide * .72f
+    val state = rememberLazyListState()
     Column {
         RowHeader(title)
-        LazyRow(contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(sizes.gap)) {
+        LazyRow(state = state, flingBehavior = rowRest(state), contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(sizes.gap)) {
             items(tiles, key = { it.key }, contentType = { "theme" }) { t ->
+                val touch = rememberTouch()
                 Box(
-                    Modifier.size(w, w * 9 / 16).clip(RoundedCornerShape(sizes.radius)).clickable(role = Role.Button) { nav.href("$base?theme=${t.slug ?: t.id}", t.name) },
+                    Modifier.press(touch).size(w, w * 9 / 16).clip(RoundedCornerShape(sizes.radius)).clickable(touch, ripple(), role = Role.Button) { nav.href("$base?theme=${t.slug ?: t.id}", t.name) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Picture(Pictures.wide(t.picture), null, Modifier.fillMaxSize())
-                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .4f)))
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .46f)))
                     Text(t.name, Modifier.padding(8.dp), style = MaterialTheme.typography.titleSmall, color = Color.White, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
+    }
+}
+
+/** Where Continue Watching will be. */
+@Composable
+internal fun GhostWatching() {
+    val sizes = LocalSizes.current
+    Column(Modifier.fillMaxWidth().padding(start = sizes.margin)) {
+        Box(Modifier.height(48.dp), contentAlignment = Alignment.CenterStart) { Ghost(Modifier.size(190.dp, 18.dp)) }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(sizes.gap), userScrollEnabled = false) {
+            items(4) { Ghost(Modifier.size(sizes.wide, sizes.wide * 9 / 16), RoundedCornerShape(sizes.radius)) }
+        }
+        Ghost(Modifier.padding(top = 9.dp, bottom = 3.dp).size(110.dp, 10.dp))
     }
 }
 
@@ -149,7 +174,7 @@ internal fun OptionSheet(row: FeedRow, now: RowOption, onClose: () -> Unit, onPi
                     .heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                o.icon?.let { Picture(it, null, Modifier.size(38.dp).clip(RoundedCornerShape(9.dp))) }
+                o.icon?.let { Picture(it, null, Modifier.size(38.dp).clip(RoundedCornerShape(Corners.Small))) }
                 Text(o.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (on) Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.primary)
             }
@@ -172,7 +197,7 @@ internal fun WatchingSheet(item: CatalogItem, onClose: () -> Unit, onRemove: () 
 private fun Sheet(onClose: () -> Unit, content: @Composable (close: (() -> Unit) -> Unit) -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = Color.White) {
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = state, shape = RoundedCornerShape(topStart = Corners.Sheet, topEnd = Corners.Sheet), containerColor = Tones.Panel, contentColor = Color.White) {
         Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
             content { then -> scope.launch { state.hide() }.invokeOnCompletion { onClose(); then() } }
         }

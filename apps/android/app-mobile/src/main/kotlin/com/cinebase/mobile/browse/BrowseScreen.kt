@@ -1,33 +1,45 @@
 package com.cinebase.mobile.browse
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -42,12 +54,16 @@ import com.cinebase.mobile.Catalogue
 import com.cinebase.mobile.LocalApp
 import com.cinebase.mobile.ScrollToTop
 import com.cinebase.mobile.home.TabTopBar
+import com.cinebase.mobile.ui.Ghost
 import com.cinebase.mobile.ui.LocalBottomBar
 import com.cinebase.mobile.ui.LocalSizes
 import com.cinebase.mobile.ui.Message
 import com.cinebase.mobile.ui.PageBar
 import com.cinebase.mobile.ui.Pick
+import com.cinebase.mobile.ui.Tones
 import com.cinebase.mobile.ui.friendly
+import com.cinebase.mobile.ui.press
+import com.cinebase.mobile.ui.rememberTouch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
@@ -63,7 +79,7 @@ class BrowseModel(api: CineApi, kind: Catalogue, first: Map<String, String>, pri
     fun choose(next: Map<String, String>) {
         if (next == query.value) return
         saved[QUERY] = HashMap(next)
-        grid.start(next)
+        grid.start(next, hold = !grid.state.value.isEmpty)
     }
 
     /** What stopped the cards stopped the filters too. */
@@ -86,15 +102,15 @@ fun BrowseScreen(kind: Catalogue, query: Map<String, String>, title: String?, is
     val at = rememberLazyGridState()
     LoadMore(at, model.grid)
     if (isTab) ScrollToTop { at.animateScrollToItem(0) }
-    var scrolledFor by rememberSaveable { mutableStateOf(now.toString()) }
-    LaunchedEffect(now) { if (scrolledFor != now.toString()) { scrolledFor = now.toString(); at.scrollToItem(0) } }
+    TopOnNew(at, s.answer)
 
     /** The filter whose choices are open, or [ALL]. */
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val set = filters.data
     val groups = remember(kind, set) { set?.let { Filters.groups(kind, it) }.orEmpty() }
     val line: @Composable (Dp) -> Unit = { edge ->
-        FilterLine(groups, now, failed = filters.isEmptyAndFailed, kind = kind, edge = edge, onRetry = { model.filters.load() }, onOpen = { open = it })
+        FilterLine(groups, now, failed = filters.isEmptyAndFailed, kind = kind, edge = edge, onRetry = { model.filters.load() }, onOpen = { open = it },
+            onClear = if (now != query) ({ model.choose(query) }) else null)
     }
     // On its side a phone has no room for a line that stays
     val stays = sizes.height >= 480.dp
@@ -106,7 +122,7 @@ fun BrowseScreen(kind: Catalogue, query: Map<String, String>, title: String?, is
         Refreshable(s.refreshing, { model.filters.freshen(60); model.grid.start(now) { app.say(it.friendly()) } }) {
             val bottom = LocalBottomBar.current + 16.dp
             LazyVerticalGrid(
-                GridCells.Fixed(sizes.columns), Modifier.fillMaxSize(), at,
+                GridCells.Fixed(sizes.columns), Modifier.fillMaxSize().waiting(s.stale), at,
                 contentPadding = PaddingValues(start = sizes.margin, end = sizes.margin, bottom = bottom),
                 horizontalArrangement = Arrangement.spacedBy(sizes.gap), verticalArrangement = Arrangement.spacedBy(sizes.gap),
             ) {
@@ -144,8 +160,8 @@ internal const val ALL = "*"
 
 /** From edge to edge inside a grid that has margins. */
 @Composable
-internal fun Bleed(margin: Dp, content: @Composable () -> Unit) = Column(
-    Modifier.layout { m, c ->
+internal fun Bleed(margin: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Column(
+    modifier.layout { m, c ->
         val extra = margin.roundToPx() * 2
         val p = m.measure(c.copy(minWidth = c.maxWidth + extra, maxWidth = c.maxWidth + extra))
         layout(c.maxWidth, p.height) { p.place(-extra / 2, 0) }
@@ -154,18 +170,32 @@ internal fun Bleed(margin: Dp, content: @Composable () -> Unit) = Column(
 
 /** Everything you can choose, in one line: a tap opens the choices. */
 @Composable
-private fun FilterLine(groups: List<FilterGroup>, query: Map<String, String>, failed: Boolean, kind: Catalogue, edge: Dp, onRetry: () -> Unit, onOpen: (String) -> Unit) {
+private fun FilterLine(groups: List<FilterGroup>, query: Map<String, String>, failed: Boolean, kind: Catalogue, edge: Dp, onRetry: () -> Unit, onOpen: (String) -> Unit, onClear: (() -> Unit)?) {
     val surprise = rememberSurprise()
     val count = Filters.count(query)
-    // Empty until the filters are here: the line would stay with its first pill and hide the ones that come before it
+    // Grey pills with keys of their own until the filters are here: the line would stay with a real one and hide those that come before it
     LazyRow(Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (groups.isNotEmpty()) item(key = ALL) { Pick(if (count > 0) "Filters · $count" else "Filters", count > 0, { onOpen(ALL) }, trailing = Icons.Rounded.Tune) }
+        else if (!failed) items(GHOST_PILLS, key = { "ghost$it" }) { w -> Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) { Ghost(Modifier.size(w.dp, 36.dp), CircleShape) } }
+        // After the first pill: in front of it, it would come in out of view
+        if (groups.isNotEmpty() && onClear != null) item(key = "clear") { ClearPick(onClear, Modifier.animateItem()) }
         if (failed) item(key = "failed") { Pick("Filters didn’t load. Try again", false, onRetry, trailing = Icons.Rounded.Refresh) }
         items(Filters.inLine(groups, query), key = { it.key }) { g ->
             val value = Filters.chosen(g, query)
-            Pick(value ?: g.label, value != null, { onOpen(g.key) }, trailing = Icons.Rounded.KeyboardArrowDown)
+            Pick(value ?: g.label, value != null, { onOpen(g.key) }, Modifier.animateItem(), trailing = Icons.Rounded.KeyboardArrowDown)
         }
         if (groups.isNotEmpty() || failed) item(key = "surprise") { Pick("Surprise me", false, { surprise(kind.id) }, trailing = Icons.Rounded.Casino) }
+    }
+}
+
+private val GHOST_PILLS = listOf(96, 82, 91, 100, 80)
+
+/** As high as a [Pick], and round. */
+@Composable
+private fun ClearPick(onClick: () -> Unit, modifier: Modifier) {
+    val touch = rememberTouch()
+    Box(modifier.press(touch).size(width = 40.dp, height = 48.dp).clip(CircleShape).clickable(touch, ripple(), role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Tones.Fill), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, "Clear filters", tint = Color.White, modifier = Modifier.size(18.dp)) }
     }
 }
 

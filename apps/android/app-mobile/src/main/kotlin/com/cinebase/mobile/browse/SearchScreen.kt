@@ -1,8 +1,15 @@
 package com.cinebase.mobile.browse
 
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,7 +55,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,14 +90,18 @@ import com.cinebase.mobile.LocalApp
 import com.cinebase.mobile.Routes
 import com.cinebase.mobile.ScrollToTop
 import com.cinebase.mobile.home.TabTopBar
+import com.cinebase.mobile.ui.Corners
 import com.cinebase.mobile.ui.LocalBottomBar
+import com.cinebase.mobile.ui.LocalCineTheme
 import com.cinebase.mobile.ui.LocalSizes
 import com.cinebase.mobile.ui.Message
+import com.cinebase.mobile.ui.Motion
 import com.cinebase.mobile.ui.PosterRow
 import com.cinebase.mobile.ui.RowHeader
 import com.cinebase.mobile.ui.SideButton
 import com.cinebase.mobile.ui.Tones
 import com.cinebase.mobile.ui.friendly
+import com.cinebase.mobile.ui.rememberTouch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -166,8 +177,7 @@ fun SearchScreen() {
     LoadMore(at, model.grid)
     // Like other Android apps: the second tap on Search goes to the top, and there it opens the keyboard
     ScrollToTop { if (at.canScrollBackward) at.animateScrollToItem(0) else field.requestFocus() }
-    var scrolledFor by rememberSaveable { mutableStateOf(words) }
-    LaunchedEffect(words) { if (scrolledFor != words) { scrolledFor = words; at.scrollToItem(0) } }
+    TopOnNew(at, s.answer)
     // A search that led to a title was a good one
     LaunchedEffect(model) { app.nav.controller.currentBackStackEntryFlow.collect { if (it.destination.route == Routes.TITLE) model.keep() } }
     val hideKeyboard = remember(focus) {
@@ -182,12 +192,17 @@ fun SearchScreen() {
     Column(Modifier.fillMaxSize()) {
         // On its side a phone has only room for the field
         if (sizes.height >= 480.dp) TabTopBar("Search", scrolled = false) else Box(Modifier.statusBarsPadding().height(8.dp))
-        Field(model, Modifier.padding(horizontal = sizes.margin).focusRequester(field)) { focus.clearFocus(); keyboard?.hide(); model.submit() }
-        Box(Modifier.fillMaxWidth().height(10.dp), contentAlignment = Alignment.Center) {
-            if (s.loading && s.stale) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = sizes.margin + 16.dp).height(2.dp), color = Color.White, trackColor = Color.Transparent)
+        Field(
+            model, Modifier.padding(horizontal = sizes.margin).focusRequester(field),
+            onClear = { model.type(""); field.requestFocus(); keyboard?.show() }, onSearch = { focus.clearFocus(); keyboard?.hide(); model.submit() },
+        )
+        Box(Modifier.fillMaxWidth().height(12.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.animation.AnimatedVisibility(s.loading && s.stale, enter = fadeIn(Motion.normal()), exit = fadeOut(Motion.quick())) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = sizes.margin + 24.dp).height(2.dp), color = Tones.Main, trackColor = Color.Transparent)
+            }
         }
         LazyVerticalGrid(
-            GridCells.Fixed(sizes.columns), Modifier.fillMaxSize().nestedScroll(hideKeyboard), at,
+            GridCells.Fixed(sizes.columns), Modifier.fillMaxSize().nestedScroll(hideKeyboard).waiting(s.stale), at,
             contentPadding = PaddingValues(start = sizes.margin, end = sizes.margin, bottom = LocalBottomBar.current + 16.dp),
             horizontalArrangement = Arrangement.spacedBy(sizes.gap), verticalArrangement = Arrangement.spacedBy(sizes.gap),
         ) {
@@ -203,7 +218,7 @@ fun SearchScreen() {
                 s.page > 0 && s.isEmpty -> item(key = "none", span = wholeLine) {
                     Message(if (words == null) "Nothing is trending" else "Nothing found for “$words”", if (words == null) null else "Check the spelling, or try fewer words.", Modifier.padding(top = 32.dp), Icons.Rounded.SearchOff)
                 }
-                s.page == 0 -> ghosts(sizes.columns * 5)
+                s.page == 0 -> { titles(words == null, sizes.margin); ghosts(sizes.columns * 5) }
                 else -> results(s, isTrending = words == null, lead = sizes.columns * 2, margin = sizes.margin,
                     onAnime = { words?.let { app.nav.browse(Catalogue.ANIME, mapOf("q" to it), "“$it”") } }, onRetry = model.grid::retry)
             }
@@ -211,14 +226,18 @@ fun SearchScreen() {
     }
 }
 
+/** There before its cards are, so that they don’t move down when they come. */
+private fun LazyGridScope.titles(isTrending: Boolean, margin: androidx.compose.ui.unit.Dp) =
+    item(key = "titles", span = wholeLine) { Bleed(margin) { RowHeader(if (isTrending) "Trending today" else "Movies & shows") } }
+
 /** Your own titles, films and shows, anime. The endless part is last, or nobody would ever get to the anime. */
 private fun LazyGridScope.results(s: GridState, isTrending: Boolean, lead: Int, margin: androidx.compose.ui.unit.Dp, onAnime: () -> Unit, onRetry: () -> Unit) {
     if (s.local.isNotEmpty()) item(key = "local", span = wholeLine) { Bleed(margin) { PosterRow("In your library", s.local) } }
     val first = if (s.anime.isEmpty()) s.items else s.items.take(lead)
     val rest = s.items.drop(first.size)
-    if (first.isNotEmpty()) item(key = "titles", span = wholeLine) { Bleed(margin) { RowHeader(if (isTrending) "Trending today" else "Movies & shows") } }
+    if (first.isNotEmpty()) titles(isTrending, margin)
     posters(first)
-    if (s.anime.isNotEmpty()) item(key = "anime", span = wholeLine) { Bleed(margin) { PosterRow("Anime", s.anime, onHeader = onAnime) } }
+    if (s.anime.isNotEmpty()) item(key = "anime", span = wholeLine) { Bleed(margin) { PosterRow("Anime", s.anime, Modifier.padding(vertical = 6.dp), onHeader = onAnime) } }
     if (rest.isNotEmpty()) item(key = "rest", span = wholeLine) { Bleed(margin) { RowHeader("More movies & shows") } }
     posters(rest)
     ending(s, onRetry)
@@ -236,29 +255,34 @@ private fun LazyGridScope.recents(list: List<String>, model: SearchModel, onPick
         }
     }
     items(list, key = { "recent:$it" }, span = { wholeLine() }, contentType = { "recent" }) { w ->
-        Row(Modifier.animateItem().fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val margin = LocalSizes.current.margin
+        // The whole line answers to the finger, edge to edge
+        Bleed(margin, Modifier.animateItem()) { Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Search") { onPick(w) }.padding(start = margin, end = margin - 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.weight(1f).clip(CircleShape).clickable(onClickLabel = "Search") { onPick(w) }.defaultMinSize(minHeight = 48.dp),
+                Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Rounded.History, null, tint = Tones.Dim, modifier = Modifier.size(22.dp))
                 Text(w, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             IconButton({ model.recent.remove(w) }) { Icon(Icons.Rounded.Close, "Remove $w", tint = Tones.Dim, modifier = Modifier.size(20.dp)) }
-        }
+        } }
     }
 }
 
 @Composable
-private fun Field(model: SearchModel, modifier: Modifier, onSearch: () -> Unit) {
+private fun Field(model: SearchModel, modifier: Modifier, onClear: () -> Unit, onSearch: () -> Unit) {
+    val touch = rememberTouch()
+    val typing by touch.collectIsFocusedAsState()
+    val edge by animateColorAsState(if (typing) LocalCineTheme.current.accent else Tones.Line, Motion.quick(), label = "field")
     BasicTextField(
         model.text, model::type, modifier.fillMaxWidth().semantics { contentDescription = "Movies, shows, anime" },
         textStyle = MaterialTheme.typography.titleMedium.copy(color = Color.White), singleLine = true, cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         keyboardOptions = KeyboardOptions(KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }), interactionSource = touch,
     ) { inner ->
         Row(
-            Modifier.clip(CircleShape).background(Tones.Fill).defaultMinSize(minHeight = 56.dp).padding(start = 18.dp, end = 4.dp),
+            Modifier.clip(CircleShape).background(Tones.Fill).border(if (typing) 1.5.dp else 1.dp, edge, CircleShape).defaultMinSize(minHeight = 56.dp).padding(start = 18.dp, end = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Search, null, tint = Tones.Muted)
@@ -266,8 +290,13 @@ private fun Field(model: SearchModel, modifier: Modifier, onSearch: () -> Unit) 
                 if (model.text.isEmpty()) Text("Movies, shows, anime", style = MaterialTheme.typography.titleMedium, color = Tones.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 inner()
             }
-            if (model.text.isNotEmpty()) IconButton({ model.type("") }) { Icon(Icons.Rounded.Close, "Clear", tint = Tones.Muted) }
-            else Box(Modifier.size(8.dp))
+            Box(Modifier.size(48.dp)) {
+                androidx.compose.animation.AnimatedVisibility(model.text.isNotEmpty(), enter = fadeIn(Motion.quick()) + scaleIn(Motion.quick(), .7f), exit = fadeOut(Motion.quick())) {
+                    IconButton(onClear) {
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(Tones.Fill), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Close, "Clear", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    }
+                }
+            }
         }
     }
 }
@@ -278,7 +307,7 @@ private fun SurpriseButton() {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.padding(vertical = 4.dp)) {
         SideButton("Surprise me", { open = true }, Modifier.fillMaxWidth(), Icons.Rounded.Casino)
-        DropdownMenu(open, { open = false }) {
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(Corners.Panel), containerColor = Tones.Panel, border = BorderStroke(1.dp, Tones.Line)) {
             listOf(Triple("Anything", null, Icons.Rounded.Casino), Triple("A movie", "movie", Icons.Outlined.Movie), Triple("A show", "tv", Icons.Outlined.Tv), Triple("An anime", "anime", Icons.Outlined.Animation))
                 .forEach { (name, type, icon) -> DropdownMenuItem({ Text(name) }, { open = false; surprise(type) }, leadingIcon = { Icon(icon, null) }) }
         }

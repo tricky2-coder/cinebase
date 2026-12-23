@@ -2,6 +2,7 @@
 
 package com.cinebase.mobile.player
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.Context
@@ -21,6 +22,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.CaptioningManager
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -32,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
@@ -45,6 +48,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.SubtitleView
+import com.cinebase.mobile.R
+import com.cinebase.mobile.ui.Motion
 import kotlin.math.roundToInt
 
 tailrec fun Context.activity(): ComponentActivity? = when (this) {
@@ -174,6 +179,9 @@ class VideoView(context: Context) : FrameLayout(context), Player.Listener {
     private val words = SubtitleView(context)
     private var player: ExoPlayer? = null
     private var raised = false
+    /** 0 = at the edge, 1 = above the buttons. */
+    private var lift = 0f
+    private var lifting: ValueAnimator? = null
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -182,7 +190,7 @@ class VideoView(context: Context) : FrameLayout(context), Player.Listener {
         addView(frame, full()); addView(shutter, full()); addView(words, full().apply { gravity = Gravity.TOP }) // centred, its margins would count twice
         val captions = context.getSystemService(CaptioningManager::class.java)
         if (captions?.isEnabled == true) words.setUserDefaultStyle()
-        else words.setStyle(CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null))
+        else words.setStyle(CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, runCatching { ResourcesCompat.getFont(context, R.font.inter_semibold) }.getOrNull()))
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
@@ -204,11 +212,23 @@ class VideoView(context: Context) : FrameLayout(context), Player.Listener {
     fun fill(on: Boolean) { frame.resizeMode = if (on) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }
 
     /** Above the buttons while they show. */
-    fun raise(on: Boolean) { if (raised != on) { raised = on; place() } }
+    fun raise(on: Boolean) {
+        if (raised == on) return
+        raised = on
+        lifting?.cancel()
+        lifting = ValueAnimator.ofFloat(lift, if (on) 1f else 0f).apply {
+            duration = Motion.NORMAL.toLong()
+            interpolator = PathInterpolator(.22f, 1f, .36f, 1f)
+            addUpdateListener { lift = it.animatedValue as Float; place() }
+            start()
+        }
+    }
+
+    /** Black until the first picture: what the last film left behind must not show. */
+    fun cover(on: Boolean) { shutter.visibility = if (on) VISIBLE else GONE }
 
     override fun onVideoSizeChanged(size: VideoSize) { if (size.width > 0 && size.height > 0) frame.setAspectRatio(size.width * size.pixelWidthHeightRatio / size.height) }
     override fun onCues(cues: CueGroup) = words.setCues(cues.cues)
-    override fun onRenderedFirstFrame() { shutter.visibility = GONE }
 
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) { super.onSizeChanged(w, h, oldW, oldH); place() }
 
@@ -222,7 +242,7 @@ class VideoView(context: Context) : FrameLayout(context), Player.Listener {
         // Margins, not the padding above: WebVTT lines count from the edge of the view and ignore that
         val strip = if (height > width) ((height - picture) / 2).toInt() else 0
         (words.layoutParams as LayoutParams).let {
-            val bottom = if (strip > 0) (strip - picture * .1f).toInt() else (height * if (raised) .25f else .04f).toInt()
+            val bottom = if (strip > 0) (strip - picture * .1f).toInt() else (height * .04f).let { low -> low + (maxOf(height * .25f, 116 * resources.displayMetrics.density) - low) * lift }.toInt()
             if (it.topMargin != strip || it.bottomMargin != bottom) { it.topMargin = strip; it.bottomMargin = bottom; words.post { words.requestLayout() } }
         }
     }

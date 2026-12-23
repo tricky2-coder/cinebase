@@ -1,10 +1,13 @@
 package com.cinebase.mobile.player
 
+import com.cinebase.core.model.ApiErrorBody
+import com.cinebase.core.network.ApiException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.SocketTimeoutException
 
 class PlayerLogicTest {
     @Test fun clockTimes() {
@@ -57,5 +60,13 @@ class PlayerLogicTest {
         assertEquals(10.0, partyTarget(10.0, playing = false, waiting = false, sinceMs = 2500), 1e-9)
         assertFalse(hasJumped(10.0, 10.3, 250, 1f)); assertTrue(hasJumped(10.0, 20.0, 250, 1f)); assertTrue(hasJumped(10.0, 5.0, 250, 1f))
         assertFalse(hasJumped(10.0, 13.0, 1000, 2f))
+    }
+
+    @Test fun whyThereIsNoStream() {
+        fun answer(status: Int, code: String = "http_error") = streamTrouble(ApiException(status, ApiErrorBody(code)))
+        assertNull("the server looked and has none", answer(502, "upstream_unavailable"))
+        assertEquals("something in between gave up", SLOW, answer(502)); assertEquals(SLOW, answer(504)); assertEquals(SLOW, streamTrouble(SocketTimeoutException()))
+        assertTrue(answer(503, "upstream_unavailable")!!.contains("busy"))
+        assertTrue(answer(401, "invalid_token") != null); assertTrue(answer(500, "server_error") != null)
     }
 }

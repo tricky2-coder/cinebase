@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,11 +65,13 @@ import com.cinebase.mobile.ui.GhostRow
 import com.cinebase.mobile.ui.LocalBottomBar
 import com.cinebase.mobile.ui.LocalSizes
 import com.cinebase.mobile.ui.Message
+import com.cinebase.mobile.ui.Motion
 import com.cinebase.mobile.ui.PosterRow
 import com.cinebase.mobile.ui.RowHeader
 import com.cinebase.mobile.ui.Tones
 import com.cinebase.mobile.ui.TopTenRow
 import com.cinebase.mobile.ui.WatchingCard
+import com.cinebase.mobile.ui.rowRest
 import kotlinx.coroutines.launch
 
 @Composable
@@ -83,9 +87,6 @@ fun HomeScreen() {
     LifecycleResumeEffect(vm) { vm.onReturn(); onPauseOrDispose { } }
     ScrollToTop { if (list.firstVisibleItemIndex > 4) list.scrollToItem(4); list.animateScrollToItem(0) }
 
-    val near = with(LocalDensity.current) { 96.dp.roundToPx() }
-    val scrolled by remember(list, near) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > near } }
-
     Box(Modifier.fillMaxSize()) {
         if (feed == null && vm.problem != null) Message("Home didn’t load", vm.problem, icon = Icons.Rounded.CloudOff, button = "Try again", onClick = { vm.load() })
         else {
@@ -94,28 +95,29 @@ fun HomeScreen() {
                 isRefreshing = vm.pulling, onRefresh = { vm.load(pull = true) }, state = pull,
                 indicator = {
                     PullToRefreshDefaults.Indicator(pull, vm.pulling, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 24.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant, color = Color.White)
+                        containerColor = Tones.Panel, color = Color.White)
                 },
             ) {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBar.current + 24.dp), userScrollEnabled = feed != null) {
                     if (feed == null) {
-                        item("ghost hero") { GhostHero() }
-                        items(2, key = { "ghost $it" }) { GhostRow() }
+                        item("ghost hero") { GhostHero(comeAndGo(moves = false)) }
+                        item("ghost watching") { Box(comeAndGo(moves = false).padding(top = GAP)) { GhostWatching() } }
+                        item("ghost row") { Box(comeAndGo(moves = false).padding(top = GAP)) { GhostRow() } }
                     } else {
-                        top(feed, vm) { list.firstVisibleItemIndex == 0 }
+                        top(feed, vm, list)
                         section("watching", vm.watching.isNotEmpty()) { Watching(vm.watching) { watchingMenu = it } }
                         section("mylist", vm.myList.isNotEmpty()) { PosterRow("My List", vm.myList, onHeader = { app.nav.page(Routes.MY_LIST) }) }
                         section("top10", feed.top10.isNotEmpty()) { TopTenRow("Top 10 Today", feed.top10) }
                         section("services", feed.providers.isNotEmpty()) { Services(feed.providers) }
                         items(vm.rows.drawable(), key = { "row:${it.key}" }, contentType = { "row" }) { row ->
                             LaunchedEffect(row.key, vm.round) { vm.near(row.key) }
-                            Box(Modifier.padding(top = GAP)) { HomeRow(row, row.chosen(vm.picked)) { choosing = row } }
+                            Box(comeAndGo().padding(top = GAP)) { HomeRow(row, row.chosen(vm.picked)) { choosing = row } }
                         }
                     }
                 }
             }
         }
-        TabTopBar(null, scrolled)
+        Bar(list)
     }
 
     watchingMenu?.let { item ->
@@ -134,13 +136,26 @@ fun HomeScreen() {
     }
 }
 
-private val GAP = 10.dp
+/** Above a row's title. The title's own 48 dp to touch add the rest of the space you see. */
+private val GAP = 14.dp
 
-private fun LazyListScope.section(key: String, shown: Boolean, content: @Composable () -> Unit) {
-    if (shown) item(key, contentType = key) { Box(Modifier.padding(top = GAP)) { content() } }
+/** Reads the scrolling by itself, so that the page around it is not composed again when the bar turns solid. */
+@Composable
+private fun Bar(list: LazyListState) {
+    val near = with(LocalDensity.current) { 96.dp.roundToPx() }
+    val scrolled by remember(list, near) { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > near } }
+    TabTopBar(null, scrolled)
 }
 
-private fun LazyListScope.top(feed: Feed, vm: HomeViewModel, inView: () -> Boolean) {
+/** Parts of the page fade in and out, and the ones below slide to their new place. */
+private fun LazyItemScope.comeAndGo(moves: Boolean = true) =
+    Modifier.animateItem(Motion.normal(), if (moves) Motion.normal() else null, Motion.quick())
+
+private fun LazyListScope.section(key: String, shown: Boolean, content: @Composable () -> Unit) {
+    if (shown) item(key, contentType = key) { Box(comeAndGo().padding(top = GAP)) { content() } }
+}
+
+private fun LazyListScope.top(feed: Feed, vm: HomeViewModel, list: LazyListState) {
     item("hero", contentType = "hero") {
         if (feed.hero.isEmpty()) Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TOP_BAR))
         else {
@@ -151,18 +166,22 @@ private fun LazyListScope.top(feed: Feed, vm: HomeViewModel, inView: () -> Boole
             val life by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
             val resumed = life == Lifecycle.State.RESUMED
             val moves = remember(resumed) { context.movesAllowed() }
-            val seen by remember { derivedStateOf(inView) }
+            val seen by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 } }
             val covered = app.profileSheet || app.menuFor != null || app.addToListFor != null
-            Hero(feed.hero, active = resumed && seen && !covered && !calm && moves, snow = feed.christmas && snow && !calm && moves)
+            val still = calm || !moves
+            Hero(
+                feed.hero, active = resumed && seen && !covered && !still, still = still, snow = feed.christmas && snow && !still,
+                scrolled = { if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else 0 }, modifier = comeAndGo(moves = false),
+            )
         }
     }
-    vm.hint?.let { text -> item("hint", contentType = "hint") { Hint(text) { vm.load() } } }
+    vm.hint?.let { text -> item("hint", contentType = "hint") { Hint(text, comeAndGo()) { vm.load() } } }
 }
 
 @Composable
-private fun Hint(text: String, onRetry: () -> Unit) {
+private fun Hint(text: String, modifier: Modifier, onRetry: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Try again", onClick = onRetry).heightIn(min = 48.dp).padding(horizontal = LocalSizes.current.margin, vertical = 8.dp),
+        modifier.fillMaxWidth().clickable(onClickLabel = "Try again", onClick = onRetry).heightIn(min = 48.dp).padding(horizontal = LocalSizes.current.margin, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(Icons.Rounded.CloudOff, null, tint = Tones.Muted, modifier = Modifier.size(18.dp))
@@ -183,7 +202,7 @@ private fun Watching(items: List<CatalogItem>, onMenu: (CatalogItem) -> Unit) {
     }
     Column {
         RowHeader("Continue Watching", onClick = { app.nav.page(Routes.HISTORY) })
-        LazyRow(state = state, contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(sizes.gap)) {
+        LazyRow(state = state, flingBehavior = rowRest(state), contentPadding = PaddingValues(horizontal = sizes.margin), horizontalArrangement = Arrangement.spacedBy(sizes.gap)) {
             items(items.distinctBy { it.key }, key = { it.key }, contentType = { "watching" }) { item -> WatchingCard(item, Modifier.animateItem(), onLongClick = { onMenu(item) }) }
         }
     }

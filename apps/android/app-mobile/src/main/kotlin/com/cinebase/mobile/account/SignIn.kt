@@ -84,31 +84,29 @@ fun SignInScreen(container: MobileContainer) {
     // The button stays in view above the keyboard, also on small phones
     LaunchedEffect(inPassword, typing, scroll.maxValue, error) { if (inPassword && typing > 0) scroll.animateScrollTo(scroll.maxValue) }
 
-    val theme = LocalCineTheme.current
-    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to theme.accent.copy(alpha = .16f), .5f to Color.Transparent)).safeDrawingPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().ambient().safeDrawingPadding()) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(scroll).heightIn(min = maxHeight).padding(horizontal = 24.dp, vertical = 20.dp),
-            Arrangement.spacedBy(14.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+            Arrangement.Center, Alignment.CenterHorizontally,
         ) {
-            Text("CB", Modifier.semantics { contentDescription = "CineBase" }, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 56.sp, lineHeight = 60.sp, fontWeight = FontWeight.Black, letterSpacing = (-4).sp), color = theme.accent)
-            Text("Sign in", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-            Text("Use the account you have on the website.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.bodyMedium, color = Tones.Muted, textAlign = TextAlign.Center)
+            Mark(76.dp)
+            Text("Welcome to CineBase", Modifier.padding(top = 24.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+            Text("Sign in with the account you use on the website.", Modifier.padding(top = 6.dp, bottom = 28.dp), style = MaterialTheme.typography.bodyMedium, color = Tones.Muted, textAlign = TextAlign.Center)
             val field = Modifier.widthIn(max = 420.dp).fillMaxWidth()
-            OutlinedTextField(
-                username, { username = it; error = null }, field.fillsIn(AutofillType.Username) { username = it }, label = { Text("Username") }, singleLine = true, isError = error != null, shape = RoundedCornerShape(12.dp),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { passwordField.requestFocus() }),
+            Field(
+                username, { username = it; error = null }, "Username", field.fillsIn(AutofillType.Username) { username = it }, wrong = error != null,
+                options = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                actions = KeyboardActions(onNext = { passwordField.requestFocus() }),
             )
-            OutlinedTextField(
-                password, { password = it; error = null }, field.focusRequester(passwordField).onFocusChanged { inPassword = it.isFocused }.fillsIn(AutofillType.Password) { password = it },
-                label = { Text("Password") }, singleLine = true, isError = error != null, shape = RoundedCornerShape(12.dp),
-                visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = { IconButton(onClick = { shown = !shown }) { Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (shown) "Hide password" else "Show password", tint = Tones.Muted) } },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-            )
-            error?.let { Text(it, field.announce(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-            MainButton(if (busy) "Signing in…" else "Sign in", ::submit, field, icon = null, enabled = !busy)
+            Spacer(Modifier.height(12.dp))
+            Field(
+                password, { password = it; error = null }, "Password", field.focusRequester(passwordField).onFocusChanged { inPassword = it.isFocused }.fillsIn(AutofillType.Password) { password = it },
+                wrong = error != null, visual = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+                options = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                actions = KeyboardActions(onDone = { submit() }),
+            ) { IconButton(onClick = { shown = !shown }) { Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (shown) "Hide password" else "Show password", tint = Tones.Muted) } }
+            Problem(error, field.padding(top = 12.dp))
+            MainButton(if (busy) "Signing in…" else "Sign in", ::submit, field.padding(top = 20.dp), icon = null, enabled = !busy)
         }
     }
 }

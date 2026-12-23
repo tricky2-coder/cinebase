@@ -35,6 +35,8 @@ import com.cinebase.mobile.*
 import com.cinebase.mobile.R
 import com.cinebase.mobile.ui.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import androidx.compose.animation.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.selection.selectable
 import java.time.LocalDate
@@ -77,16 +79,19 @@ fun CalendarScreen() {
     val month = remember(day.year, day.month, locale) { DateTimeFormatter.ofPattern("LLLL yyyy", locale).format(day).replaceFirstChar { it.titlecase(locale) } }
 
     fun go(i: Int) { scope.launch { if (kotlin.math.abs(i - pager.currentPage) > 3) pager.scrollToPage(i) else pager.animateScrollToPage(i) } }
-    // Keeps the chosen day in the middle
+    // Keeps the chosen day in the middle. It is already there when the page opens; later the strip glides
+    var placed by remember { mutableStateOf(false) }
     LaunchedEffect(pager.targetPage) {
-        val info = strip.layoutInfo
-        val w = info.visibleItemsInfo.firstOrNull()?.size ?: return@LaunchedEffect
-        strip.animateScrollToItem(pager.targetPage, -(info.viewportEndOffset + info.viewportStartOffset - w) / 2)
+        val info = snapshotFlow { strip.layoutInfo }.first { it.visibleItemsInfo.isNotEmpty() }
+        val w = info.visibleItemsInfo.first().size
+        val middle = -(info.viewportEndOffset + info.viewportStartOffset - w) / 2
+        if (placed) strip.animateScrollToItem(pager.targetPage, middle) else strip.scrollToItem(pager.targetPage, middle)
+        placed = true
     }
     PageFrame(month, actions = { if (pager.targetPage != todayAt) TextButton(onClick = { go(todayAt) }) { Text("Today", color = Color.White) } }) {
         Column {
             LazyRow(state = strip, contentPadding = PaddingValues(horizontal = LocalSizes.current.margin), horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                items(CalendarModel.DAYS, key = { it }) { i -> DayButton(vm.first.plusDays(i.toLong()), i == pager.targetPage, i == todayAt, locale) { go(i) } }
+                items(CalendarModel.DAYS, key = { it }, contentType = { "day" }) { i -> DayButton(vm.first.plusDays(i.toLong()), i == pager.targetPage, i == todayAt, locale) { go(i) } }
             }
             HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), key = { it }, beyondViewportPageCount = 0) { i ->
                 val at = vm.first.plusDays(i.toLong())
@@ -99,11 +104,14 @@ fun CalendarScreen() {
 
 @Composable
 private fun DayButton(day: LocalDate, on: Boolean, today: Boolean, locale: java.util.Locale, onClick: () -> Unit) {
-    val ink = if (on) Tones.OnMain else Color.White
+    val touch = rememberTouch()
+    val main = Tones.Main
+    val back by animateColorAsState(if (on) main else if (today) Color.White.copy(alpha = .2f) else Tones.Fill, Motion.quick(), label = "day")
+    val ink by animateColorAsState(if (on) Tones.OnMain else Color.White, Motion.quick(), label = "ink")
     val spoken = remember(day, locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale).format(day) }
     Column(
-        Modifier.widthIn(min = 54.dp).heightIn(min = 60.dp).clip(RoundedCornerShape(14.dp)).background(if (on) Tones.Main else if (today) Color.White.copy(alpha = .16f) else Color.Transparent)
-            .selectable(on, role = Role.Tab, onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp).clearAndSetSemantics { contentDescription = if (today) "Today, $spoken" else spoken; selected = on; onClick { onClick(); true } },
+        Modifier.press(touch).widthIn(min = 54.dp).heightIn(min = 60.dp).clip(RoundedCornerShape(Corners.Panel)).drawBehind { drawRect(back) }
+            .selectable(on, touch, ripple(), role = Role.Tab, onClick = onClick).padding(horizontal = 6.dp, vertical = 8.dp).clearAndSetSemantics { contentDescription = if (today) "Today, $spoken" else spoken; selected = on; onClick { onClick(); true } },
         Arrangement.Center, Alignment.CenterHorizontally,
     ) {
         Text(if (today) "Today" else day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale), style = MaterialTheme.typography.labelMedium, color = ink.copy(alpha = .7f), maxLines = 1)
@@ -113,13 +121,13 @@ private fun DayButton(day: LocalDate, on: Boolean, today: Boolean, locale: java.
 
 @Composable
 private fun Day(state: Loadable<CalendarDay>?, again: () -> Unit) {
-    val day = state?.data
-    if (day == null) {
-        if (state?.error != null) Message("The calendar didn’t load", state.error?.friendly(), Modifier.verticalScroll(rememberScrollState()), Icons.Rounded.CloudOff, "Try again", again) else Loading()
-        return
-    }
+    Stages(state ?: Loadable.loading(), { Blank("The calendar didn’t load", state?.error?.friendly(), Icons.Rounded.CloudOff, "Try again", again) }) { ComesOut(it, again) }
+}
+
+@Composable
+private fun ComesOut(day: CalendarDay, again: () -> Unit) {
     if (day.movies?.isEmpty() == true && day.shows?.isEmpty() == true && day.anime?.isEmpty() == true) {
-        Message("Nothing comes out on this day", "Try the days around it.", Modifier.verticalScroll(rememberScrollState()), Icons.Rounded.Event)
+        Blank("Nothing comes out on this day", "Try the days around it.", Icons.Rounded.Event)
         return
     }
     LazyVerticalGrid(GridCells.Adaptive(300.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalBottomBar.current + 24.dp)) {
@@ -146,10 +154,10 @@ private fun AiringRow(airing: Airing) {
     val time = remember(item.airingAt) { item.airingAt?.let { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date((it * 1000).toLong())) } }
     Row(
         Modifier.fillMaxWidth().combinedClickable(onLongClickLabel = "More", onLongClick = { haptics.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); app.menuFor = item }) { app.nav.title(item) }
-            .padding(horizontal = LocalSizes.current.margin, vertical = 7.dp),
+            .padding(horizontal = LocalSizes.current.margin, vertical = 8.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
-        Picture(Pictures.face(item.posterUrl), null, Modifier.size(58.dp, 87.dp).clip(RoundedCornerShape(8.dp)))
+        Picture(Pictures.face(item.posterUrl), null, Modifier.size(58.dp, 87.dp).clip(RoundedCornerShape(Corners.Small)))
         Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
             Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             airing.what().takeIf { it.isNotEmpty() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tones.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis) }

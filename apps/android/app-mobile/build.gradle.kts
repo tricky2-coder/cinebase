@@ -31,6 +31,8 @@ android {
             manifestPlaceholders["cleartext"] = "false"
             isMinifyEnabled = true
             isShrinkResources = true
+            // Signed like the debug build, so either installs over the other and keeps the sign-in. Needs a key of its own before it goes to a store.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "../app-tv/proguard-rules.pro")
         }
     }

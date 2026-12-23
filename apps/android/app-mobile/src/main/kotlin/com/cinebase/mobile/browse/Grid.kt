@@ -1,6 +1,8 @@
 package com.cinebase.mobile.browse
 
 import android.os.SystemClock
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,14 +24,16 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cinebase.core.data.Loadable
@@ -37,8 +41,10 @@ import com.cinebase.core.model.CatalogItem
 import com.cinebase.core.model.ItemsPage
 import com.cinebase.mobile.ui.Ghost
 import com.cinebase.mobile.ui.LocalSizes
+import com.cinebase.mobile.ui.Motion
 import com.cinebase.mobile.ui.PosterCard
 import com.cinebase.mobile.ui.SideButton
+import com.cinebase.mobile.ui.Tones
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -170,13 +176,30 @@ internal fun LazyGridScope.ghosts(count: Int) = items(count, contentType = { "gh
     Ghost(Modifier.fillMaxWidth().aspectRatio(2f / 3f), RoundedCornerShape(LocalSizes.current.radius))
 }
 
+/** A new answer starts at the top, in the same frame as its first cards. [answer] null: it isn’t here yet. */
+@Composable
+internal fun TopOnNew(at: LazyGridState, answer: String?) {
+    val shown = rememberSaveable { mutableStateOf(answer) }
+    SideEffect { if (answer != null && answer != shown.value) { shown.value = answer; at.requestScrollToItem(0) } }
+}
+
+/** What is asked for, once its cards are the ones on the screen. */
+internal val GridState.answer: String? get() = if (page > 0 && !stale) query.toString() else null
+
+/** Old cards step back while the new ones are on their way, and the new ones come up from there. */
+@Composable
+internal fun Modifier.waiting(on: Boolean): Modifier {
+    val alpha = animateFloatAsState(if (on) .4f else 1f, if (on) tween(Motion.NORMAL, delayMillis = 80, easing = Motion.Ease) else Motion.page(), label = "waiting")
+    return graphicsLayer { this.alpha = alpha.value }
+}
+
 /** Under the last card: more is coming, or it didn’t. */
 internal fun LazyGridScope.ending(s: GridState, onRetry: () -> Unit) {
     if (s.isDone || s.page == 0) return
     item(key = "end", span = wholeLine, contentType = "end") {
         Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 72.dp).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
             if (s.error != null) SideButton("Couldn’t load more. Try again", onRetry, icon = Icons.Rounded.Refresh)
-            else CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
+            else CircularProgressIndicator(Modifier.size(28.dp), color = Tones.Main, strokeWidth = 3.dp)
         }
     }
 }
@@ -202,7 +225,7 @@ internal fun Refreshable(refreshing: Boolean, onRefresh: () -> Unit, modifier: M
     val busy = refreshing || held
     PullToRefreshBox(
         busy, { held = true; onRefresh() }, modifier.fillMaxSize(), state,
-        indicator = { PullToRefreshDefaults.Indicator(state, busy, Modifier.align(Alignment.TopCenter).padding(top = top)) },
+        indicator = { PullToRefreshDefaults.Indicator(state, busy, Modifier.align(Alignment.TopCenter).padding(top = top), containerColor = Tones.Panel, color = Tones.Main) },
         content = content,
     )
 }

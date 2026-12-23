@@ -6,7 +6,7 @@ name: Apple apps
 on:
   push:
     branches: [ios-ipad-and-apple-tv]
-    paths-ignore: ['**.md', 'apps/apple/Screenshots/**', '.github/workflows/**']
+    paths-ignore: ['**.md', 'apps/apple/Screenshots/**', '.github/workflows/apple-files.yml']
   workflow_dispatch:
 
 permissions:
@@ -59,9 +59,18 @@ jobs:
       - name: Build
         working-directory: apps/apple
         run: |
-          xcodebuild build-for-testing -project CineBase.xcodeproj -scheme ${{ matrix.scheme }} \
-            -destination "platform=${{ matrix.platform }} Simulator,id=$SIMULATOR" -derivedDataPath build \
-            COMPILER_INDEX_STORE_ENABLE=NO > build.log 2>&1
+          build() {
+            xcodebuild build-for-testing -project CineBase.xcodeproj -scheme ${{ matrix.scheme }} \
+              -destination "platform=${{ matrix.platform }} Simulator,id=$SIMULATOR" -derivedDataPath build \
+              COMPILER_INDEX_STORE_ENABLE=NO > build.log 2>&1
+          }
+          build && exit 0
+          grep -q "Unable to find a device" build.log || exit 1
+          # Now and then a Mac starts without its simulators: start their service again and try once more
+          echo "::warning title=${{ matrix.name }}: no simulator at first::$(xcodebuild -version | tr '\n' ' ') $(xcrun simctl list devices | grep "$SIMULATOR")"
+          killall -9 com.apple.CoreSimulator.CoreSimulatorService || true
+          sleep 10; xcrun simctl boot "$SIMULATOR" || true; xcrun simctl bootstatus "$SIMULATOR" || true
+          build
       - name: Test
         working-directory: apps/apple
         env:

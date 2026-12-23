@@ -117,6 +117,7 @@
     pv.hidden = true;
     pv.innerHTML =
       '<div class="pv-inner">' +
+        '<img class="pv-tint" alt="" aria-hidden="true">' +
         '<div class="pv-media">' +
           '<img class="pv-bg-fill" alt="" hidden>' +
           '<img class="pv-bg on" alt="">' +
@@ -134,6 +135,7 @@
         '</div>' +
       '</div>';
 
+    const tintImg = pv.querySelector('.pv-tint');
     const mediaEl = pv.querySelector('.pv-media');
     const bgFill = pv.querySelector('.pv-bg-fill');
     const bgImg = pv.querySelector('.pv-bg');
@@ -154,16 +156,19 @@
         if (p) bgFill.src = url;
       };
       if (bgImg.getAttribute('src') === url) {
+        if (tintImg.getAttribute('src') !== url) tintImg.src = url;
         syncPortrait(bgImg.naturalWidth ? bgImg.naturalHeight > bgImg.naturalWidth * 1.05 : knownPortrait);
         bgImg.classList.add('on');
         return;
       }
       bgImg.onload = () => {
         if (latestUrl !== url) return;
+        tintImg.src = url;
         syncPortrait(bgImg.naturalHeight > bgImg.naturalWidth * 1.05);
         bgImg.classList.add('on');
       };
       syncPortrait(knownPortrait);
+      tintImg.src = url;
       bgImg.src = url;
       if (bgImg.complete && bgImg.naturalWidth) {
         syncPortrait(bgImg.naturalHeight > bgImg.naturalWidth * 1.05);

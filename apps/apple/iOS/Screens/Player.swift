@@ -35,25 +35,39 @@ struct PlayerBody: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     @Environment(Preferences.self) private var preferences
+    @State private var buttons = PlayerButtons()
 
     var body: some View {
         ZStack {
             switch model.phase {
             case .finding: finding
-            case .app: AppPlayer(model: model).ignoresSafeArea()
+            case .app: AppPlayer(model: model, buttons: buttons).ignoresSafeArea()
             case .web(let url): WebPlayer(url: url) { model.webReported(event: $0.event, time: $0.time, length: $0.length, season: $0.season, episode: $0.episode) }.id(url).ignoresSafeArea()
             case .failed(let why): failed(why)
             }
             if model.phase == .app, let line = model.line { SubtitleLine(text: line) }
+            if isApp { options }
             PartyNotice(party: model.party)
             if model.party.showsInvite, let link = model.party.link { InviteCard(party: model.party, link: link) }
             VStack { bar; Spacer(); bottom }.padding(.horizontal, 18).padding(.vertical, 12)
         }
         .statusBarHidden()
-        .accessibilityIdentifier("player")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("player")
     }
 
     private var isApp: Bool { model.phase == .app }
+
+    /// Below the volume, where the system has nothing
+    private var options: some View {
+        OptionsButton(model: model, buttons: buttons)
+            .frame(width: 44, height: 44)
+            .opacity(buttons.shown ? 1 : 0).animation(.easeOut(duration: 0.2), value: buttons.shown)
+            .allowsHitTesting(buttons.shown).accessibilityHidden(!buttons.shown)
+            .padding(.trailing, 21).padding(.top, UIDevice.current.userInterfaceIdiom == .pad ? 86 : 59)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .onAppear { buttons.isPlaying = { [weak model] in model?.player.timeControlStatus == .playing }; buttons.menu(open: false) }
+            .onDisappear { buttons.stop() }
+    }
 
     /// The system's player brings its own close button; the others need one
     private var bar: some View {
@@ -181,11 +195,113 @@ struct SubtitleLine: View {
     }
 }
 
+/// Our own button in the system's player comes and goes with a tap, like the system's buttons do
+@MainActor @Observable
+final class PlayerButtons {
+    private(set) var shown = true
+    @ObservationIgnored var isPlaying: @MainActor () -> Bool = { true }
+    @ObservationIgnored private let after: Duration
+    @ObservationIgnored private let stays: (@MainActor () -> Bool)?
+    @ObservationIgnored private var menuIsOpen = false
+    @ObservationIgnored private var hiding: Task<Void, Never>?
+    @ObservationIgnored private var shownAt = Date.now
+
+    init(after: Duration = .seconds(3), stays: (@MainActor () -> Bool)? = nil) { self.after = after; self.stays = stays }
+
+    /// The system hides its buttons a little earlier than we do: a late tap brings them back, so it must not hide ours
+    func tapped() { if !shown || Date.now.timeIntervalSince(shownAt) > 2 { show() } else { hiding?.cancel(); shown = false } }
+    func show() { shownAt = .now; if !shown { shown = true }; hideSoon() }
+    func menu(open: Bool) { menuIsOpen = open; if !open { show() } }
+    func stop() { hiding?.cancel() }
+
+    /// Whoever moves from button to button with VoiceOver or a switch needs it to stay
+    private func mustStay() -> Bool {
+        if let stays { return stays() }
+        #if DEBUG
+        if Frames.isOn { return true } // on the test computers finding the button can take longer than it stays
+        #endif
+        return UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+    }
+    /// Not while the film is paused or the menu is open; it looks again a little later
+    private func hideSoon() {
+        hiding?.cancel()
+        let wait = self.after
+        hiding = Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: wait)
+                guard let self, !Task.isCancelled else { return }
+                if self.menuIsOpen || !self.isPlaying() || self.mustStay() { continue }
+                self.shown = false
+                return
+            }
+        }
+    }
+}
+
+/// Subtitles, episodes, watch party and the other players. It lies above the system's player, not inside it: in there the
+/// player's own gestures come first.
+struct OptionsButton: UIViewRepresentable {
+    let model: PlayerModel
+    let buttons: PlayerButtons
+
+    func makeUIView(context: Context) -> MenuButton {
+        var look: UIButton.Configuration
+        if #available(iOS 26, *) { look = .glass() } else { look = .filled(); look.baseBackgroundColor = UIColor(white: 0.15, alpha: 0.75) }
+        look.image = UIImage(systemName: "slider.horizontal.3"); look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        look.baseForegroundColor = .white; look.cornerStyle = .capsule; look.contentInsets = .zero
+        let b = MenuButton(frame: .zero)
+        b.configuration = look
+        b.showsMenuAsPrimaryAction = true; b.accessibilityLabel = "Subtitles, episodes and watch party"; b.accessibilityIdentifier = "options"
+        b.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak model] done in MainActor.assumeIsolated { done(model.map(OptionsButton.menu) ?? []) } }])
+        b.opened = { [weak buttons] open in buttons?.menu(open: open) }
+        #if DEBUG
+        if Frames.isOn { b.countForTests() }
+        #endif
+        return b
+    }
+    func updateUIView(_ b: MenuButton, context: Context) {}
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MenuButton, context: Context) -> CGSize? { CGSize(width: 44, height: 44) }
+
+    static func menu(_ m: PlayerModel) -> [UIMenuElement] {
+        var out: [UIMenuElement] = []
+        if !m.subtitles.isEmpty {
+            let off = UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }
+            out.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: [off] + m.subtitles.map { s in UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) } }))
+        }
+        if m.party.isOn {
+            let who = UIAction(title: m.party.people.map(\.name).formatted(), attributes: .disabled) { _ in }
+            let invite = UIAction(title: "Invite", image: UIImage(systemName: "square.and.arrow.up")) { _ in m.party.showsInvite = true }
+            let leave = UIAction(title: "Leave", image: UIImage(systemName: "rectangle.portrait.and.arrow.right")) { _ in m.party.leave() }
+            let end = UIAction(title: "End for everyone", image: UIImage(systemName: "xmark"), attributes: .destructive) { _ in m.party.endForAll() }
+            out.append(UIMenu(title: "Watch party", image: UIImage(systemName: "person.2.wave.2"), children: [who, invite, leave] + (m.party.isMine ? [end] : [])))
+        } else { out.append(UIAction(title: "Start a watch party", image: UIImage(systemName: "person.2.wave.2")) { _ in Task { await m.startParty() } }) }
+        if let n = m.next { out.append(UIAction(title: "Next episode", image: UIImage(systemName: "forward.end")) { _ in m.play(n.s, n.e) }) }
+        if let p = m.previous { out.append(UIAction(title: "Previous episode", image: UIImage(systemName: "backward.end")) { _ in m.play(p.s, p.e) }) }
+        if !m.webOptions.isEmpty { out.append(UIMenu(title: "Web players", image: UIImage(systemName: "server.rack"), children: m.webOptions.map { o in UIAction(title: o.label) { _ in m.useWeb(o) } })) }
+        return out
+    }
+
+    final class MenuButton: UIButton {
+        var opened: ((Bool) -> Void)?
+        override func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+            super.contextMenuInteraction(i, willDisplayMenuFor: c, animator: animator); opened?(true); timesOpened += 1; tell()
+        }
+        override func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+            super.contextMenuInteraction(i, willEndFor: c, animator: animator); opened?(false)
+        }
+        /// For the tests: whether a finger arrived here at all, and whether the menu came
+        private var counts = false, touches = 0, timesOpened = 0
+        func countForTests() { counts = true; tell(); addAction(UIAction { [weak self] _ in self?.touches += 1; self?.tell() }, for: .touchDown) }
+        private func tell() { if counts { accessibilityValue = "touched \(touches), opened \(timesOpened)" } }
+    }
+}
+
 /// The player of iOS itself: gestures, picture in picture, AirPlay, speed, all as people know them
 struct AppPlayer: UIViewControllerRepresentable {
     let model: PlayerModel
+    let buttons: PlayerButtons
 
-    func makeCoordinator() -> Coordinator { Coordinator(model) }
+    func makeCoordinator() -> Coordinator { Coordinator(buttons) }
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let c = AVPlayerViewController()
         c.player = model.player
@@ -193,77 +309,23 @@ struct AppPlayer: UIViewControllerRepresentable {
         c.canStartPictureInPictureAutomaticallyFromInline = true
         c.updatesNowPlayingInfoCenter = true
         c.delegate = context.coordinator
-        var look: UIButton.Configuration
-        if #available(iOS 26, *) { look = .glass() } else { look = .filled(); look.baseBackgroundColor = UIColor(white: 0.15, alpha: 0.75) }
-        look.image = UIImage(systemName: "slider.horizontal.3"); look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-        look.baseForegroundColor = .white; look.cornerStyle = .capsule; look.contentInsets = .zero
-        let options = UIButton(configuration: look)
-        options.showsMenuAsPrimaryAction = true; options.accessibilityLabel = "Subtitles, episodes and watch party"; options.accessibilityIdentifier = "options"
-        options.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak model] done in MainActor.assumeIsolated { done(model.map(Coordinator.menu) ?? []) } }])
-        options.translatesAutoresizingMaskIntoConstraints = false
-        context.coordinator.bar = options
-        context.coordinator.attach(to: c)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        tap.cancelsTouchesInView = false; tap.delegate = context.coordinator
+        c.view.addGestureRecognizer(tap)
         return c
     }
     func updateUIViewController(_ c: AVPlayerViewController, context: Context) {}
 
     @MainActor final class Coordinator: NSObject, AVPlayerViewControllerDelegate, UIGestureRecognizerDelegate {
-        let model: PlayerModel
-        var bar: UIView?
-        private var hiding: Task<Void, Never>?
-        private var shownAt = Date.now
-        init(_ model: PlayerModel) { self.model = model }
+        private let buttons: PlayerButtons
+        init(_ buttons: PlayerButtons) { self.buttons = buttons }
 
         /// Picture in picture goes on from this screen; closing it would end the film
         nonisolated func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(_ c: AVPlayerViewController) -> Bool { false }
 
-        /// Our button comes and goes with a tap, like the system's. It sits below the volume, where the system has nothing.
-        func attach(to c: AVPlayerViewController) {
-            guard let bar else { return }
-            c.view.addSubview(bar)
-            let down: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 108 : 81
-            NSLayoutConstraint.activate([bar.trailingAnchor.constraint(equalTo: c.view.safeAreaLayoutGuide.trailingAnchor, constant: -21), bar.centerYAnchor.constraint(equalTo: c.view.safeAreaLayoutGuide.topAnchor, constant: down), bar.widthAnchor.constraint(equalToConstant: 44), bar.heightAnchor.constraint(equalToConstant: 44)])
-            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-            tap.cancelsTouchesInView = false; tap.delegate = self
-            c.view.addGestureRecognizer(tap)
-            hideSoon()
-        }
-        /// The system hides its buttons a little earlier than we do: a late tap brings them back, so it must not hide ours
-        @objc private func tapped() { set(bar?.alpha == 0 || Date.now.timeIntervalSince(shownAt) > 2) }
-        private func set(_ on: Bool) {
-            UIView.animate(withDuration: 0.2) { self.bar?.alpha = on ? 1 : 0 }
-            if on { shownAt = .now; hideSoon() } else { hiding?.cancel() }
-        }
-        private func hideSoon() {
-            hiding?.cancel()
-            // Whoever moves from button to button with VoiceOver or a switch needs it to stay
-            if UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning { return }
-            #if DEBUG
-            if Frames.isOn { return } // on the test computers finding the button can take longer than it stays
-            #endif
-            hiding = Task { [weak self] in try? await Task.sleep(for: .seconds(3)); if !Task.isCancelled, self?.model.player.timeControlStatus == .playing { self?.set(false) } }
-        }
+        @objc func tapped() { buttons.tapped() }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view is UIControl) }
-
-        static func menu(_ m: PlayerModel) -> [UIMenuElement] {
-            var out: [UIMenuElement] = []
-            if !m.subtitles.isEmpty {
-                let off = UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }
-                out.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: [off] + m.subtitles.map { s in UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) } }))
-            }
-            if m.party.isOn {
-                let who = UIAction(title: m.party.people.map(\.name).formatted(), attributes: .disabled) { _ in }
-                let invite = UIAction(title: "Invite", image: UIImage(systemName: "square.and.arrow.up")) { _ in m.party.showsInvite = true }
-                let leave = UIAction(title: "Leave", image: UIImage(systemName: "rectangle.portrait.and.arrow.right")) { _ in m.party.leave() }
-                let end = UIAction(title: "End for everyone", image: UIImage(systemName: "xmark"), attributes: .destructive) { _ in m.party.endForAll() }
-                out.append(UIMenu(title: "Watch party", image: UIImage(systemName: "person.2.wave.2"), children: [who, invite, leave] + (m.party.isMine ? [end] : [])))
-            } else { out.append(UIAction(title: "Start a watch party", image: UIImage(systemName: "person.2.wave.2")) { _ in Task { await m.startParty() } }) }
-            if let n = m.next { out.append(UIAction(title: "Next episode", image: UIImage(systemName: "forward.end")) { _ in m.play(n.s, n.e) }) }
-            if let p = m.previous { out.append(UIAction(title: "Previous episode", image: UIImage(systemName: "backward.end")) { _ in m.play(p.s, p.e) }) }
-            if !m.webOptions.isEmpty { out.append(UIMenu(title: "Web players", image: UIImage(systemName: "server.rack"), children: m.webOptions.map { o in UIAction(title: o.label) { _ in m.useWeb(o) } })) }
-            return out
-        }
     }
 }
 

@@ -57,6 +57,21 @@ final class LogicTests: XCTestCase {
         XCTAssertGreaterThan(color.0, 200, "the picture was not drawn"); XCTAssertLessThan(color.1, 90)
         window.isHidden = true
     }
+    @MainActor private final class Now { var playing = true, needed = false }
+    /// The player's own button: it goes by itself, but not while somebody still needs it
+    @MainActor func testPlayerButtonComesAndGoes() async throws {
+        let now = Now()
+        let b = PlayerButtons(after: .milliseconds(150)) { now.needed }
+        b.isPlaying = { now.playing }
+        func later() async throws { try await Task.sleep(for: .milliseconds(700)) }
+        b.show(); XCTAssertTrue(b.shown); try await later(); XCTAssertFalse(b.shown, "stays while the film runs")
+        b.tapped(); XCTAssertTrue(b.shown, "a tap does not bring it back"); b.tapped(); XCTAssertFalse(b.shown, "a second tap does not hide it")
+        b.tapped(); b.menu(open: true); try await later(); XCTAssertTrue(b.shown, "hides while its menu is open")
+        b.menu(open: false); XCTAssertTrue(b.shown); try await later(); XCTAssertFalse(b.shown, "stays after its menu")
+        now.playing = false; b.tapped(); try await later(); XCTAssertTrue(b.shown, "hides while the film is paused")
+        now.playing = true; try await later(); XCTAssertFalse(b.shown, "stays for good after a pause")
+        now.needed = true; b.tapped(); try await later(); XCTAssertTrue(b.shown, "hides from somebody with VoiceOver"); b.stop()
+    }
     func testSubtitles() {
         let s = Subtitles("WEBVTT\r\n\r\n1\r\n00:00:01.000 --> 00:00:03.500 line:90%\r\n<i>Hello</i> &amp; welcome\r\nback\r\n\r\n01:02.000 --> 01:04.000\nLater\n")
         XCTAssertEqual(s.cues.count, 2); XCTAssertNil(s.text(at: 0.5)); XCTAssertEqual(s.text(at: 2), "Hello & welcome\nback"); XCTAssertNil(s.text(at: 3.6)); XCTAssertEqual(s.text(at: 63), "Later")

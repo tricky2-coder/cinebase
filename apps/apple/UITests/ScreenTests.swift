@@ -88,13 +88,15 @@ final class ScreenTests: XCTestCase {
             let began = Date.now; var looked = 0.0; defer { times.append(String(format: "%.0f+%.0f s", looked, Date.now.timeIntervalSince(began) - looked)) }
             var all: [Found] = [], whole = CGRect.zero
             func walk(_ s: any XCUIElementSnapshot) {
-                if s.elementType == .button, s.frame.width > 0 { all.append((s.identifier + " " + s.label, s.frame)) }
+                if s.elementType == .button, s.frame.width > 0 { let v = s.value as? String ?? ""; all.append((s.identifier + " " + s.label + (v.isEmpty ? "" : " (\(v))"), s.frame)) }
                 for c in s.children { walk(c) }
             }
             if let s = try? app.snapshot() { whole = s.frame; walk(s) }
             looked = Date.now.timeIntervalSince(began)
             if !all.isEmpty { seen = all.map { "\($0.name.trimmingCharacters(in: .whitespaces)) \(Int($0.frame.midX)),\(Int($0.frame.midY))" } }
-            var hit = all.first { b in names.contains { b.name.hasPrefix($0 + " ") } } ?? all.first { b in names.contains { b.name.lowercased().contains($0) } }
+            var hit = all.first { b in names.contains { b.name.hasPrefix($0 + " ") } }
+            // Only for closing: the system names its own button for subtitles "Legible Options"
+            if hit == nil, orCorner { hit = all.first { b in names.contains { b.name.lowercased().contains($0) } } }
             if hit == nil, orCorner, turn > 3 { hit = all.filter { $0.frame.midY < whole.minY + 160 }.min { $0.frame.minX < $1.frame.minX } }
             if let hit {
                 app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: hit.frame.midX - whole.minX, dy: hit.frame.midY - whole.minY)).tap()
@@ -169,6 +171,9 @@ final class ScreenTests: XCTestCase {
         scroll(); play(); pause(12); shot("19-player")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(1); shot("20-player-controls")
         XCTAssertTrue(tapInPlayer(["options"]) { app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 4) }, "the menu for subtitles and more did not open"); shot("26-player-options")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap(); pause(0.6)
+        XCTAssertTrue(app.buttons["Start a watch party"].firstMatch.waitForNonExistence(timeout: 5), "the menu did not close")
+        XCTAssertTrue(tapInPlayer(["options"]) { app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 4) }, "the menu did not open a second time")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap(); pause(0.6)
         closePlayer()
         // It has to open and close a second time as well

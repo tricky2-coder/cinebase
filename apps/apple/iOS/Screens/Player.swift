@@ -195,7 +195,7 @@ struct AppPlayer: UIViewControllerRepresentable {
         c.delegate = context.coordinator
         var look: UIButton.Configuration
         if #available(iOS 26, *) { look = .glass() } else { look = .filled(); look.baseBackgroundColor = UIColor(white: 0.15, alpha: 0.75) }
-        look.image = UIImage(systemName: "captions.bubble"); look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        look.image = UIImage(systemName: "slider.horizontal.3"); look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         look.baseForegroundColor = .white; look.cornerStyle = .capsule; look.contentInsets = .zero
         let options = UIButton(configuration: look)
         options.showsMenuAsPrimaryAction = true; options.accessibilityLabel = "Subtitles, episodes and watch party"; options.accessibilityIdentifier = "options"

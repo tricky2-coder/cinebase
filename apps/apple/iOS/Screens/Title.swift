@@ -27,7 +27,8 @@ struct TitleView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: sizes.isWide ? 32 : 22) {
+            // Few sections, and their rows are lazy themselves. A lazy stack around them kept measuring at the end of the page.
+            VStack(alignment: .leading, spacing: sizes.isWide ? 32 : 22) {
                 if sizes.isWide { wideTop } else { tallTop }
                 if let p = page.value { if sizes.isWide { wideBody(p) } else { tallBody(p) } }
                 else if case .failed(let why) = page.state {
@@ -471,17 +472,27 @@ struct FactsView: View {
                     }
                 }.scrollIndicators(.hidden).scrollClipDisabled()
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: sizes.isWide ? 210 : 145), spacing: 12, alignment: .topLeading)], alignment: .leading, spacing: 14) {
-                ForEach(facts, id: \.0) { k, v in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(k).font(.caption).foregroundStyle(Color.dim)
-                        Text(v).font(.subheadline.weight(.medium))
-                    }.accessibilityElement(children: .combine)
+            let all = facts, across = sizes.isWide ? 4 : 2
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(stride(from: 0, to: all.count, by: across)), id: \.self) { from in
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(0..<across, id: \.self) { i in
+                            Group {
+                                if from + i < all.count {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(all[from + i].0).font(.caption).foregroundStyle(Color.dim)
+                                        Text(all[from + i].1).font(.subheadline.weight(.medium))
+                                    }.accessibilityElement(children: .combine)
+                                } else { Color.clear.frame(height: 1) }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
                 }
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.surface.opacity(0.7), in: .rect(cornerRadius: 16))
+        .accessibilityIdentifier("facts")
     }
     private func chip(_ s: String) -> some View { Text(s).font(.footnote.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 13).padding(.vertical, 8).background(.white.opacity(0.1), in: .capsule) }
 }

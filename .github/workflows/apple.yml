@@ -43,8 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Logic, scheme: CineBase, platform: iOS, device: iPhone 17, tests: CineBaseTests }
-          - { name: iPhone, scheme: CineBase, platform: iOS, device: iPhone 17 Pro, tests: CineBaseUITests }
+          # The iPhone also runs the tests without screens: GitHub is often short of Macs, so no fourth one for those
+          - { name: iPhone, scheme: CineBase, platform: iOS, device: iPhone 17 Pro, tests: "CineBaseTests -only-testing:CineBaseUITests" }
           - { name: iPad, scheme: CineBase, platform: iOS, device: iPad Pro 11-inch (M5), tests: CineBaseUITests }
           - { name: Apple TV, scheme: CineBaseTV, platform: tvOS, device: Apple TV 4K (3rd generation) (at 1080p), tests: CineBaseTVUITests }
     steps:
@@ -70,6 +70,7 @@ jobs:
           TEST_RUNNER_CB_PASSWORD: ${{ env.CB_PASSWORD }}
         run: |
           xcrun simctl bootstatus "$SIMULATOR" -b || true
+          bash ci/freeze.sh "$PWD" > /dev/null 2>&1 &
           xcodebuild test-without-building -project CineBase.xcodeproj -scheme ${{ matrix.scheme }} \
             -destination "platform=${{ matrix.platform }} Simulator,id=$SIMULATOR" -derivedDataPath build \
             -only-testing:${{ matrix.tests }} -resultBundlePath result.xcresult > test.log 2>&1

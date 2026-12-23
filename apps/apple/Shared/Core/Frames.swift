@@ -31,7 +31,7 @@ struct FramesBadge: View {
     var body: some View {
         if Frames.isOn {
             Button(text) { text = Frames.shared.report; Frames.shared.start() }.font(.caption2).padding(6).background(.black.opacity(0.6))
-                .opacity(0.02).accessibilityIdentifier("frames").onAppear { Frames.shared.start() }
+                .opacity(0.15).accessibilityIdentifier("frames").onAppear { Frames.shared.start() }
         }
     }
 }

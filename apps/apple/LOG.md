@@ -64,3 +64,7 @@ Kept while building. Newest facts are at the bottom of each part.
 | iPad on its side opened with the sidebar, so the artwork was not full-screen | First screenshots | The menu is on top; the sidebar opens with one tap |
 | iPhone: the poster behind the title logo showed the title a second time | First screenshots | The server also sends posters without lettering |
 | iPhone: "PG-13" was cut off to "PG-…"; a single profile stood on the left | First screenshots | Both fixed |
+| iPad: a film's page stopped answering near its end | iPad test | Likely the self-measuring "Details" grid inside a page that measures itself too. The page is a plain stack now, and the test goes to the end and back several times. |
+| iPad: on the Search page the system shrank the search field to an icon, because the menu is in the middle of the bar | iPad test | A field of its own on the page |
+| Scrolling Home quickly ran into rows that were still empty | iPad screenshots | The next four rows are asked for in the same request |
+| Test robot: a cancelled run deleted all saved screenshots | Looking at the branch | Only devices with new pictures are replaced |

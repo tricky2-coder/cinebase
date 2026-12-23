@@ -166,6 +166,7 @@ struct SearchView: View {
     @State private var scope = 0
     @State private var grid = Grid()
     @State private var picking = false
+    @FocusState private var typing: Bool
     @Environment(\.sizes) private var sizes
     @Environment(Session.self) private var session
     @Environment(Navigator.self) private var nav
@@ -175,6 +176,7 @@ struct SearchView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
+                if sizes.isWide { field }
                 if words.isEmpty { SurpriseBar(picking: $picking) }
                 if let p = grid.problem, grid.items.isEmpty { EmptyState(icon: "wifi.exclamationmark", title: "Search isn’t working right now", text: p, button: "Try again") { Task { await run() } } }
                 else if grid.isDone, grid.items.isEmpty, (grid.extra?.anime ?? []).isEmpty, (grid.extra?.local ?? []).isEmpty {
@@ -194,8 +196,8 @@ struct SearchView: View {
             .padding(.top, 8).padding(.bottom, 40)
         }
         .scrollIndicators(.hidden).scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Search")
-        .searchable(text: $text, prompt: "Movies, shows, anime")
+        .navigationTitle(sizes.isWide ? "" : "Search")
+        .modifier(SystemSearch(text: $text, isOn: !sizes.isWide))
         .autocorrectionDisabled()
         .toolbar { TopBar() }
         .task(id: words) {
@@ -206,6 +208,23 @@ struct SearchView: View {
         .accessibilityIdentifier("search")
     }
     private func run() async { await grid.start("find", words.isEmpty ? [:] : ["q": words]) }
+
+    /// On an iPad the menu is in the middle of the bar, and the system would shrink its own field to an icon
+    private var field: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass").font(.title3.weight(.medium)).foregroundStyle(Color.muted)
+            TextField("Movies, shows, anime", text: $text).font(.title3).focused($typing).submitLabel(.search).textInputAutocapitalization(.never).accessibilityIdentifier("search-field")
+            if !text.isEmpty { Button { text = ""; typing = true } label: { Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(Color.dim).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel("Clear") }
+        }
+        .padding(.leading, 20).padding(.trailing, text.isEmpty ? 20 : 8).frame(height: 56).frame(maxWidth: 680)
+        .background(.white.opacity(0.1), in: .capsule).contentShape(.capsule).onTapGesture { typing = true }
+        .frame(maxWidth: .infinity).padding(.horizontal, sizes.margin)
+    }
+    private struct SystemSearch: ViewModifier {
+        @Binding var text: String
+        let isOn: Bool
+        func body(content: Content) -> some View { if isOn { content.searchable(text: $text, prompt: "Movies, shows, anime") } else { content } }
+    }
 }
 
 /// "Surprise me" from the website

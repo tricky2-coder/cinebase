@@ -88,8 +88,12 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(poster().waitForExistence(timeout: 20)); poster().tap()
         XCTAssertTrue(any("title").waitForExistence(timeout: 15)); XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15)); pause(3); shot("05-title")
         app.swipeUp(); pause(1.5); shot("06-title-below")
-        for _ in 0..<2 { app.swipeUp() }
-        back(); XCTAssertTrue(any("home").exists, "back did not go back")
+        if app.buttons["Details"].firstMatch.exists { app.buttons["Details"].firstMatch.tap(); pause(1) }
+        // To the very end and back a few times: this is where an iPad once stopped answering
+        for _ in 0..<4 { app.swipeUp(velocity: .fast) }
+        pause(1); XCTAssertTrue(any("facts").waitForExistence(timeout: 10), "no details at the end of the page"); shot("27-title-end")
+        for _ in 0..<2 { app.swipeDown(); app.swipeUp() }
+        back(); XCTAssertTrue(any("home").waitForExistence(timeout: 10), "back did not go back")
     }
 
     func test3Series() {
@@ -105,9 +109,9 @@ final class ScreenTests: XCTestCase {
 
     func test5AnimeAndSearch() {
         go("Anime"); pause(6); shot("12-anime")
-        go("Search"); let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10)); pause(2); shot("13-search")
-        field.tap(); field.typeText("Avengers"); pause(3); XCTAssertTrue(poster().waitForExistence(timeout: 15)); shot("14-results")
+        go("Search"); let field = isPad ? app.textFields["search-field"] : app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "no search field"); pause(2); shot("13-search")
+        field.tap(); field.typeText("Avengers"); pause(3); XCTAssertTrue(poster().waitForExistence(timeout: 15), "nothing found"); shot("14-results")
     }
 
     func test6Yours() {
@@ -123,7 +127,11 @@ final class ScreenTests: XCTestCase {
     func test7Player() {
         app.swipeUp(); play(); pause(12); shot("19-player")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(1); shot("20-player-controls")
-        XCTAssertTrue(app.buttons["options"].firstMatch.exists, "no button for subtitles"); app.buttons["options"].firstMatch.tap(); pause(1); shot("26-player-options")
+        // The buttons go away by themselves after a moment, and a busy computer is slower than that
+        let options = app.buttons["options"].firstMatch
+        for _ in 0..<6 where !(options.exists && options.isHittable) { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(0.4) }
+        XCTAssertTrue(options.exists, "no button for subtitles and more"); options.tap()
+        XCTAssertTrue(app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 5), "its menu did not open"); shot("26-player-options")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap(); pause(0.6)
         closePlayer()
         // It has to open and close a second time as well

@@ -53,8 +53,12 @@ final class HomeModel {
 
     /// A row that has nothing yet came near the screen. Asked for together: one request for several rows.
     func need(_ key: String) {
-        guard asked.insert(key).inserted else { return }
-        waiting.append(key)
+        // The next ones come along in the same request, so that quick scrolling does not run into empty rows
+        let from = rows.firstIndex { $0.key == key } ?? rows.endIndex
+        let missing = [key] + rows[from...].dropFirst().filter { $0.items == nil }.prefix(4).map(\.key)
+        let new = missing.filter { asked.insert($0).inserted }
+        guard !new.isEmpty else { return }
+        waiting += new
         guard sending == nil else { return }
         sending = Task {
             try? await Task.sleep(for: .milliseconds(40))

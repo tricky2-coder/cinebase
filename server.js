@@ -98,7 +98,7 @@ app.use(session({
 }));
 
 // Re-read the signed-in account on page/profile requests (skip redundant DB round-trips on high-frequency media/stream/proxy endpoints)
-const LIGHT_ENDPOINTS_RE = /^\/(?:rows$|calendar\/day\/|api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/skip$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$|api\/party\/\w+\/(?:sync|leave)$)/;
+const LIGHT_ENDPOINTS_RE = /^\/(?:rows$|calendar\/day\/|api\/v1\/streams\/proxy$|api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/skip$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$|api\/party\/\w+\/(?:sync|leave)$)/;
 app.use(async (req, res, next) => {
   if (req.session.user && !LIGHT_ENDPOINTS_RE.test(req.path)) {
     const [fresh, profilesList] = await Promise.all([
@@ -147,6 +147,9 @@ app.use(async (req, res, next) => {
 });
 
 app.use('/', require('./routes/auth'));
+// JSON API for the iPhone, iPad and Apple TV apps. Must come before the routers that redirect anonymous visitors to /login.
+app.use('/api/v1', require('./routes/api-v1'));
+app.use('/', require('./routes/pair')); // approves an Apple TV's sign-in code
 app.use('/dashboard', requireAdmin, require('./routes/dashboard'));
 app.use('/titles', requireAdmin, require('./routes/titles'));
 app.use('/users', requireAdmin, require('./routes/users'));
@@ -164,6 +167,7 @@ app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   // Template errors quote file paths and code: only show them while developing
   const message = status !== 500 ? 'That request could not be read.' : process.env.NODE_ENV === 'production' ? 'Please try again in a moment.' : err.message;
+  if (req.path.startsWith('/api/v1/') && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json' });
   if (req.path.startsWith('/api/')) return res.status(status).json({ error: message });
   res.status(status).render('error', { title: 'Something Went Wrong', message });
 });

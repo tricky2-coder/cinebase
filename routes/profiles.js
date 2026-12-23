@@ -1,57 +1,18 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const db = require('../db');
 const tmdb = require('../services/tmdb');
 const anilist = require('../services/anilist');
+const library = require('../services/library');
 const { requireUser, safeNext } = require('../middleware/auth');
+const { pinLimiter } = require('../middleware/rate-limits');
 
 const router = express.Router();
 router.use(requireUser);
 
-const safeInternalHref = v => (typeof v === 'string' && /^\/(?![\/\\])/.test(v.trim()) ? v.trim() : null);
-const safeMediaUrl = v => {
-  if (typeof v !== 'string') return null;
-  const s = v.trim();
-  if (!s) return null;
-  return (/^https?:\/\//i.test(s) || /^\/(?![\/\\])/.test(s)) ? s : null;
-};
-
-const pinLimiter = rateLimit({
-  windowMs: 10 * 60 * 1000,
-  limit: 15,
-  skipSuccessfulRequests: true,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  keyGenerator: req => String(req.session?.user?.id || ipKeyGenerator(req.ip)),
-  handler: (req, res) => res.status(429).json({ error: 'Too many incorrect PIN attempts. Try again in 10 minutes.' })
-});
-
-const AVATAR_PRESETS = [
-  { id: 'alien', name: 'Alien', path: '/profiles/avatars/alien.svg' },
-  { id: 'blue-classic-icon', name: 'Blue Classic Icon', path: '/profiles/avatars/blue-classic-icon.svg' },
-  { id: 'chicken', name: 'Chicken', path: '/profiles/avatars/chicken.svg' },
-  { id: 'dark-grey-smile', name: 'Dark Grey Smile', path: '/profiles/avatars/dark-grey-smile.svg' },
-  { id: 'dog', name: 'Dog', path: '/profiles/avatars/dog.svg' },
-  { id: 'dusty-chilleez', name: 'Dusty Chilleez', path: '/profiles/avatars/dusty-chilleez.svg' },
-  { id: 'eyepatch', name: 'Eyepatch', path: '/profiles/avatars/eyepatch.svg' },
-  { id: 'green-smile', name: 'Green Smile', path: '/profiles/avatars/green-smile.svg' },
-  { id: 'helmet', name: 'Helmet', path: '/profiles/avatars/helmet.svg' },
-  { id: 'moustache', name: 'Moustache', path: '/profiles/avatars/moustache.svg' },
-  { id: 'mummy', name: 'Mummy', path: '/profiles/avatars/mummy.svg' },
-  { id: 'pink-giggle', name: 'Pink Giggle', path: '/profiles/avatars/pink-giggle.svg' },
-  { id: 'pink-smile', name: 'Pink Smile', path: '/profiles/avatars/pink-smile.svg' },
-  { id: 'purple-penguin', name: 'Purple Penguin', path: '/profiles/avatars/purple-penguin.svg' },
-  { id: 'purple-smile', name: 'Purple Smile', path: '/profiles/avatars/purple-smile.svg' },
-  { id: 'purple-superhero', name: 'Purple Superhero', path: '/profiles/avatars/purple-superhero.svg' },
-  { id: 'red-smile', name: 'Red Smile', path: '/profiles/avatars/red-smile.svg' },
-  { id: 'robin-chilleez', name: 'Robin Chilleez', path: '/profiles/avatars/robin-chilleez.svg' },
-  { id: 'robot', name: 'Robot', path: '/profiles/avatars/robot.svg' },
-  { id: 'scarlet-chilleez', name: 'Scarlet Chilleez', path: '/profiles/avatars/scarlet-chilleez.svg' },
-  { id: 'sunny-chilleez', name: 'Sunny Chilleez', path: '/profiles/avatars/sunny-chilleez.svg' },
-  { id: 'yellow-smile', name: 'Yellow Smile', path: '/profiles/avatars/yellow-smile.svg' },
-  { id: 'red-superhero', name: 'Red Superhero', path: '/profiles/avatars/red-superhero.svg' }
-];
+const { safeInternalHref, safeMediaUrl, AVATAR_PRESETS } = library;
+// Library rules answer with a status and a message; anything else is a server error
+const refuse = (res, e) => res.status(e.status || 500).json({ error: e.message, ...e.extra });
 
 // "Who's Watching?" route
 router.get('/whos-watching', (req, res) => {
@@ -85,44 +46,8 @@ router.get('/api/profiles', async (req, res) => {
 // Create profile
 router.post('/api/profiles', async (req, res) => {
   try {
-    if (req.session.activeProfile && req.session.activeProfile.is_kids) {
-      return res.status(403).json({ error: 'Kids profiles cannot manage or create profiles.' });
-    }
-    const name = (req.body.name || '').trim();
-    if (!name) return res.status(400).json({ error: 'Name is required' });
-    const validPaths = AVATAR_PRESETS.map(p => p.path);
-    const avatar = validPaths.includes(req.body.avatar) ? req.body.avatar : AVATAR_PRESETS[1].path; // default blue classic icon
-    const isKids = req.body.is_kids ? 1 : 0;
-
-    let pin = null;
-    if (req.body.pin && /^\d{4}$/.test(String(req.body.pin).trim())) {
-      pin = bcrypt.hashSync(String(req.body.pin).trim(), 10);
-    }
-    
-    // Check limit (e.g. max 6 profiles)
-    const count = (await db.get('SELECT COUNT(*) as c FROM profiles WHERE user_id = ?', req.session.user.id)).c;
-    if (count >= 6) return res.status(400).json({ error: 'Maximum 6 profiles allowed' });
-
-    // If creating a kids profile, require at least one locked adult profile
-    if (isKids) {
-      const hasLockedAdult = await db.get(
-        'SELECT id FROM profiles WHERE user_id = ? AND is_kids = 0 AND pin IS NOT NULL LIMIT 1',
-        req.session.user.id
-      );
-      if (!hasLockedAdult) {
-        return res.status(400).json({ error: 'An adult profile must have a PIN lock first before creating a Kids profile.' });
-      }
-    }
-
-    const r = await db.run(
-      'INSERT INTO profiles (user_id, name, avatar, is_kids, pin) VALUES (?, ?, ?, ?, ?)',
-      req.session.user.id, name, avatar, isKids, pin
-    );
-    const newProfile = { id: r.lastInsertRowid, user_id: req.session.user.id, name, avatar, is_kids: isKids, has_pin: Boolean(pin) };
-    res.status(201).json(newProfile);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+    res.json(await library.createProfile(req.session.user.id, req.session.activeProfile, req.body));
+  } catch (e) { refuse(res, e); }
 });
 
 // Switch active profile (with PIN validation if locked or when exiting kids)
@@ -183,125 +108,23 @@ router.post('/api/profiles/:id/switch', pinLimiter, async (req, res) => {
 // Update profile
 router.put('/api/profiles/:id', async (req, res) => {
   try {
-    if (req.session.activeProfile && req.session.activeProfile.is_kids) {
-      return res.status(403).json({ error: 'Kids profiles cannot manage or edit profiles.' });
-    }
-    const name = (req.body.name || '').trim();
-    if (!name) return res.status(400).json({ error: 'Name is required' });
-    const avatar = req.body.avatar || AVATAR_PRESETS[0].path;
-    const isKids = req.body.is_kids ? 1 : 0;
-    const current = await db.get('SELECT * FROM profiles WHERE id = ? AND user_id = ?', req.params.id, req.session.user.id);
-    if (!current) return res.status(404).json({ error: 'Profile not found' });
-
-    // If enabling a kids profile, require at least one locked adult profile
-    if (isKids) {
-      const hasLockedAdult = await db.get(
-        'SELECT id FROM profiles WHERE user_id = ? AND id != ? AND is_kids = 0 AND pin IS NOT NULL LIMIT 1',
-        req.session.user.id, req.params.id
-      );
-      if (!hasLockedAdult) {
-        return res.status(400).json({ error: 'An adult profile must have a PIN lock first before enabling a Kids profile.' });
-      }
-    }
-
-    let pin = current.pin;
-    const wantsToRemovePin = (req.body.remove_pin === true || req.body.remove_pin === 'true' || req.body.lock_pin === false);
-    const wantsToSetNewPin = (req.body.pin && /^\d{4}$/.test(String(req.body.pin).trim()));
-
-    // If profile already has a PIN, changing or removing it is strictly restricted:
-    // 1. Only the profile itself (when active) can change or remove its PIN
-    // 2. Must provide the correct current (old) PIN
-    if (current.pin && (wantsToRemovePin || wantsToSetNewPin)) {
-      if (Number(req.session.activeProfileId) !== current.id) {
-        return res.status(403).json({
-          error: 'Only this profile can change or turn off its PIN lock. Please switch to this profile first.'
-        });
-      }
-
-      const oldPin = (req.body.old_pin || '').toString().trim();
-      if (!oldPin) {
-        return res.status(400).json({ error: 'Current PIN is required to change or turn off the PIN lock.' });
-      }
-      const match = bcrypt.compareSync(oldPin, current.pin);
-      if (!match) {
-        return res.status(401).json({ error: 'Incorrect current PIN. Please enter your existing PIN.' });
-      }
-    }
-
-    if (wantsToRemovePin) {
-      pin = null;
-    } else if (wantsToSetNewPin) {
-      pin = bcrypt.hashSync(String(req.body.pin).trim(), 10);
-    }
-
-    // If this profile was a locked adult, check if changes would leave kids profile unprotected
-    const willBeLockedAdult = (!isKids && Boolean(pin));
-    if (current.pin && !current.is_kids && !willBeLockedAdult) {
-      const hasKids = await db.get('SELECT id FROM profiles WHERE user_id = ? AND is_kids = 1 LIMIT 1', req.session.user.id);
-      if (hasKids) {
-        const otherLockedAdult = await db.get(
-          'SELECT id FROM profiles WHERE user_id = ? AND id != ? AND is_kids = 0 AND pin IS NOT NULL LIMIT 1',
-          req.session.user.id, req.params.id
-        );
-        if (!otherLockedAdult) {
-          return res.status(400).json({ error: 'Cannot remove PIN lock: at least one adult profile must remain locked with a PIN while a Kids profile exists.' });
-        }
-      }
-    }
-
-    await db.run(
-      'UPDATE profiles SET name = ?, avatar = ?, is_kids = ?, pin = ? WHERE id = ? AND user_id = ?',
-      name, avatar, isKids, pin, req.params.id, req.session.user.id
-    );
-    const updated = await db.get('SELECT id, user_id, name, avatar, is_kids, (pin IS NOT NULL) AS has_pin, created_at FROM profiles WHERE id = ? AND user_id = ?', req.params.id, req.session.user.id);
-    if (req.session.activeProfileId === Number(req.params.id)) {
-      req.session.activeProfile = updated;
-    }
+    const updated = await library.updateProfile(req.session.user.id, req.session.activeProfile, req.params.id, req.body);
+    if (Number(req.session.activeProfileId) === updated.id) req.session.activeProfile = updated;
     res.json(updated);
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { refuse(res, e); }
 });
 
 // Delete profile
 router.delete('/api/profiles/:id', async (req, res) => {
   try {
-    if (req.session.activeProfile && req.session.activeProfile.is_kids) {
-      return res.status(403).json({ error: 'Kids profiles cannot delete profiles.' });
-    }
-    const count = (await db.get('SELECT COUNT(*) as c FROM profiles WHERE user_id = ?', req.session.user.id)).c;
-    if (count <= 1) return res.status(400).json({ error: 'Cannot delete the only profile' });
-
-    const current = await db.get('SELECT * FROM profiles WHERE id = ? AND user_id = ?', req.params.id, req.session.user.id);
-    if (!current) return res.status(404).json({ error: 'Profile not found' });
-
-    if (current.pin && Number(req.session.activeProfileId) !== current.id) {
-      return res.status(403).json({ error: 'Only this profile can delete itself when locked with a PIN. Please switch to this profile first.' });
-    }
-
-    if (current.pin && !current.is_kids) {
-      const hasKids = await db.get('SELECT id FROM profiles WHERE user_id = ? AND is_kids = 1 LIMIT 1', req.session.user.id);
-      if (hasKids) {
-        const otherLockedAdult = await db.get(
-          'SELECT id FROM profiles WHERE user_id = ? AND id != ? AND is_kids = 0 AND pin IS NOT NULL LIMIT 1',
-          req.session.user.id, req.params.id
-        );
-        if (!otherLockedAdult) {
-          return res.status(400).json({ error: 'Cannot delete this profile: at least one locked adult profile is required while a Kids profile exists.' });
-        }
-      }
-    }
-
-    await db.run('DELETE FROM profiles WHERE id = ? AND user_id = ?', req.params.id, req.session.user.id);
-    if (req.session.activeProfileId === Number(req.params.id)) {
+    await library.deleteProfile(req.session.user.id, req.session.activeProfile, req.params.id);
+    if (Number(req.session.activeProfileId) === Number(req.params.id)) {
       const first = await db.get('SELECT * FROM profiles WHERE user_id = ? ORDER BY id ASC LIMIT 1', req.session.user.id);
       req.session.activeProfileId = first.id;
       req.session.activeProfile = first;
     }
     res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { refuse(res, e); }
 });
 
 // WATCHLIST API
@@ -639,8 +462,6 @@ router.post('/api/history', async (req, res) => {
   }
 });
 
-const HISTORY_COLS = 'media_type, media_id, title, poster_url, href, season, episode, progress_seconds, duration_seconds, updated_at';
-
 // Takes one title (?href=/tv/123) or everything (?all=1) off Continue Watching.
 // Answers with what was removed, which is what /restore needs to undo it.
 router.delete('/api/history', async (req, res) => {
@@ -648,10 +469,7 @@ router.delete('/api/history', async (req, res) => {
     const profileId = req.session.activeProfileId;
     const href = safeInternalHref(req.query.href);
     if (!profileId || (!href && req.query.all !== '1')) return res.status(400).json({ error: 'Nothing to remove' });
-    const where = `profile_id = ?${href ? ' AND href = ?' : ''}`, args = href ? [profileId, href] : [profileId];
-    const removed = await db.all(`SELECT ${HISTORY_COLS} FROM watch_history WHERE ${where}`, ...args);
-    await db.run(`DELETE FROM watch_history WHERE ${where}`, ...args);
-    res.json({ removed });
+    res.json({ removed: await library.clearHistory(profileId, href) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -661,20 +479,7 @@ router.post('/api/history/restore', async (req, res) => {
   try {
     const profileId = req.session.activeProfileId;
     if (!profileId) return res.status(401).json({ error: 'No active profile' });
-    const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
-    const items = (Array.isArray(req.body.items) ? req.body.items : []).slice(0, 500).filter(i =>
-      i && /^[a-z]{1,10}$/.test(i.media_type) && /^[\w-]{1,40}$/.test(i.media_id) && i.title && safeInternalHref(i.href) && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(i.updated_at));
-    await db.transaction(async tx => {
-      for (const i of items) {
-        await tx.run(
-          `INSERT INTO watch_history (profile_id, user_id, ${HISTORY_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(profile_id, media_type, media_id) DO NOTHING`,
-          profileId, req.session.user.id, i.media_type, String(i.media_id), String(i.title).slice(0, 240), safeMediaUrl(i.poster_url) || '', safeInternalHref(i.href),
-          num(i.season) || null, num(i.episode) || null, num(i.progress_seconds), num(i.duration_seconds), i.updated_at
-        );
-      }
-    });
-    res.json({ restored: items.length });
+    res.json({ restored: await library.restoreHistory(req.session.user.id, profileId, req.body.items) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

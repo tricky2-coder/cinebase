@@ -73,14 +73,21 @@ function providerRow(media, id = '8') {
   };
 }
 
-// Request-scoped so one batch of rows reads a profile's history once
-const seedsFor = (req, res) => (res.locals._seeds ||= recommend.seeds(req.session.activeProfileId));
+// Who the rows are for. A profile's history is read once per request, however many rows need it.
+const viewer = ({ profileId, profileName, christmas }) => {
+  let seeds;
+  return { profileName, christmas, seeds: () => (seeds ||= recommend.seeds(profileId)) };
+};
+const viewerOf = (req, res) => (res.locals._viewer ||= viewer({
+  profileId: req.session.activeProfileId, profileName: req.session.activeProfile?.name, christmas: res.locals.christmas
+}));
 
-// A row key -> its HTML ('' when there is nothing to show). Unknown keys give null.
-async function rowHtml(req, res, key) {
+// A row key -> its data, for the pages here and for the apps (routes/api-v1.js):
+//   { row } a heading with cards · { cards } just the cards (a row's menu) · { tiles, base } themes · {} nothing to show · null unknown key
+async function rowData(who, key) {
   const [kind, a] = key.split(':');
-  const row = data => (data.items.length ? render(req, res, 'site/_row', { r: data }) : '');
-  const cards = items => render(req, res, 'site/_cards', { items });
+  const row = data => (data.items.length ? { row: data } : {});
+  const cards = items => ({ cards: items });
 
   if (key.startsWith('items:')) {
     const [, what, media, id] = key.split(':');
@@ -89,7 +96,7 @@ async function rowHtml(req, res, key) {
       return cards(await providerRow(media, id).load());
     }
     if (what === 'because' && ['movie', 'tv', 'anime'].includes(media)) {
-      const s = await seedsFor(req, res);
+      const s = await who.seeds();
       return cards((await recommend.similarTo({ media, id: Number(id) })).filter(c => !s.known.has(recommend.cardKey(c))));
     }
     return null;
@@ -103,7 +110,7 @@ async function rowHtml(req, res, key) {
     return row({ ...p, items: await p.load() });
   }
   if (kind === 'because') {
-    const s = await seedsFor(req, res);
+    const s = await who.seeds();
     // The latest title that has recommendations leads; the rest are in the menu
     for (const seed of s.list.slice(0, 3)) {
       const items = (await recommend.similarTo(seed)).filter(c => !s.known.has(recommend.cardKey(c)));
@@ -113,18 +120,27 @@ async function rowHtml(req, res, key) {
         options: s.list.slice(0, 8).map(x => ({ label: x.title, key: `items:because:${x.media}:${x.id}`, on: x === seed }))
       });
     }
-    return '';
+    return {};
   }
   if (kind === 'picks') {
-    const items = await recommend.topPicks(await seedsFor(req, res));
-    return items.length >= 6 ? row({ name: `Top Picks for ${req.session.activeProfile?.name || 'You'}`, items }) : '';
+    const items = await recommend.topPicks(await who.seeds());
+    return items.length >= 6 ? row({ name: `Top Picks for ${who.profileName || 'You'}`, items }) : {};
   }
   if (kind === 'themes' && tmdb.THEMES[a]) {
     let tiles = await tmdb.themeTiles(a);
-    if (!res.locals.christmas) tiles = tiles.filter(t => t.slug !== 'christmas');
-    return tiles.length ? render(req, res, 'site/_themes', { tiles, base: a === 'tv' ? '/series' : '/movies' }) : '';
+    if (!who.christmas) tiles = tiles.filter(t => t.slug !== 'christmas');
+    return tiles.length ? { tiles, base: a === 'tv' ? '/series' : '/movies' } : {};
   }
   return null;
+}
+
+// The same as HTML ('' when there is nothing to show, null for an unknown key)
+async function rowHtml(req, res, key) {
+  const d = await rowData(viewerOf(req, res), key);
+  if (!d) return null;
+  if (d.cards) return render(req, res, 'site/_cards', { items: d.cards });
+  if (d.tiles) return render(req, res, 'site/_themes', d);
+  return d.row ? render(req, res, 'site/_row', { r: d.row }) : '';
 }
 
 // GET /rows?keys=home:action,home:hindi -> { "home:action": "<section…>", … }
@@ -175,12 +191,16 @@ const heroOf = async list => {
   return hero;
 };
 
+// The rows of Home from top to bottom
+const homeKeys = christmas => [
+  ...(christmas ? ['home:christmas'] : []), 'because', 'picks', ...HOME_ORDER.map(k => (k.startsWith('prov:') ? k : `home:${k}`))
+];
+
 router.get('/', async (req, res, next) => {
   anivexa.wakeUp();
   try {
     if (!tmdb.enabled()) return await localHome(req, res);
-    const lead = [...(res.locals.christmas ? ['home:christmas'] : []), 'because', 'picks'];
-    const keys = [...lead, ...HOME_ORDER.map(k => (k.startsWith('prov:') ? k : `home:${k}`))];
+    const keys = homeKeys(res.locals.christmas);
     const [today, week, personal, ...early] = await Promise.all([
       tmdb.trendingToday().catch(() => null),
       tmdb.trending().catch(() => null),
@@ -199,10 +219,10 @@ router.get('/', async (req, res, next) => {
 });
 
 // No TMDB key: titles from the database plus AniList
-async function localHome(req, res) {
+async function localRows(profileId) {
   const cards = (where, order, ...a) => db.all(`SELECT ${CARD_COLS} FROM titles ${where} ORDER BY ${order} LIMIT 20`, ...a);
   const [personal, top, movies, series, plexed, trending, films] = await Promise.all([
-    personalRows(req.session.activeProfileId),
+    personalRows(profileId),
     db.all('SELECT * FROM titles ORDER BY rating DESC LIMIT 20'),
     cards("WHERE type='Movie'", 'release_year DESC'),
     cards("WHERE type='Series'", 'release_year DESC'),
@@ -217,8 +237,12 @@ async function localHome(req, res) {
     { name: 'Anime Movies', link: '/anime/browse?format=MOVIE', items: films?.items || [] },
     { name: 'On Your Plex', link: '/browse?source=plex', items: plexed }
   ].filter(r => r.items.length);
+  return { personal, rows, hero: top.slice(0, 5).map(t => ({ ...t, href: `/t/${t.id}` })), top10: top.slice(0, 10) };
+}
+async function localHome(req, res) {
+  const { rows, ...data } = await localRows(req.session.activeProfileId);
   res.render('site/home', {
-    title: 'Home', hero: top.slice(0, 5).map(t => ({ ...t, href: `/t/${t.id}` })), top10: top.slice(0, 10), providers: [], personal,
+    title: 'Home', ...data, providers: [],
     rows: await Promise.all(rows.map(async r => ({ key: r.name, html: await render(req, res, 'site/_row', { r }) }))),
     offline: false
   });
@@ -236,33 +260,51 @@ const LENGTHS = {
 const CERTS = ['G', 'PG', 'PG-13', 'R', 'NC-17'];
 const MIN_YEAR = 1950;
 
+// The filters in a request, checked: anything unknown is left out
+async function filtersOf(media, q) {
+  const maxYear = new Date().getFullYear() + 1;
+  const yearOf = v => (/^\d{4}$/.test(v || '') && +v >= 1900 && +v <= maxYear + 5 ? +v : null);
+  const genres = (await tmdb.genreList(media)).filter(g => !SKIP_GENRES.has(g.name));
+  const f = {
+    sort: SORTS[media][q.sort] ? q.sort : 'popular',
+    genre: genres.find(g => String(g.id) === q.genre) || null,
+    theme: tmdb.themeOf(media, q.theme),
+    year: yearOf(q.year),
+    from: yearOf(q.from), to: yearOf(q.to),
+    rating: ['6', '7', '8'].includes(q.rating) ? q.rating : '',
+    provider: tmdb.STREAM_PROVIDERS.find(p => p.id === q.provider) || null,
+    language: tmdb.LANGS[q.language] ? q.language : '',
+    cert: media === 'movie' && CERTS.includes(q.cert) ? q.cert : '',
+    length: LENGTHS[media][q.length] ? q.length : ''
+  };
+  if (f.from && f.from <= MIN_YEAR) f.from = null; // the slider's ends mean "no limit"
+  if (f.to && f.to >= maxYear) f.to = null;
+  if (f.from && f.to && f.from > f.to) [f.from, f.to] = [f.to, f.from];
+  if (f.year) { f.from = null; f.to = null; }
+  return { f, genres, maxYear };
+}
+
+// One page of titles for those filters
+async function findTitles(media, f, page) {
+  const themeOpts = f.theme ? await tmdb.themeFilter(f.theme) : null;
+  const [, runtimeMin, runtimeMax] = f.length ? LENGTHS[media][f.length] : [];
+  return tmdb.discover(media, {
+    ...themeOpts,
+    genre: [themeOpts?.genre, f.genre?.id].filter(Boolean).join(',') || undefined,
+    sort: f.sort, year: f.year, yearFrom: f.from, yearTo: f.to, language: f.language, provider: f.provider?.id,
+    minRating: f.rating, cert: f.cert, runtimeMin, runtimeMax, page
+  });
+}
+const pageOf = v => Math.min(Math.max(1, parseInt(v, 10) || 1), 500);
+
 async function browse(req, res, media) {
   const q = req.query;
   const base = media === 'tv' ? '/series' : '/movies';
   const noun = media === 'tv' ? 'Shows' : 'Movies';
   if (!tmdb.enabled()) return localBrowse(req, res, media, noun);
-  const maxYear = new Date().getFullYear() + 1;
-  const yearOf = v => (/^\d{4}$/.test(v || '') && +v >= 1900 && +v <= maxYear + 5 ? +v : null);
 
   try {
-    const genres = (await tmdb.genreList(media)).filter(g => !SKIP_GENRES.has(g.name));
-    const f = {
-      sort: SORTS[media][q.sort] ? q.sort : 'popular',
-      genre: genres.find(g => String(g.id) === q.genre) || null,
-      theme: tmdb.themeOf(media, q.theme),
-      year: yearOf(q.year),
-      from: yearOf(q.from), to: yearOf(q.to),
-      rating: ['6', '7', '8'].includes(q.rating) ? q.rating : '',
-      provider: tmdb.STREAM_PROVIDERS.find(p => p.id === q.provider) || null,
-      language: tmdb.LANGS[q.language] ? q.language : '',
-      cert: media === 'movie' && CERTS.includes(q.cert) ? q.cert : '',
-      length: LENGTHS[media][q.length] ? q.length : ''
-    };
-    if (f.from && f.from <= MIN_YEAR) f.from = null; // the slider's ends mean "no limit"
-    if (f.to && f.to >= maxYear) f.to = null;
-    if (f.from && f.to && f.from > f.to) [f.from, f.to] = [f.to, f.from];
-    if (f.year) { f.from = null; f.to = null; }
-
+    const { f, genres, maxYear } = await filtersOf(media, q);
     const params = {
       sort: f.sort === 'popular' ? '' : f.sort, theme: f.theme?.slug, genre: f.genre?.id, year: f.year, from: f.from, to: f.to,
       rating: f.rating, provider: f.provider?.id, language: f.language, cert: f.cert, length: f.length
@@ -271,17 +313,9 @@ async function browse(req, res, media) {
       const s = new URLSearchParams(Object.entries({ ...params, ...over }).filter(([, v]) => v)).toString();
       return base + (s ? `?${s}` : '');
     };
-    const page = Math.min(Math.max(1, parseInt(q.page, 10) || 1), 500);
-    const themeOpts = f.theme ? await tmdb.themeFilter(f.theme) : null;
-    const [, runtimeMin, runtimeMax] = f.length ? LENGTHS[media][f.length] : [];
     const partial = ['grid', 'page', 'count'].includes(q.partial) ? q.partial : '';
     const [result, trending] = await Promise.all([
-      tmdb.discover(media, {
-        ...themeOpts,
-        genre: [themeOpts?.genre, f.genre?.id].filter(Boolean).join(',') || undefined,
-        sort: f.sort, year: f.year, yearFrom: f.from, yearTo: f.to, language: f.language, provider: f.provider?.id,
-        minRating: f.rating, cert: f.cert, runtimeMin, runtimeMax, page
-      }),
+      findTitles(media, f, pageOf(q.page)),
       partial ? null : tmdb.trendingOf(media).catch(() => null)
     ]);
 
@@ -314,8 +348,9 @@ async function browse(req, res, media) {
   }
 }
 
+const localTitles = media => db.all(`SELECT ${CARD_COLS} FROM titles WHERE type = ? ORDER BY rating DESC, id LIMIT 200`, media === 'tv' ? 'Series' : 'Movie');
 async function localBrowse(req, res, media, noun) {
-  const items = await db.all(`SELECT ${CARD_COLS} FROM titles WHERE type = ? ORDER BY rating DESC, id LIMIT 200`, media === 'tv' ? 'Series' : 'Movie');
+  const items = await localTitles(media);
   res.render('site/browse', { title: noun, heading: noun, items, total: items.length, emptyMsg: 'Nothing here yet.' });
 }
 
@@ -335,10 +370,11 @@ const tzOf = req => {
   return m ? Math.min(840, Math.max(-840, Number(m[1]))) : 0;
 };
 
-async function calendarDay(req, date) {
+// tz: the visitor's UTC offset in minutes
+async function calendarDay(date, tz) {
   const start = parseDay(date);
   const mon = start - ((new Date(start).getUTCDay() + 6) % 7) * DAY_MS;
-  const from = Math.floor((start - tzOf(req) * 60000) / 1000);
+  const from = Math.floor((start - tz * 60000) / 1000);
   const on = tmdb.enabled();
   const [movies, shows, animeEps] = await Promise.allSettled([
     on ? tmdb.moviesBetween(isoDay(mon), isoDay(mon + 6 * DAY_MS)) : [],
@@ -367,7 +403,7 @@ router.get('/calendar', async (req, res, next) => {
       title: 'Calendar', days, selected, today,
       range: `${fmt(mon, sameMonth ? { day: 'numeric' } : { day: 'numeric', month: 'short' })} – ${fmt(end, { day: 'numeric', month: sameMonth ? 'long' : 'short', year: 'numeric' })}`,
       prev: isoDay(mon - 7 * DAY_MS), next: isoDay(mon + 7 * DAY_MS),
-      day: await within(700, calendarDay(req, selected))
+      day: await within(700, calendarDay(selected, tzOf(req)))
     });
   } catch (e) { next(e); }
 });
@@ -375,10 +411,15 @@ router.get('/calendar', async (req, res, next) => {
 router.get('/calendar/day/:date', async (req, res, next) => {
   if (!parseDay(req.params.date)) return res.status(404).send('');
   try {
-    const day = await calendarDay(req, req.params.date);
+    const day = await calendarDay(req.params.date, tzOf(req));
     res.set('Cache-Control', 'private, max-age=300');
     res.render('site/_calendar_day', { day });
   } catch (e) { next(e); }
 });
 
 module.exports = router;
+// Shared with the app API (routes/api-v1.js), so the apps and the pages always show the same thing
+module.exports.data = {
+  within, viewer, rowData, homeKeys, personalRows, heroOf, localRows, localTitles,
+  SORTS, LENGTHS, CERTS, MIN_YEAR, filtersOf, findTitles, pageOf, parseDay, calendarDay
+};

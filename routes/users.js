@@ -1,6 +1,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
+const tokens = require('../services/tokens');
 const { setFlash } = require('../middleware/auth');
 
 const router = express.Router();
@@ -74,6 +75,8 @@ router.put('/:id', async (req, res, next) => {
   }
   const hash = u.password ? bcrypt.hashSync(u.password, 10) : existing.password;
   (await db.run('UPDATE users SET name=?, username=?, email=?, role=?, password=? WHERE id=?', u.name, u.username, u.email, u.role, hash, existing.id));
+  // New password or role: sign the account's TV / app devices out (they hold 90-day refresh tokens)
+  if (u.password || u.role !== existing.role) await tokens.revokeAllForUser(existing.id);
   if (existing.id === req.session.user.id) Object.assign(req.session.user, { name: u.name, username: u.username });
   setFlash(req, 'success', `User "${u.username}" updated.`);
   res.redirect('/users');

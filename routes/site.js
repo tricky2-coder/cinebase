@@ -11,6 +11,7 @@ const mediaStreams = require('../services/media-streams');
 const jellyfin = require('../services/jellyfin');
 const providerResolver = require('../services/provider-resolver');
 const party = require('../services/party');
+const { createProxyHandler } = require('../services/hls-proxy');
 
 const router = express.Router();
 const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key';
@@ -66,46 +67,44 @@ router.post('/api/admin/christmas', async (req, res) => {
 });
 
 // SURPRISE ME — random movie/series/anime pick matching Cinejoy
+async function surprise(asked) {
+  const type = ['tv', 'anime'].includes(asked) ? asked : 'movie';
+  let pool;
+  if (type === 'anime' || !tmdb.enabled()) {
+    const hub = await anilist.hub();
+    pool = [...(hub.hero || []), ...(hub.trending?.week || []), ...(hub.movies || [])];
+  } else pool = (await tmdb.popular(type)).items || [];
+  return pool[Math.floor(Math.random() * pool.length)] || null;
+}
 router.get('/surprise', async (req, res) => {
   try {
-    const type = req.query.type === 'tv' ? 'tv' : (req.query.type === 'anime' ? 'anime' : 'movie');
-    if (type === 'anime' || !tmdb.enabled()) {
-      const hubData = await anilist.hub();
-      const pool = [...(hubData.hero || []), ...(hubData.trending?.week || []), ...(hubData.movies || [])];
-      const pick = pool[Math.floor(Math.random() * pool.length)];
-      if (pick?.href) return res.redirect(pick.href);
-      return res.redirect('/anime');
-    }
-    const list = await tmdb.popular(type);
-    const pool = list.items || [];
-    const pick = pool[Math.floor(Math.random() * pool.length)];
-    if (pick?.href) return res.redirect(pick.href);
-    res.redirect(type === 'tv' ? '/series' : '/movies');
+    const pick = await surprise(req.query.type);
+    res.redirect(pick?.href || (req.query.type === 'tv' ? '/series' : req.query.type === 'anime' ? '/anime' : '/movies'));
   } catch (e) {
     res.redirect('/');
   }
 });
 
 // ANIME HUB — Netflix-style Anime section integrated inside CineBase's own header/theme with Re:ANIME features
+async function animeHome() {
+  const [hubData, schedule] = await Promise.all([
+    anilist.hub(),
+    anilist.weeklySchedule().catch(e => {
+      console.error('AniList weeklySchedule failed:', e.message);
+      return { days: [], todayIndex: 0, heroBackdrop: null };
+    })
+  ]);
+  // AniList's banners are too narrow for a full-height slide: use TMDB's picture and logo where the show is there too
+  const art = await Promise.all(hubData.hero.map(h => (tmdb.enabled() ? within(1200, animeArt(h)) : null)));
+  const hero = hubData.hero.map((h, i) => (art[i] ? { ...h, backdrop_url: art[i].backdrop_url, logo_url: art[i].logo_url } : h));
+  return { hub: { ...hubData, hero }, schedule, todaySchedule: schedule?.days?.[schedule.todayIndex]?.items || [] };
+}
 router.get('/anime', async (req, res) => {
   anivexa.wakeUp();
   try {
-    const [hubData, schedRes] = await Promise.all([
-      anilist.hub(),
-      anilist.weeklySchedule().catch(e => {
-        console.error('AniList weeklySchedule failed:', e.message);
-        return { days: [], todayIndex: 0, heroBackdrop: null };
-      })
-    ]);
-    const todayItems = schedRes?.days?.[schedRes.todayIndex]?.items || [];
-    // AniList's banners are too narrow for a full-height slide: use TMDB's picture and logo where the show is there too
-    const art = await Promise.all(hubData.hero.map(h => (tmdb.enabled() ? within(1200, animeArt(h)) : null)));
-    const hero = hubData.hero.map((h, i) => (art[i] ? { ...h, backdrop_url: art[i].backdrop_url, logo_url: art[i].logo_url } : h));
     res.render('site/anime_home', {
       title: 'Anime',
-      hub: { ...hubData, hero },
-      todaySchedule: todayItems,
-      schedule: schedRes,
+      ...await animeHome(),
       genres: anilist.GENRES,
       animeNav: 'home'
     });
@@ -169,23 +168,30 @@ router.get('/api/anime/suggest', async (req, res) => {
   }
 });
 
-async function renderAnimeBrowse(req, res, { type = 'anime', basePath = '/anime/browse' } = {}) {
-  const genre = anilist.GENRES.includes(req.query.genre) ? req.query.genre : '';
-  const year = /^\d{4}$/.test(req.query.year || '') ? req.query.year : '';
+// The filters of the anime catalogue in a request, checked
+function animeFilters(query, type) {
+  const genre = anilist.GENRES.includes(query.genre) ? query.genre : '';
+  const year = /^\d{4}$/.test(query.year || '') ? query.year : '';
   const allowedFormats = ['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL'];
-  const rawFormat = typeof req.query.format === 'string' ? req.query.format.toUpperCase() : '';
+  const rawFormat = typeof query.format === 'string' ? query.format.toUpperCase() : '';
   const format = allowedFormats.includes(rawFormat) ? rawFormat : (type === 'anime-movie' ? 'MOVIE' : '');
   const allowedStatuses = ['RELEASING', 'FINISHED', 'NOT_YET_RELEASED'];
-  const rawStatus = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : '';
+  const rawStatus = typeof query.status === 'string' ? query.status.toUpperCase() : '';
   const status = allowedStatuses.includes(rawStatus) ? rawStatus : '';
-  const rawSeason = String(req.query.season || '').toUpperCase();
+  const rawSeason = String(query.season || '').toUpperCase();
   const season = anilist.SEASONS.includes(rawSeason) ? rawSeason : '';
-  const sort = ANIME_SORTS[req.query.sort] ? req.query.sort : 'popular';
-  const search = (req.query.q || '').trim().slice(0, 120);
-  const page = pageParam(req.query.page);
+  const sort = ANIME_SORTS[query.sort] ? query.sort : 'popular';
+  const search = String(query.q || '').trim().slice(0, 120);
+  return { sort, genre, format, year, season, status, search, page: pageParam(query.page) };
+}
+const findAnime = f => anilist.browseHub({ ...f, format: f.format || undefined, status: f.status || undefined, search: f.search || undefined, perPage: 24 });
+
+async function renderAnimeBrowse(req, res, { type = 'anime', basePath = '/anime/browse' } = {}) {
+  const f = animeFilters(req.query, type);
+  const { sort, genre, format, year, season, status, search } = f;
 
   try {
-    const result = await anilist.browseHub({ sort, genre, format: format || undefined, year, season, status: status || undefined, search: search || undefined, page, perPage: 24 });
+    const result = await findAnime(f);
     const heading = search ? `Results for "${search}"` : season
       ? [season[0] + season.slice(1).toLowerCase(), year, genre, format === 'MOVIE' ? 'Anime Movies' : 'Anime'].filter(Boolean).join(' ')
       : [genre, format === 'MOVIE' ? 'Anime Movies' : 'Anime Catalogue'].filter(Boolean).join(' ') + (year ? ` (${year})` : '');
@@ -250,33 +256,33 @@ router.get('/categories', async (req, res) => {
 
 // SEARCH — trending titles until you type, then results as you go.
 // ?partial=1 returns just the results, ?partial=page just the next page of cards.
+async function findAll(q, page) {
+  const none = { items: [], page: 1, pages: 1, total: 0 };
+  const like = `%${q}%`;
+  let result = none, animeRes = null, local = [];
+  if (!q) {
+    result = tmdb.enabled() ? await tmdb.trendingToday() : { ...none, items: (await anilist.hub()).trending?.day || [] };
+  } else if (tmdb.enabled()) {
+    const first = page === 1;
+    [result, animeRes, local] = await Promise.all([
+      tmdb.searchAll(q, page),
+      first ? within(1500, anilist.list({ search: q, perPage: 12 })) : null,
+      // Titles TMDB knows are in its results already; only add ones that exist nowhere else
+      first ? localCards(`SELECT ${CARD_COLS} FROM titles WHERE tmdb_id IS NULL AND anilist_id IS NULL AND (title LIKE ? OR director LIKE ? OR cast_members LIKE ?) ORDER BY rating DESC LIMIT 24`, like, like, like) : []
+    ]);
+  } else {
+    [local, animeRes] = await Promise.all([
+      localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like),
+      within(4000, anilist.list({ search: q, perPage: 24, page }))
+    ]);
+  }
+  return { result, local, anime: animeRes?.items || [] };
+}
 router.get('/search', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
   const page = pageParam(req.query.page);
-  const none = { items: [], page: 1, pages: 1, total: 0 };
-  const like = `%${q}%`;
   try {
-    let result = none, anime = [], local = [];
-    if (!q) {
-      result = tmdb.enabled() ? await tmdb.trendingToday() : { ...none, items: (await anilist.hub()).trending?.day || [] };
-    } else if (tmdb.enabled()) {
-      const first = page === 1;
-      let animeRes;
-      [result, animeRes, local] = await Promise.all([
-        tmdb.searchAll(q, page),
-        first ? within(1500, anilist.list({ search: q, perPage: 12 })) : null,
-        // Titles TMDB knows are in its results already; only add ones that exist nowhere else
-        first ? localCards(`SELECT ${CARD_COLS} FROM titles WHERE tmdb_id IS NULL AND anilist_id IS NULL AND (title LIKE ? OR director LIKE ? OR cast_members LIKE ?) ORDER BY rating DESC LIMIT 24`, like, like, like) : []
-      ]);
-      anime = animeRes?.items || [];
-    } else {
-      let animeRes;
-      [local, animeRes] = await Promise.all([
-        localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like),
-        within(4000, anilist.list({ search: q, perPage: 24, page }))
-      ]);
-      anime = animeRes?.items || [];
-    }
+    const { result, local, anime } = await findAll(q, page);
     const data = {
       title: q ? `Search: ${q}` : 'Search', q, local, anime, items: result.items,
       // With more sections underneath, further pages load on a click, not by scrolling past
@@ -354,14 +360,19 @@ router.get('/history', async (req, res) => {
 });
 
 // Wide picture of a title for the Continue Watching pop-up (JSON): the row itself only stores the poster
+async function widePicture(kind, id) {
+  const item = (await loadTitle(kind, id))?.item;
+  if (!item) return null;
+  const art = kind === 'a' && tmdb.enabled() ? await within(1500, animeArt(item)) : null;
+  return ((art || item).backdrop_url || '').replace('/t/p/w1280/', '/t/p/w780/') || null;
+}
 router.get('/preview/:media/:id', async (req, res) => {
   const kind = { movie: 'm', tv: 'tv', anime: 'a' }[req.params.media], { id } = req.params;
   if (!kind || !/^\d+$/.test(id) || (kind !== 'a' && !tmdb.enabled())) return res.status(404).json({ image: null });
   try {
-    const { item } = await loadTitle(kind, id);
-    const art = kind === 'a' && tmdb.enabled() ? await within(1500, animeArt(item)) : null;
+    const image = await widePicture(kind, id);
     res.set('Cache-Control', 'private, max-age=21600');
-    res.json({ image: ((art || item).backdrop_url || '').replace('/t/p/w1280/', '/t/p/w780/') || null });
+    res.json({ image });
   } catch (e) {
     res.status(e.status === 404 ? 404 : 502).json({ image: null });
   }
@@ -533,137 +544,8 @@ router.get('/api/jellyfin/asset', async (req, res) => {
   }
 });
 
-const FLIX_SEG_XOR = Uint8Array.from([157, 42, 241, 71, 179, 142, 92, 112, 166, 25, 228, 59, 216, 98, 15, 197]);
-
-function decryptFlixManifest(buf, playlistKey) {
-  const trimmed = buf.toString('utf8').trim();
-  if (trimmed.startsWith('#EXTM3U')) return trimmed;
-  if (!playlistKey) return null;
-  const key = Buffer.from(playlistKey, 'base64');
-  const payload = Buffer.from(trimmed, 'base64');
-  const out = Buffer.alloc(payload.length);
-  for (let i = 0; i < payload.length; i++) out[i] = payload[i] ^ key[i % key.length];
-  const text = out.toString('utf8').trim();
-  return text.startsWith('#EXTM3U') ? text : null;
-}
-
-function unwrapFlixSegment(body) {
-  let offset = 0;
-  let needsXor = false;
-  if (body.length > 12 && body[0] === 0x52 && body[1] === 0x49 && body[2] === 0x46 && body[3] === 0x46 &&
-      body[8] === 0x57 && body[9] === 0x45 && body[10] === 0x42 && body[11] === 0x50) {
-    offset = 12;
-    needsXor = body[offset] !== 0x47;
-  } else if (body.length > 8 && body[0] === 0x89 && body[1] === 0x50 && body[2] === 0x4e && body[3] === 0x47 &&
-             body[4] === 0x0d && body[5] === 0x0a && body[6] === 0x1a && body[7] === 0x0a) {
-    offset = 8;
-    needsXor = body[offset] !== 0x47;
-  }
-  if (!offset) return { body, unwrapped: false };
-  const out = Buffer.from(body.subarray(offset));
-  if (needsXor) {
-    for (let i = 0; i < out.length; i++) out[i] ^= FLIX_SEG_XOR[i % FLIX_SEG_XOR.length];
-  }
-  return { body: out, unwrapped: true };
-}
-
-function isSafeProxyUrl(raw) {
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return false;
-    if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(h)) return false;
-    const m172 = h.match(/^172\.(\d+)\./);
-    if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return false;
-    const m100 = h.match(/^100\.(\d+)\./);
-    if (m100 && Number(m100[1]) >= 64 && Number(m100[1]) <= 127) return false;
-    if (h === '::1' || /^(fe80:|fc00:|fd)/i.test(h)) return false;
-    return true;
-  } catch { return false; }
-}
-
-// Lightweight HLS / subtitle proxy to attach Referer headers, decrypt FlixCloud manifests, and bypass CORS
-router.get('/api/anime/proxy', async (req, res) => {
-  const targetUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
-  const referer = typeof req.query.referer === 'string' ? req.query.referer.trim() : '';
-  const playlistKey = typeof req.query.key === 'string' ? req.query.key.trim() : '';
-  if (!isSafeProxyUrl(targetUrl)) {
-    return res.status(400).send('Invalid URL');
-  }
-
-  try {
-    const headers = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-    };
-    if (referer) {
-      headers['Referer'] = referer;
-      try { headers['Origin'] = new URL(referer).origin; } catch {}
-    }
-
-    let curUrl = targetUrl;
-    let upstream = null;
-    for (let hop = 0; hop < 4; hop++) {
-      upstream = await fetch(curUrl, { headers, redirect: 'manual', signal: AbortSignal.timeout(15000) });
-      if (upstream.status >= 300 && upstream.status < 400) {
-        const loc = upstream.headers.get('location');
-        if (!loc) break;
-        const nextUrl = new URL(loc, curUrl).href;
-        if (!isSafeProxyUrl(nextUrl)) return res.status(403).send('Blocked redirect target');
-        curUrl = nextUrl;
-        continue;
-      }
-      break;
-    }
-    if (!upstream || !upstream.ok) {
-      return res.status(upstream ? upstream.status : 502).send(`Upstream error ${upstream ? upstream.status : 502}`);
-    }
-    const contentLen = Number(upstream.headers.get('content-length') || 0);
-    if (contentLen > 50 * 1024 * 1024) {
-      return res.status(413).send('Payload too large');
-    }
-
-    const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
-    res.set('Access-Control-Allow-Origin', '*');
-
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    const looksM3u8 = targetUrl.includes('.m3u8') || /mpegurl/i.test(contentType) || buf.subarray(0, 16).toString('utf8').trimStart().startsWith('#EXTM3U');
-    const decryptedText = (looksM3u8 || playlistKey) ? decryptFlixManifest(buf, playlistKey) : null;
-
-    if (decryptedText) {
-      const base = new URL(targetUrl);
-      const wrap = u => {
-        const abs = new URL(u, base).href;
-        return `/api/anime/proxy?url=${encodeURIComponent(abs)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}${playlistKey ? `&key=${encodeURIComponent(playlistKey)}` : ''}`;
-      };
-      const rewritten = decryptedText
-        .split(/\r?\n/)
-        .map(line => {
-          const trimmed = line.trim();
-          if (!trimmed) return line;
-          if (trimmed.startsWith('#')) {
-            return line.replace(/URI="([^"]+)"/g, (_, uri) => `URI="${wrap(uri)}"`);
-          }
-          return wrap(trimmed);
-        })
-        .join('\n');
-      res.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      return res.send(rewritten);
-    }
-
-    if (looksM3u8) {
-      return res.status(502).send('Upstream did not return a valid M3U8 playlist');
-    }
-
-    const seg = unwrapFlixSegment(buf);
-    res.set('Cache-Control', 'private, max-age=300');
-    res.set('Content-Type', seg.unwrapped ? 'video/mp2t' : contentType);
-    return res.send(seg.body);
-  } catch (e) {
-    console.error('Anime proxy error:', e.message);
-    return res.status(502).send('Proxy error');
-  }
-});
+// Lightweight HLS / subtitle proxy: adds Referer headers, decrypts FlixCloud manifests, works around CORS (services/hls-proxy.js)
+router.get('/api/anime/proxy', createProxyHandler('/api/anime/proxy'));
 
 // Episodes of a season (JSON) for the series player
 router.get('/episodes/:tvId/:season', async (req, res) => {
@@ -724,8 +606,7 @@ const playerFor = (kind, t) => vidsrc.player(t.item, {
 
 // Where this profile is in a title: { s, e, t, d, label }, or null when it was never started.
 // A finished episode moves on to the next one.
-async function progressOf(req, path, t) {
-  const profileId = req.session.activeProfileId;
+async function progressOf(profileId, path, t) {
   if (!profileId) return null;
   const { item } = t;
   const row = await db.get(
@@ -756,6 +637,27 @@ async function rankOf(kind, path) {
   return i < 0 ? null : i + 1;
 }
 
+// The parts of a title page around the title itself. Swaps in better pictures where there are any.
+async function extrasOf(kind, path, t) {
+  const { item } = t;
+  const isAnime = Boolean(item.anilist_id);
+  const [art, rank, animeId] = await Promise.all([
+    !tmdb.enabled() ? null : within(1200, isAnime ? animeArt(item) : tmdb.attachLogos([item], 1100)),
+    within(300, rankOf(kind, path)),
+    t.isAnime ? within(2500, anilist.match(item.title, item.release_year)) : null
+  ]);
+  if (isAnime && art) Object.assign(item, { backdrop_url: art.backdrop_url, logo_url: art.logo_url || item.logo_url });
+  return { rank, animeId };
+}
+const factsOf = t => t.facts || {
+  genres: [{ name: t.item.genre }], status: t.item.status, networks: [],
+  videos: t.item.trailer_key ? [{ key: t.item.trailer_key, name: 'Trailer', type: 'Trailer' }] : []
+};
+const isSaved = async (profileId, path, t) => Boolean(profileId && await db.get(
+  'SELECT id FROM watchlists WHERE profile_id = ? AND ((media_type = ? AND media_id = ?) OR href = ?)',
+  profileId, mediaTypeOf(t.item), String(t.item.anilist_id || (t.source ? t.item.tmdb_id : t.item.id)), path
+));
+
 async function titlePage(kind, req, res, next) {
   const { id } = req.params;
   if (!/^\d+$/.test(id) || (['m', 'tv'].includes(kind) && !tmdb.enabled())) return next();
@@ -769,15 +671,9 @@ async function titlePage(kind, req, res, next) {
   const { item } = t;
   const isAnime = Boolean(item.anilist_id);
   const profileId = req.session.activeProfileId;
-  const [progress, art, rank, animeId, saved] = await Promise.all([
-    progressOf(req, path, t).catch(() => null),
-    !tmdb.enabled() ? null : within(1200, isAnime ? animeArt(item) : tmdb.attachLogos([item], 1100)),
-    within(300, rankOf(kind, path)),
-    t.isAnime ? within(2500, anilist.match(item.title, item.release_year)) : null,
-    profileId ? db.get('SELECT id FROM watchlists WHERE profile_id = ? AND ((media_type = ? AND media_id = ?) OR href = ?)',
-      profileId, mediaTypeOf(item), String(item.anilist_id || (t.source ? item.tmdb_id : item.id)), path) : null
+  const [progress, { rank, animeId }, saved] = await Promise.all([
+    progressOf(profileId, path, t).catch(() => null), extrasOf(kind, path, t), isSaved(profileId, path, t)
   ]);
-  if (isAnime && art) Object.assign(item, { backdrop_url: art.backdrop_url, logo_url: art.logo_url || item.logo_url });
 
   const player = playerFor(kind, t);
   let eps = null;
@@ -793,9 +689,9 @@ async function titlePage(kind, req, res, next) {
     };
   }
   res.render('site/detail', {
-    title: item.title, item, eps, rank, mediaType: mediaTypeOf(item), saved: Boolean(saved), playable: Boolean(player),
+    title: item.title, item, eps, rank, mediaType: mediaTypeOf(item), saved, playable: Boolean(player),
     play: { href: vidsrc.watchHref(path, progress?.s, progress?.e), label: progress?.label || 'Play' },
-    facts: t.facts || { genres: [{ name: item.genre }], status: item.status, networks: [], videos: item.trailer_key ? [{ key: item.trailer_key, name: 'Trailer', type: 'Trailer' }] : [] },
+    facts: factsOf(t),
     cast: t.cast, castTitle: t.castTitle || 'Cast', related: t.related || [], similar: t.similar, source: t.source,
     animeHref: animeId ? `/a/${animeId}` : null
   });
@@ -823,7 +719,7 @@ router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y']
 
   const path = `/${kind}/${id}`;
   const [progress, invited] = await Promise.all([
-    progressOf(req, path, t).catch(() => null),
+    progressOf(req.session.activeProfileId, path, t).catch(() => null),
     party.find(req.query.party).catch(() => null)
   ]);
   if (player) {
@@ -921,3 +817,8 @@ router.get('/media/plex-art', async (req, res) => {
 });
 
 module.exports = router;
+// Shared with the app API (routes/api-v1.js), so the apps and the pages always show the same thing
+module.exports.data = {
+  within, pageParam, loadTitle, playerFor, mediaTypeOf, progressOf, extrasOf, factsOf, isSaved, widePicture,
+  animeHome, animeFilters, findAnime, ANIME_SORTS, findAll, surprise
+};

@@ -1,28 +1,13 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const { rateLimit } = require('express-rate-limit');
 const db = require('../db');
 const { safeNext } = require('../middleware/auth');
+const { loginLimiter } = require('../middleware/rate-limits');
 
 const router = express.Router();
 
 // Compared against when the username doesn't exist, so response time doesn't reveal valid usernames
 const DUMMY_HASH = bcrypt.hashSync('cinebase-dummy-password', 10);
-
-// 10 failed attempts per IP per 15 minutes; successful logins (redirects) don't count
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 10,
-  skipSuccessfulRequests: true,
-  standardHeaders: 'draft-8',
-  legacyHeaders: false,
-  handler: (req, res) => res.status(429).render('login', {
-    title: 'Sign in',
-    error: 'Too many failed attempts. Try again in 15 minutes.',
-    username: (req.body.username || '').trim(),
-    next: safeNext(req.body.next)
-  })
-});
 
 // Where each role lands after signing in
 const homeFor = () => '/';

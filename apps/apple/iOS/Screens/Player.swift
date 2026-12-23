@@ -245,8 +245,9 @@ struct OptionsButton: UIViewRepresentable {
     let buttons: PlayerButtons
 
     func makeUIView(context: Context) -> MenuButton {
-        var look: UIButton.Configuration
-        if #available(iOS 26, *) { look = .glass() } else { look = .filled(); look.baseBackgroundColor = UIColor(white: 0.15, alpha: 0.75) }
+        // No glass here: over a film it keeps changing between dark and white with every scene
+        var look = UIButton.Configuration.filled()
+        look.baseBackgroundColor = UIColor(white: 0.1, alpha: 0.72); look.background.strokeColor = UIColor(white: 1, alpha: 0.16); look.background.strokeWidth = 0.7
         look.image = UIImage(systemName: "slider.horizontal.3"); look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         look.baseForegroundColor = .white; look.cornerStyle = .capsule; look.contentInsets = .zero
         let b = MenuButton(frame: .zero)
@@ -255,7 +256,7 @@ struct OptionsButton: UIViewRepresentable {
         b.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak model] done in MainActor.assumeIsolated { done(model.map(OptionsButton.menu) ?? []) } }])
         b.opened = { [weak buttons] open in buttons?.menu(open: open) }
         #if DEBUG
-        if Frames.isOn { b.countForTests() }
+        if Frames.isOn { b.countForTests(); Frames.shared.pauseFilm = { [weak model] in model?.player.pause() } }
         #endif
         return b
     }
@@ -291,8 +292,16 @@ struct OptionsButton: UIViewRepresentable {
         }
         /// For the tests: whether a finger arrived here at all, and whether the menu came
         private var counts = false, touches = 0, timesOpened = 0
-        func countForTests() { counts = true; tell(); addAction(UIAction { [weak self] _ in self?.touches += 1; self?.tell() }, for: .touchDown) }
-        private func tell() { if counts { accessibilityValue = "touched \(touches), opened \(timesOpened)" } }
+        func countForTests() {
+            counts = true
+            addAction(UIAction { [weak self] _ in self?.touches += 1; self?.tell() }, for: .touchDown)
+            Task { [weak self] in while let button = self { button.tell(); try? await Task.sleep(for: .seconds(2)) } }
+        }
+        private func tell() {
+            #if DEBUG
+            if counts { accessibilityValue = "touched \(touches), opened \(timesOpened), moving: \(Frames.moving())" }
+            #endif
+        }
     }
 }
 

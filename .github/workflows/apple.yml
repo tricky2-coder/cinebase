@@ -82,6 +82,7 @@ jobs:
           bash ci/freeze.sh "$PWD" > /dev/null 2>&1 &
           xcodebuild test-without-building -project CineBase.xcodeproj -scheme ${{ matrix.scheme }} \
             -destination "platform=${{ matrix.platform }} Simulator,id=$SIMULATOR" -derivedDataPath build \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 420 -maximum-test-execution-time-allowance 420 \
             -only-testing:${{ matrix.tests }} -resultBundlePath result.xcresult > test.log 2>&1
       - name: What happened
         if: always()

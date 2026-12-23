@@ -11,15 +11,19 @@ final class Frames: NSObject {
     private var last: CFTimeInterval = 0
     private(set) var count = 0, late = 0, worst = 0.0
     private var tell: ((String) -> Void)?
+    /// So that a test can go through the player's buttons at leisure
+    var pauseFilm: (() -> Void)?
 
     func listen(_ tell: @escaping (String) -> Void) {
         let first = self.tell == nil
         self.tell = tell
         guard first else { return }
-        for name in ["cinebase.frames.start", "cinebase.frames.stop"] {
+        for name in ["cinebase.frames.start", "cinebase.frames.stop", "cinebase.film.pause"] {
             CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, name, _, _ in
-                let starts = (name?.rawValue as String?)?.hasSuffix("start") == true
-                DispatchQueue.main.async { starts ? Frames.shared.start() : Frames.shared.stop() }
+                let what = (name?.rawValue as String?) ?? ""
+                DispatchQueue.main.async {
+                    if what.hasSuffix("start") { Frames.shared.start() } else if what.hasSuffix("stop") { Frames.shared.stop() } else { Frames.shared.pauseFilm?() }
+                }
             }, name as CFString, nil, .deliverImmediately)
         }
     }
@@ -32,6 +36,19 @@ final class Frames: NSObject {
     private func stop() {
         link?.invalidate(); link = nil
         tell?("\(count) frames, \(late) late, longest \(Int(worst * 1000)) ms")
+    }
+    /// What is being animated right now. The test robot waits until nothing is.
+    static func moving() -> String {
+        var found: [String] = []
+        func look(_ layer: CALayer) {
+            if let keys = layer.animationKeys(), !keys.isEmpty {
+                let owner: AnyObject = (layer.delegate as AnyObject?) ?? layer
+                found.append("\(type(of: owner)) \(keys.prefix(2).joined(separator: "+"))")
+            }
+            for l in layer.sublayers ?? [] { look(l) }
+        }
+        for scene in UIApplication.shared.connectedScenes { for w in (scene as? UIWindowScene)?.windows ?? [] { look(w.layer) } }
+        return found.isEmpty ? "nothing" : "\(found.count): " + found.prefix(4).joined(separator: ", ")
     }
     @objc private func tick(_ l: CADisplayLink) {
         defer { last = l.timestamp }

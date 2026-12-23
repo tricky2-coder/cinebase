@@ -100,13 +100,17 @@ final class ScreenTests: XCTestCase {
             if hit == nil, orCorner, turn > 3 { hit = all.filter { $0.frame.midY < whole.minY + 160 }.min { $0.frame.minX < $1.frame.minX } }
             if let hit {
                 app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: hit.frame.midX - whole.minX, dy: hit.frame.midY - whole.minY)).tap()
-                if done() { return true }
+                let tapped = Date.now.timeIntervalSince(began)
+                if done() { if tapped > 15 { print("CB-NOTE \(names) worked, but the tap took \(Int(tapped)) s") }; return true }
             } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(0.3) }
         }
         print("CB-NOTE looked for \(names) in the player \(times), saw \(seen)")
         return false
     }
+    /// While a film runs, something on the screen always moves, and every tap of the test would wait for it
+    private func pauseFilm() { CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("cinebase.film.pause" as CFString), nil, nil, true); pause(1) }
     private func closePlayer() {
+        pauseFilm()
         XCTAssertTrue(tapInPlayer(["close", "done", "dismiss"], orCorner: true) { any("player").waitForNonExistence(timeout: 4) }, "the player did not close")
     }
     private func pause(_ s: Double) { RunLoop.current.run(until: .now + s) }
@@ -169,8 +173,10 @@ final class ScreenTests: XCTestCase {
 
     func test7Player() {
         scroll(); play(); pause(12); shot("19-player")
+        print("CB-NOTE while the film runs: \(app.buttons["options"].firstMatch.value ?? "no button")")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(1); shot("20-player-controls")
         XCTAssertTrue(tapInPlayer(["options"]) { app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 4) }, "the menu for subtitles and more did not open"); shot("26-player-options")
+        pauseFilm()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap(); pause(0.6)
         XCTAssertTrue(app.buttons["Start a watch party"].firstMatch.waitForNonExistence(timeout: 5), "the menu did not close")
         XCTAssertTrue(tapInPlayer(["options"]) { app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 4) }, "the menu did not open a second time")
@@ -188,7 +194,7 @@ final class ScreenTests: XCTestCase {
         go("Movies"); XCTAssertTrue(poster().waitForExistence(timeout: 20)); poster().tap()
         XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15)); pause(1)
         app.buttons["Share"].firstMatch.tap(); pause(1); app.buttons["Start a watch party"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 40), "no invite"); pause(1); shot("25-party")
+        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 40), "no invite"); pause(1); shot("25-party"); pauseFilm()
         app.buttons["Done"].firstMatch.tap(); pause(1); XCTAssertFalse(app.buttons["Copy"].exists)
     }
 

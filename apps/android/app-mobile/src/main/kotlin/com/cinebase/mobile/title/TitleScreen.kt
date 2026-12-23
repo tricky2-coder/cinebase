@@ -336,7 +336,7 @@ fun Expandable(text: String, lines: Int, modifier: Modifier = Modifier) {
     ) {
         Text(
             if (open) text else flat, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = .84f), maxLines = if (open) Int.MAX_VALUE else lines, overflow = TextOverflow.Ellipsis,
-            onTextLayout = { if (!open) long = it.hasVisualOverflow || flat != text },
+            onTextLayout = { if (!open) long = it.hasVisualOverflow },
         )
         if (long || open) Text(if (open) "Less" else "More", Modifier.padding(top = 4.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = Tones.Muted)
     }

@@ -17,10 +17,10 @@ import com.cinebase.mobile.ui.Loading
 
 /** Which part of the app shows follows the session (same states as the TV app). */
 @Composable
-fun AppRoot(container: MobileContainer) {
+fun AppRoot(container: MobileContainer, resume: Boolean) {
     val state by container.session.state.collectAsStateWithLifecycle()
     // In the app's scope: rotating or folding the phone during the first second must not cancel it
-    LaunchedEffect(Unit) { container.restoreOnce() }
+    LaunchedEffect(Unit) { container.restoreOnce(resume) }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when (val s = state) {
             SessionState.Starting -> Loading()

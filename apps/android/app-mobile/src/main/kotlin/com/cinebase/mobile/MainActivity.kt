@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) take(intent)
         setContent {
             val theme by container.mobile.theme.collectAsStateWithLifecycle()
-            CineMobileTheme(theme) { AppRoot(container) }
+            CineMobileTheme(theme) { AppRoot(container, resume = savedInstanceState != null) }
         }
     }
 

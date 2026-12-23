@@ -1,5 +1,16 @@
 # Phone app log
 
+## 23 December 2026: second round
+
+**Fixed**
+- When Android had closed the app in the background, coming back asked "Who's watching?" first. It now goes straight back to the same page, or the same episode and moment, also offline. A profile with a PIN is still asked for.
+- "More" showed under short texts that were not cut off (person and title pages).
+
+**Tested for the first time** on an emulator with made-up data
+- Skip recap and Skip intro, person pages, dubbed and subtitled anime (an episode without a dub plays with subtitles), Android closing the app in the middle of an episode.
+- Names for screen readers on the main pages, the player and its panel. Not listened to with TalkBack itself.
+- Resuming in the middle: the picture appears after about 1.5 seconds. The four seconds seen earlier came from a busy emulator.
+
 ## 23 December 2026: first complete version
 
 **Decided with the owner**
@@ -35,10 +46,8 @@
 **Not tested**
 - A real phone: smooth scrolling (the emulator could not tell: Android's own Settings stuttered as much), brightness, calls, headphones.
 - The hosted site with a real account, and which titles there have a direct stream.
-- Skip intro/recap/credits, anime sub/dub playback, TMDB person pages (the test server has no data for them).
-- TalkBack, and Android closing the app in the background.
+- TalkBack.
 
 **Known limits**
-- On the emulator the picture took about four seconds to appear when resuming in the middle of a video; to be checked on a phone.
 - The server's anime week runs Monday to Sunday in UTC, so far from UTC the first or last day can miss some hours.
 - The release build is not signed; publishing needs a signing key.

@@ -49,10 +49,11 @@ class MobileContainer(app: Application) {
         .also { sessionRef = it }
 
     private var restored = false
-    fun restoreOnce() {
+    /** [resume] = Android had closed the app in the background and now brings it back as it was. */
+    fun restoreOnce(resume: Boolean) {
         if (restored) return
         restored = true
-        appScope.launch { session.restore() }
+        appScope.launch { session.restore(resume) }
     }
 
     fun resolve(pathOrUrl: String?): String? = apiClient.resolve(pathOrUrl)

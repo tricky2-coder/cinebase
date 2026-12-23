@@ -66,8 +66,12 @@ class SessionRepository(
 
     private val device get() = DeviceInfo(deviceName = prefs.deviceName, platform = platform)
 
-    /** On launch: always open on Who's Watching (like the web after sign-in), using the cache if offline. */
-    suspend fun restore() {
+    /**
+     * On launch: open on Who's Watching (like the web after sign-in), using the cache if offline.
+     * [resume] = the system had closed the app in the background: whoever was watching goes on without
+     * being asked, unless their profile has a PIN.
+     */
+    suspend fun restore(resume: Boolean = false) {
         if (tokens.refreshToken == null) {
             _state.value = SessionState.SignedOut
             return
@@ -76,6 +80,13 @@ class SessionRepository(
         fresh.onSuccess { (boot, raw) ->
             cache.put(Snapshot(BOOTSTRAP_KEY, raw, System.currentTimeMillis()))
             keepActive(boot.activeProfile?.id)
+            val active = boot.activeProfile?.takeIf { resume && !it.hasPin }
+            if (active != null) {
+                show(boot)
+                _state.value = SessionState.Ready(boot.user, active, boot.profiles)
+                progress.flushInBackground(active.id)
+                return
+            }
             _state.value = SessionState.ChooseProfile(boot.user, boot.profiles, boot.activeProfile?.id)
             return
         }
@@ -91,6 +102,7 @@ class SessionRepository(
             // Signed in but nothing cached and no network: let the profile screen show a retry
             SessionState.ChooseProfile(User(id = 0), emptyList(), null, offline = true)
         }
+        if (resume) cached?.activeProfile?.let { openOffline(it) }
     }
 
     // ---------------------------------------------------------------- sign-in
@@ -157,13 +169,15 @@ class SessionRepository(
         val s = _state.value as? SessionState.ChooseProfile ?: return false
         if (profile.hasPin || cache.get(ACTIVE_KEY)?.json != profile.id.toString()) return false
         val saved = cache.get(BOOTSTRAP_KEY)?.let { runCatching { CineJson.decodeFromString(Bootstrap.serializer(), it.json) }.getOrNull() }
-        if (saved != null && saved.activeProfile?.id == profile.id) {
-            _bootstrap.value = saved
-            library.seed(saved.watchlistIds)
-            people.seedUnread(saved.unreadNotificationCount)
-        }
+        if (saved != null && saved.activeProfile?.id == profile.id) show(saved)
         _state.value = SessionState.Ready(s.user, profile, s.profiles)
         return true
+    }
+
+    private fun show(boot: Bootstrap) {
+        _bootstrap.value = boot
+        library.seed(boot.watchlistIds)
+        people.seedUnread(boot.unreadNotificationCount)
     }
 
     /** Remembers which profile the server has this device on. */
@@ -212,9 +226,7 @@ class SessionRepository(
 
     suspend fun refreshBootstrap() {
         runCatching { api.bootstrap() }.onSuccess { (boot, raw) ->
-            _bootstrap.value = boot
-            library.seed(boot.watchlistIds)
-            people.seedUnread(boot.unreadNotificationCount)
+            show(boot)
             cache.put(Snapshot(BOOTSTRAP_KEY, raw, System.currentTimeMillis()))
         }
     }

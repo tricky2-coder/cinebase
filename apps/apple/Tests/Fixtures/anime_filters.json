@@ -1,0 +1,74 @@
+{
+ "sorts": [
+  {
+   "id": "popular",
+   "name": "Most popular"
+  },
+  {
+   "id": "trending",
+   "name": "Trending now"
+  },
+  {
+   "id": "rating",
+   "name": "Top rated"
+  }
+ ],
+ "genres": [
+  {
+   "id": "Action",
+   "name": "Action"
+  },
+  {
+   "id": "Adventure",
+   "name": "Adventure"
+  },
+  {
+   "id": "Comedy",
+   "name": "Comedy"
+  }
+ ],
+ "formats": [
+  {
+   "id": "TV",
+   "name": "TV"
+  },
+  {
+   "id": "MOVIE",
+   "name": "Movie"
+  },
+  {
+   "id": "OVA",
+   "name": "OVA"
+  }
+ ],
+ "statuses": [
+  {
+   "id": "RELEASING",
+   "name": "Airing"
+  },
+  {
+   "id": "FINISHED",
+   "name": "Finished"
+  },
+  {
+   "id": "NOT_YET_RELEASED",
+   "name": "Upcoming"
+  }
+ ],
+ "seasons": [
+  {
+   "id": "WINTER",
+   "name": "Winter"
+  },
+  {
+   "id": "SPRING",
+   "name": "Spring"
+  },
+  {
+   "id": "SUMMER",
+   "name": "Summer"
+  }
+ ],
+ "minYear": 1960,
+ "maxYear": 2027
+}

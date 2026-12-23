@@ -1,0 +1,384 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		CB0000010000000000000000 = {isa = PBXContainerItemProxy; containerPortal = CB0000020000000000000000; proxyType = 1; remoteGlobalIDString = CB0000030000000000000000; remoteInfo = CineBase; };
+		CB0000040000000000000000 = {isa = PBXContainerItemProxy; containerPortal = CB0000020000000000000000; proxyType = 1; remoteGlobalIDString = CB0000030000000000000000; remoteInfo = CineBase; };
+		CB0000050000000000000000 = {isa = PBXContainerItemProxy; containerPortal = CB0000020000000000000000; proxyType = 1; remoteGlobalIDString = CB0000060000000000000000; remoteInfo = CineBaseTV; };
+/* End PBXContainerItemProxy section */
+/* Begin PBXFileReference section */
+		CB0000070000000000000000 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CineBase.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CB0000080000000000000000 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CineBaseTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CB0000090000000000000000 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CineBaseTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CB00000A0000000000000000 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CineBaseUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CB00000B0000000000000000 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CineBaseTVUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		CB00000C0000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
+		CB00000D0000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = iOS; sourceTree = "<group>"; };
+		CB00000E0000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = tvOS; sourceTree = "<group>"; };
+		CB00000F0000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = Tests; sourceTree = "<group>"; };
+		CB0000100000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+		CB0000110000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITestsTV; sourceTree = "<group>"; };
+		CB0000120000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = Config; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+/* Begin PBXFrameworksBuildPhase section */
+		CB0000130000000000000000 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB0000140000000000000000 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB0000150000000000000000 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB0000160000000000000000 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB0000170000000000000000 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+/* Begin PBXGroup section */
+		CB0000180000000000000000 = {isa = PBXGroup; children = (CB00000C0000000000000000, CB00000D0000000000000000, CB00000E0000000000000000, CB00000F0000000000000000, CB0000100000000000000000, CB0000110000000000000000, CB0000120000000000000000, CB0000190000000000000000); sourceTree = "<group>"; };
+		CB0000190000000000000000 = {isa = PBXGroup; children = (CB0000070000000000000000, CB0000080000000000000000, CB0000090000000000000000, CB00000A0000000000000000, CB00000B0000000000000000); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+/* Begin PBXNativeTarget section */
+		CB0000030000000000000000 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CB00001A0000000000000000;
+			buildPhases = (CB00001B0000000000000000, CB0000130000000000000000, CB00001C0000000000000000);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (CB00000C0000000000000000, CB00000D0000000000000000);
+			name = CineBase;
+			productName = CineBase;
+			productReference = CB0000070000000000000000;
+			productType = "com.apple.product-type.application";
+		};
+		CB0000060000000000000000 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CB00001D0000000000000000;
+			buildPhases = (CB00001E0000000000000000, CB0000140000000000000000, CB00001F0000000000000000);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (CB00000C0000000000000000, CB00000E0000000000000000);
+			name = CineBaseTV;
+			productName = CineBaseTV;
+			productReference = CB0000080000000000000000;
+			productType = "com.apple.product-type.application";
+		};
+		CB0000200000000000000000 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CB0000210000000000000000;
+			buildPhases = (CB0000220000000000000000, CB0000150000000000000000, CB0000230000000000000000);
+			buildRules = ();
+			dependencies = (CB0000240000000000000000);
+			fileSystemSynchronizedGroups = (CB00000F0000000000000000);
+			name = CineBaseTests;
+			productName = CineBaseTests;
+			productReference = CB0000090000000000000000;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		CB0000250000000000000000 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CB0000260000000000000000;
+			buildPhases = (CB0000270000000000000000, CB0000160000000000000000, CB0000280000000000000000);
+			buildRules = ();
+			dependencies = (CB0000290000000000000000);
+			fileSystemSynchronizedGroups = (CB0000100000000000000000);
+			name = CineBaseUITests;
+			productName = CineBaseUITests;
+			productReference = CB00000A0000000000000000;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		CB00002A0000000000000000 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CB00002B0000000000000000;
+			buildPhases = (CB00002C0000000000000000, CB0000170000000000000000, CB00002D0000000000000000);
+			buildRules = ();
+			dependencies = (CB00002E0000000000000000);
+			fileSystemSynchronizedGroups = (CB0000110000000000000000);
+			name = CineBaseTVUITests;
+			productName = CineBaseTVUITests;
+			productReference = CB00000B0000000000000000;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+/* Begin PBXProject section */
+		CB0000020000000000000000 = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2660; LastUpgradeCheck = 2660; TargetAttributes = {CB0000030000000000000000 = {CreatedOnToolsVersion = 26.6; }; CB0000060000000000000000 = {CreatedOnToolsVersion = 26.6; }; CB0000200000000000000000 = {CreatedOnToolsVersion = 26.6; TestTargetID = CB0000030000000000000000; }; CB0000250000000000000000 = {CreatedOnToolsVersion = 26.6; TestTargetID = CB0000030000000000000000; }; CB00002A0000000000000000 = {CreatedOnToolsVersion = 26.6; TestTargetID = CB0000060000000000000000; }; }; };
+			buildConfigurationList = CB00002F0000000000000000;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = CB0000180000000000000000;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = CB0000190000000000000000;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (CB0000030000000000000000, CB0000060000000000000000, CB0000200000000000000000, CB0000250000000000000000, CB00002A0000000000000000);
+		};
+/* End PBXProject section */
+/* Begin PBXResourcesBuildPhase section */
+		CB00001C0000000000000000 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB00001F0000000000000000 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB0000230000000000000000 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB0000280000000000000000 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB00002D0000000000000000 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+/* Begin PBXSourcesBuildPhase section */
+		CB00001B0000000000000000 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB00001E0000000000000000 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB0000220000000000000000 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB0000270000000000000000 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		CB00002C0000000000000000 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+/* Begin PBXTargetDependency section */
+		CB0000240000000000000000 = {isa = PBXTargetDependency; target = CB0000030000000000000000; targetProxy = CB0000010000000000000000; };
+		CB0000290000000000000000 = {isa = PBXTargetDependency; target = CB0000030000000000000000; targetProxy = CB0000040000000000000000; };
+		CB00002E0000000000000000 = {isa = PBXTargetDependency; target = CB0000060000000000000000; targetProxy = CB0000050000000000000000; };
+/* End PBXTargetDependency section */
+/* Begin XCBuildConfiguration section */
+		CB0000300000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				SWIFT_VERSION = 5.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				TVOS_DEPLOYMENT_TARGET = 18.0;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CINEBASE_SERVER = "https://cinebase-ui.vercel.app";
+				DEVELOPMENT_TEAM = "";
+				ONLY_ACTIVE_ARCH = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			};
+			name = Debug;
+		};
+		CB0000310000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				SWIFT_VERSION = 5.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				TVOS_DEPLOYMENT_TARGET = 18.0;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				CURRENT_PROJECT_VERSION = 1;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CINEBASE_SERVER = "https://cinebase-ui.vercel.app";
+				DEVELOPMENT_TEAM = "";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		CB0000320000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				INFOPLIST_FILE = "Config/iOS-Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				INFOPLIST_KEY_CFBundleDisplayName = CineBase;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = Debug;
+		};
+		CB0000330000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				INFOPLIST_FILE = "Config/iOS-Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				INFOPLIST_KEY_CFBundleDisplayName = CineBase;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = Release;
+		};
+		CB0000340000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				TARGETED_DEVICE_FAMILY = 3;
+				INFOPLIST_FILE = "Config/tvOS-Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				INFOPLIST_KEY_CFBundleDisplayName = CineBase;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = Debug;
+		};
+		CB0000350000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				TARGETED_DEVICE_FAMILY = 3;
+				INFOPLIST_FILE = "Config/tvOS-Info.plist";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app;
+				ASSETCATALOG_COMPILER_APPICON_NAME = "App Icon & Top Shelf Image";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				INFOPLIST_KEY_CFBundleDisplayName = CineBase;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				SWIFT_STRICT_CONCURRENCY = minimal;
+			};
+			name = Release;
+		};
+		CB0000360000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app.unittests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/CineBase.app/CineBase";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Debug;
+		};
+		CB0000370000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app.unittests;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/CineBase.app/CineBase";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+			name = Release;
+		};
+		CB0000380000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app.uitests;
+				TEST_TARGET_NAME = CineBase;
+			};
+			name = Debug;
+		};
+		CB0000390000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app.uitests;
+				TEST_TARGET_NAME = CineBase;
+			};
+			name = Release;
+		};
+		CB00003A0000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				TARGETED_DEVICE_FAMILY = 3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app.tvuitests;
+				TEST_TARGET_NAME = CineBaseTV;
+			};
+			name = Debug;
+		};
+		CB00003B0000000000000000 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				GENERATE_INFOPLIST_FILE = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SDKROOT = appletvos;
+				SUPPORTED_PLATFORMS = "appletvos appletvsimulator";
+				TARGETED_DEVICE_FAMILY = 3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cinebase.app.tvuitests;
+				TEST_TARGET_NAME = CineBaseTV;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+/* Begin XCConfigurationList section */
+		CB00002F0000000000000000 = {isa = XCConfigurationList; buildConfigurations = (CB0000300000000000000000, CB0000310000000000000000); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CB00001A0000000000000000 = {isa = XCConfigurationList; buildConfigurations = (CB0000320000000000000000, CB0000330000000000000000); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CB00001D0000000000000000 = {isa = XCConfigurationList; buildConfigurations = (CB0000340000000000000000, CB0000350000000000000000); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CB0000210000000000000000 = {isa = XCConfigurationList; buildConfigurations = (CB0000360000000000000000, CB0000370000000000000000); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CB0000260000000000000000 = {isa = XCConfigurationList; buildConfigurations = (CB0000380000000000000000, CB0000390000000000000000); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		CB00002B0000000000000000 = {isa = XCConfigurationList; buildConfigurations = (CB00003A0000000000000000, CB00003B0000000000000000); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = CB0000020000000000000000;
+}

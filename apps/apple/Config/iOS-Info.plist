@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Where the app finds CineBase. Set by the CINEBASE_SERVER build setting. -->
+	<key>CineBaseServer</key>
+	<string>$(CINEBASE_SERVER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.cinebase.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>cinebase</string></array>
+		</dict>
+	</array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- A CineBase on your own computer, for development -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+		<!-- Some video servers have no https; everything else needs it -->
+		<key>NSAllowsArbitraryLoadsForMedia</key>
+		<true/>
+	</dict>
+	<key>UIBackgroundModes</key>
+	<array><string>audio</string></array>
+	<!-- 120 pictures a second on the iPhones that can -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>Launch</string>
+	</dict>
+</dict>
+</plist>

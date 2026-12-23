@@ -1,0 +1,70 @@
+{
+ "cards": [
+  {
+   "id": "marvel-cinematic-universe",
+   "href": "/lists/marvel-cinematic-universe",
+   "name": "Marvel Cinematic Universe, in release order",
+   "by": "CineBase",
+   "cats": [
+    "watch-orders",
+    "marvel"
+   ],
+   "posters": [],
+   "load": true
+  },
+  {
+   "id": "star-wars",
+   "href": "/lists/star-wars",
+   "name": "Star Wars, in release order",
+   "by": "CineBase",
+   "cats": [
+    "watch-orders"
+   ],
+   "posters": [],
+   "load": true
+  },
+  {
+   "id": "x-men",
+   "href": "/lists/x-men",
+   "name": "X-Men, in release order",
+   "by": "CineBase",
+   "cats": [
+    "watch-orders",
+    "marvel"
+   ],
+   "posters": [],
+   "load": true
+  }
+ ],
+ "tab": "new",
+ "sort": "newest",
+ "q": "",
+ "tabs": [
+  {
+   "id": "new",
+   "name": "New"
+  },
+  {
+   "id": "watch-orders",
+   "name": "Watch orders"
+  },
+  {
+   "id": "marvel",
+   "name": "Marvel"
+  }
+ ],
+ "sorts": [
+  {
+   "id": "newest",
+   "name": "Newest"
+  },
+  {
+   "id": "titles",
+   "name": "Most titles"
+  },
+  {
+   "id": "name",
+   "name": "A–Z"
+  }
+ ]
+}

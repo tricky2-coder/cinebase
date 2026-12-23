@@ -1,0 +1,61 @@
+{
+ "user": {
+  "id": 1,
+  "name": "Administrator",
+  "username": "admin",
+  "role": "admin"
+ },
+ "profiles": [
+  {
+   "id": 1,
+   "user_id": 1,
+   "name": "Me",
+   "avatar": "/profiles/avatars/purple-superhero.svg",
+   "is_kids": 0,
+   "has_pin": 0,
+   "created_at": "2026-12-23 01:49:31"
+  }
+ ],
+ "activeProfile": {
+  "id": 1,
+  "user_id": 1,
+  "name": "Me",
+  "avatar": "/profiles/avatars/purple-superhero.svg",
+  "is_kids": 0,
+  "has_pin": 0,
+  "created_at": "2026-12-23 01:49:31"
+ },
+ "continueWatching": [
+  {
+   "id": "1399",
+   "media_type": "series",
+   "title": "Game of Thrones",
+   "poster_url": "https://image.tmdb.org/t/p/w342/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg",
+   "href": "/tv/1399",
+   "type": "Series",
+   "season": 2,
+   "episode": 3,
+   "progress_seconds": 1200,
+   "duration_seconds": 3000,
+   "updated_at": "2026-12-23 01:51:09"
+  },
+  {
+   "id": "1",
+   "media_type": "movie",
+   "title": "Inception",
+   "poster_url": "",
+   "href": "/t/1",
+   "type": "Movie",
+   "season": null,
+   "episode": null,
+   "progress_seconds": 120,
+   "duration_seconds": 8880,
+   "updated_at": "2026-12-23 01:50:49"
+  }
+ ],
+ "watchlistIds": [],
+ "watchlistHrefs": [],
+ "unreadNotificationCount": 0,
+ "christmas": false,
+ "tmdb": true
+}

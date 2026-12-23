@@ -1,0 +1,97 @@
+name: Apple apps
+
+# Builds the iPhone, iPad and Apple TV app and walks through it in the simulators, against a CineBase with
+# made-up catalogue answers. No keys and no real accounts are involved.
+# "[screenshots]" in the commit message also refreshes apps/apple/Screenshots.
+on:
+  push:
+    branches: [ios-ipad-and-apple-tv]
+    paths-ignore: ['**.md', 'apps/apple/Screenshots/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CB_USER: tester
+  CB_PASSWORD: only-for-this-build
+
+jobs:
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: bash apps/apple/ci/server.sh
+      - name: Website and app API
+        env: { ADMIN_USERNAME: tester, ADMIN_PASSWORD: only-for-this-build, SESSION_SECRET: only-for-this-build }
+        run: node scripts/verify-api-v1.js
+
+  app:
+    name: ${{ matrix.name }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: iPhone, scheme: CineBase, platform: iOS, device: iPhone 17 Pro }
+          - { name: iPad, scheme: CineBase, platform: iOS, device: iPad Pro 11-inch (M5) }
+          - { name: Apple TV, scheme: CineBaseTV, platform: tvOS, device: Apple TV 4K (3rd generation) (at 1080p) }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start CineBase
+        run: npm ci --no-audit --no-fund && bash apps/apple/ci/server.sh
+      - name: Pick the simulator
+        run: |
+          id=$(node apps/apple/ci/device.js "${{ matrix.device }}")
+          echo "SIMULATOR=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id" || true
+      - name: Build
+        working-directory: apps/apple
+        run: |
+          xcodebuild build-for-testing -project CineBase.xcodeproj -scheme ${{ matrix.scheme }} \
+            -destination "platform=${{ matrix.platform }} Simulator,id=$SIMULATOR" -derivedDataPath build \
+            COMPILER_INDEX_STORE_ENABLE=NO > build.log 2>&1
+      - name: Test
+        working-directory: apps/apple
+        env:
+          TEST_RUNNER_CB_SERVER: http://localhost:3000
+          TEST_RUNNER_CB_USER: ${{ env.CB_USER }}
+          TEST_RUNNER_CB_PASSWORD: ${{ env.CB_PASSWORD }}
+        run: |
+          xcrun simctl bootstatus "$SIMULATOR" -b || true
+          xcodebuild test-without-building -project CineBase.xcodeproj -scheme ${{ matrix.scheme }} \
+            -destination "platform=${{ matrix.platform }} Simulator,id=$SIMULATOR" -derivedDataPath build \
+            -resultBundlePath result.xcresult > test.log 2>&1
+      - name: What happened
+        if: always()
+        working-directory: apps/apple
+        run: node ci/report.js "${{ matrix.name }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "shots-${{ matrix.scheme }}-${{ matrix.name }}", path: apps/apple/shots, if-no-files-found: ignore, retention-days: 14 }
+
+  pictures:
+    name: Screenshots
+    needs: app
+    if: ${{ always() && contains(github.event.head_commit.message, '[screenshots]') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { pattern: shots-*, merge-multiple: true, path: new }
+      - run: |
+          rm -rf apps/apple/Screenshots && mkdir -p apps/apple/Screenshots && cp -R new/. apps/apple/Screenshots/ && rm -rf new
+          git config user.name "github-actions[bot]" && git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/apple/Screenshots && (git diff --cached --quiet || (git commit -qm "Refresh the app's screenshots [skip ci]" && git pull -q --rebase && git push -q))

@@ -1,0 +1,31 @@
+{
+ "profiles": [
+  {
+   "id": 1,
+   "user_id": 1,
+   "name": "Me",
+   "avatar": "/profiles/avatars/purple-superhero.svg",
+   "is_kids": 0,
+   "has_pin": 0,
+   "created_at": "2026-12-23 01:49:31"
+  }
+ ],
+ "activeProfileId": 1,
+ "avatars": [
+  {
+   "id": "alien",
+   "name": "Alien",
+   "path": "/profiles/avatars/alien.svg"
+  },
+  {
+   "id": "blue-classic-icon",
+   "name": "Blue Classic Icon",
+   "path": "/profiles/avatars/blue-classic-icon.svg"
+  },
+  {
+   "id": "chicken",
+   "name": "Chicken",
+   "path": "/profiles/avatars/chicken.svg"
+  }
+ ]
+}

@@ -1,0 +1,209 @@
+{
+ "days": [
+  {
+   "key": "d0",
+   "index": 0,
+   "dow": "MON",
+   "dayNum": "21",
+   "startSec": 1797811200,
+   "isToday": false,
+   "items": [
+    {
+     "id": 137653,
+     "href": "/a/137653",
+     "title_en": "Renegade Immortal",
+     "title_jp": "Xian Ni",
+     "format": "ONA",
+     "format_label": "ONA",
+     "episode": 172,
+     "total_episodes": 180,
+     "airingAt": 1797818400,
+     "rating": "8.3",
+     "genres": [
+      "Action",
+      "Adventure",
+      "Drama"
+     ],
+     "synopsis": "It tells the story of Wang Lin, an ordinary young man in the countryside, who is",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx137653-1wHbCVvABGOr.png",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx137653-1wHbCVvABGOr.png"
+    },
+    {
+     "id": 214593,
+     "href": "/a/214593",
+     "title_en": "YU-SANCHi! from YU-HACHi",
+     "title_jp": "Yuusanchi! from Yuuhachi",
+     "format": "TV_SHORT",
+     "format_label": "TV",
+     "episode": 23,
+     "total_episodes": null,
+     "airingAt": 1797818400,
+     "rating": null,
+     "genres": [
+      "Comedy",
+      "Slice of Life"
+     ],
+     "synopsis": "",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx214593-WZ0HaPSRae2E.png",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx214593-WZ0HaPSRae2E.png"
+    },
+    {
+     "id": 218532,
+     "href": "/a/218532",
+     "title_en": "Maomao no Hitorigoto 3rd Season",
+     "title_jp": "Maomao no Hitorigoto 3rd Season",
+     "format": "ONA",
+     "format_label": "ONA",
+     "episode": 12,
+     "total_episodes": 12,
+     "airingAt": 1797822000,
+     "rating": "6.2",
+     "genres": [
+      "Comedy"
+     ],
+     "synopsis": "Chibi shorts to Kusuriya no Hitorigoto 3rd Season released on the TOHO animation",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx218532-I1GCprJrJ5sm.png",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx218532-I1GCprJrJ5sm.png"
+    }
+   ]
+  },
+  {
+   "key": "d1",
+   "index": 1,
+   "dow": "TUE",
+   "dayNum": "22",
+   "startSec": 1797897600,
+   "isToday": false,
+   "items": [
+    {
+     "id": 213188,
+     "href": "/a/213188",
+     "title_en": "Jueshi Zhan Hun 2",
+     "title_jp": "Jueshi Zhan Hun 2",
+     "format": "ONA",
+     "format_label": "ONA",
+     "episode": 29,
+     "total_episodes": 100,
+     "airingAt": 1797904800,
+     "rating": null,
+     "genres": [
+      "Action",
+      "Adventure",
+      "Fantasy"
+     ],
+     "synopsis": "In the Canglan Continent, strength is determined by martial spirits. Qin Nan, th",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx213188-zwmmMVqqUjh8.png",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx213188-zwmmMVqqUjh8.png"
+    },
+    {
+     "id": 206949,
+     "href": "/a/206949",
+     "title_en": "Nia Liston: The Merciless Maiden",
+     "title_jp": "Kyouran Reijou Nia Liston",
+     "format": "TV",
+     "format_label": "TV",
+     "episode": 12,
+     "total_episodes": 25,
+     "airingAt": 1797942300,
+     "rating": "7.3",
+     "genres": [
+      "Action",
+      "Fantasy"
+     ],
+     "synopsis": "A great hero lies undefeated on her deathbed, regretting that she never found a ",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx206949-4HYI3YuP0eLI.png",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/206949-c5hfhixdgvy5.jpg"
+    },
+    {
+     "id": 209502,
+     "href": "/a/209502",
+     "title_en": "The Cold Sato-san is Only Sweet to Me",
+     "title_jp": "Shiotaiou no Satou-san ga Ore ni dake Amai",
+     "format": "TV",
+     "format_label": "TV",
+     "episode": 12,
+     "total_episodes": 12,
+     "airingAt": 1797944400,
+     "rating": "6.5",
+     "genres": [
+      "Comedy",
+      "Romance"
+     ],
+     "synopsis": "Sato-san is the unattainable flower of the class. She is always cold and curt wi",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx209502-C81oN8M4Smlo.jpg",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/209502-TATgyznMxQOe.jpg"
+    }
+   ]
+  },
+  {
+   "key": "d2",
+   "index": 2,
+   "dow": "WED",
+   "dayNum": "23",
+   "startSec": 1797984000,
+   "isToday": true,
+   "items": [
+    {
+     "id": 199409,
+     "href": "/a/199409",
+     "title_en": "Yi Nian Yongheng 4",
+     "title_jp": "Yi Nian Yongheng 4",
+     "format": "ONA",
+     "format_label": "ONA",
+     "episode": 25,
+     "total_episodes": 46,
+     "airingAt": 1797991200,
+     "rating": "7.1",
+     "genres": [
+      "Action",
+      "Comedy",
+      "Fantasy"
+     ],
+     "synopsis": "The fourth and final season of Yi Nian Yongheng.",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx199409-tZnVTAQ9P6fY.png",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx199409-tZnVTAQ9P6fY.png"
+    },
+    {
+     "id": 214974,
+     "href": "/a/214974",
+     "title_en": "The Guardian of Daxia",
+     "title_jp": "Da Xia Shou Mu Ren",
+     "format": "ONA",
+     "format_label": "ONA",
+     "episode": 27,
+     "total_episodes": 59,
+     "airingAt": 1797991200,
+     "rating": null,
+     "genres": [
+      "Action",
+      "Fantasy"
+     ],
+     "synopsis": "Ten years ago, after a blood moon lasted three days, monsters, deities, mystic e",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx214974-fM9q0ki7fCVl.jpg",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/214974-jMZ2CpV2lKip.jpg"
+    },
+    {
+     "id": 152677,
+     "href": "/a/152677",
+     "title_en": "The Detective Is Already Dead Season 2",
+     "title_jp": "Tantei wa Mou, Shindeiru. Season 2",
+     "format": "TV",
+     "format_label": "TV",
+     "episode": 12,
+     "total_episodes": 13,
+     "airingAt": 1798029000,
+     "rating": "6.9",
+     "genres": [
+      "Comedy",
+      "Drama",
+      "Mystery"
+     ],
+     "synopsis": "After thwarting a hijacking with beautiful, silver-haired detective Siesta, Kimi",
+     "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx152677-gtJbgjE94lCN.png",
+     "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx152677-gtJbgjE94lCN.png"
+    }
+   ]
+  }
+ ],
+ "todayIndex": 2
+}

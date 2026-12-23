@@ -1,0 +1,138 @@
+import SwiftUI
+
+/// The system lifts and tilts whatever the remote points at; the picture only has to be there
+struct PosterCard: View {
+    let card: Card
+    var width: CGFloat?
+    var caption: String?
+    var rank: Int?
+    @Environment(\.sizes) private var sizes
+    @Environment(Session.self) private var session
+    @Environment(Navigator.self) private var nav
+
+    var body: some View {
+        let w = width ?? sizes.poster.width
+        VStack(alignment: .leading, spacing: 18) {
+            NavigationLink(value: Route.title(card)) {
+                Picture(url: card.poster, width: w, height: (w * 1.5).rounded())
+                    .overlay { if card.poster == nil { Text(card.title).font(.caption).multilineTextAlignment(.center).padding(12) } }
+            }
+            .buttonStyle(.card)
+            .contextMenu {
+                Button("Play", systemImage: "play.fill") { nav.play(card) }
+                Button(session.isSaved(card) ? "Remove from My List" : "Add to My List", systemImage: session.isSaved(card) ? "checkmark" : "plus") { session.toggleSaved(card) }
+            }
+            .accessibilityLabel(rank.map { "Number \($0), \(card.title)" } ?? card.title).accessibilityIdentifier("poster")
+            if let caption { Text(caption).font(.caption2).foregroundStyle(Color.muted).lineLimit(1).frame(width: w, alignment: .leading) }
+        }
+    }
+}
+
+struct Shelfful<Data: RandomAccessCollection, Cell: View>: View where Data.Element: Identifiable {
+    let title: String
+    let items: Data
+    var gap: CGFloat?
+    @ViewBuilder let cell: (Data.Element) -> Cell
+    @Environment(\.sizes) private var sizes
+    var body: some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 22) {
+                Text(title).font(.headline).padding(.horizontal, sizes.margin)
+                ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: gap ?? sizes.gap) { ForEach(items) { cell($0) } }.padding(.horizontal, sizes.margin) }
+                    .scrollIndicators(.hidden).scrollClipDisabled()
+            }.focusSection()
+        }
+    }
+}
+
+struct TopTen: View {
+    let title: String
+    let items: [Card]
+    @Environment(\.sizes) private var sizes
+    private struct Ranked: Identifiable { let rank: Int, card: Card; var id: String { card.href } }
+    var body: some View {
+        let w = sizes.poster.width, h = sizes.poster.height
+        Shelfful(title: title, items: Array(items.enumerated().map { Ranked(rank: $0.offset + 1, card: $0.element) }), gap: 20) { r in
+            HStack(alignment: .bottom, spacing: -w * 0.14) { BigNumber(n: r.rank, height: h * 0.7); PosterCard(card: r.card, rank: r.rank) }
+        }
+    }
+}
+
+struct WatchingShelf: View {
+    let items: [Watching]
+    @Environment(\.sizes) private var sizes
+    @Environment(Navigator.self) private var nav
+    @Environment(Session.self) private var session
+    var body: some View {
+        let s = sizes.wide
+        Shelfful(title: "Continue Watching", items: items) { w in
+            VStack(alignment: .leading, spacing: 18) {
+                Button { nav.play(w) } label: {
+                    Picture(url: w.card.backdrop ?? w.card.poster, width: s.width, height: s.height, alignment: w.card.backdrop == nil ? .top : .center)
+                        .overlay { LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom) }
+                        .overlay(alignment: .bottomLeading) { VStack(alignment: .leading, spacing: 12) { Label(w.place, systemImage: "play.fill").font(.caption.weight(.semibold)); ProgressLine(value: w.fraction, height: 6) }.padding(20) }
+                }
+                .buttonStyle(.card)
+                .contextMenu {
+                    Button("Details", systemImage: "info.circle") { nav.open(.title(w.card)) }
+                    Button("Remove from this row", systemImage: "xmark", role: .destructive) { Task { await session.forgetWatching(w.card.href) } }
+                }
+                .accessibilityLabel("Resume \(w.card.title), \(w.place)")
+                Text(w.card.title).font(.caption).foregroundStyle(Color.muted).lineLimit(1).frame(width: s.width, alignment: .leading)
+            }
+        }
+    }
+}
+
+struct PosterGrid: View {
+    let items: [Card]
+    var captions = false
+    var reached: ((Card) async -> Void)?
+    @Environment(\.sizes) private var sizes
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(sizes.poster.width), spacing: sizes.gap, alignment: .top), count: 6), spacing: 48) {
+            ForEach(items) { c in PosterCard(card: c, caption: captions ? c.note ?? c.title : nil).task { await reached?(c) } }
+        }.padding(.horizontal, sizes.margin).focusSection()
+    }
+}
+
+/// The whole screen for one title at a time
+struct Hero: View {
+    let items: [Card]
+    @State private var index = 0
+    @FocusState private var focused: Bool
+    @Environment(\.sizes) private var sizes
+    @Environment(Session.self) private var session
+    @Environment(Preferences.self) private var preferences
+    @Environment(Navigator.self) private var nav
+
+    var body: some View {
+        let card = items[min(index, items.count - 1)]
+        ZStack(alignment: .bottomLeading) {
+            ZStack { Picture(url: card.backdrop ?? card.poster, width: 1920, height: 920, alignment: .top).id(card.id).transition(.opacity) }
+            Fade(start: 0.45); Fade(from: .trailing, to: .leading, start: 0.35).opacity(0.85)
+            VStack(alignment: .leading, spacing: 26) {
+                TitleArt(card: card, width: 620, height: 210, alignment: .bottomLeading, font: .system(size: 76, weight: .heavy)).id(card.id).transition(.opacity)
+                FactsLine(card: card).font(.callout.weight(.medium)).foregroundStyle(.white.opacity(0.86))
+                if let s = card.synopsis { Text(s).font(.callout).foregroundStyle(Color.muted).lineLimit(3).frame(width: 860, alignment: .leading) }
+                HStack(spacing: 24) {
+                    Button { nav.play(card) } label: { Label("Play", systemImage: "play.fill") }.accessibilityIdentifier("hero-play")
+                    Button { session.toggleSaved(card) } label: { Image(systemName: session.isSaved(card) ? "checkmark" : "plus") }.accessibilityLabel(session.isSaved(card) ? "Remove from My List" : "Add to My List")
+                    Button { nav.open(.title(card)) } label: { Image(systemName: "info") }.accessibilityLabel("More about \(card.title)")
+                    if items.count > 1 { Button { go(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel("Next title") }
+                    HStack(spacing: 10) { ForEach(items.indices, id: \.self) { i in Capsule().fill(.white.opacity(i == index ? 1 : 0.3)).frame(width: i == index ? 32 : 10, height: 10) } }.padding(.leading, 20).accessibilityHidden(true)
+                }.focused($focused)
+            }.padding(.horizontal, sizes.margin).padding(.bottom, 40)
+        }
+        .frame(width: 1920, height: 920)
+        .focusSection()
+        .task(id: index) {
+            // Turns by itself until somebody is reading or choosing
+            guard items.count > 1, !preferences.calm else { return }
+            if items.indices.contains((index + 1) % items.count) { Pictures.shared.prepare([items[(index + 1) % items.count].backdrop], pixels: 1920 * UIScreen.main.scale) }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { go(1) }
+        }
+    }
+    private func go(_ by: Int) { withAnimation(.easeInOut(duration: 0.6)) { index = (index + by + items.count) % items.count } }
+}

@@ -1,0 +1,50 @@
+{
+ "title": "Popular Action Movies",
+ "items": [
+  {
+   "id": 1582770,
+   "tmdb_id": 1582770,
+   "href": "/m/1582770",
+   "title": "Dhurandhar: The Revenge",
+   "type": "Movie",
+   "genre": "Romance",
+   "release_year": "2026",
+   "rating": 7.3,
+   "language": "English",
+   "synopsis": "Dhurandhar: The Revenge follows an unlikely hero drawn into a conflict that will",
+   "poster_url": "https://image.tmdb.org/t/p/w342/ov8vrRLZGoXHpYjSY9Vpv1tHJX7.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/br4Ra4dRpvR0R7a1zPPkOwGkcky.jpg"
+  },
+  {
+   "id": 19404,
+   "tmdb_id": 19404,
+   "href": "/m/19404",
+   "title": "Dilwale Dulhania Le Jayenge",
+   "type": "Movie",
+   "genre": "Documentary",
+   "release_year": "1995",
+   "rating": 8.5,
+   "language": "English",
+   "synopsis": "Dilwale Dulhania Le Jayenge follows an unlikely hero drawn into a conflict that ",
+   "poster_url": "https://image.tmdb.org/t/p/w342/lfRkUr7DYdHldAqi3PwdQGBRBPM.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/84beTJf26mfhoasUlKSOiNSutyS.jpg"
+  },
+  {
+   "id": 1018228,
+   "tmdb_id": 1018228,
+   "href": "/m/1018228",
+   "title": "Chor Nikal Ke Bhaga",
+   "type": "Movie",
+   "genre": "Western",
+   "release_year": "2023",
+   "rating": 6.9,
+   "language": "English",
+   "synopsis": "Chor Nikal Ke Bhaga follows an unlikely hero drawn into a conflict that will cha",
+   "poster_url": "https://image.tmdb.org/t/p/w342/1MIDERaEUMw1rYDM99tGZPY80Ap.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/vBmmJYv5asJpdJZsyPPc4MMpfBe.jpg"
+  }
+ ],
+ "total": 600,
+ "page": 1,
+ "pages": 30
+}

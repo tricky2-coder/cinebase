@@ -1,0 +1,50 @@
+{
+ "items": [
+  {
+   "id": 1117898,
+   "tmdb_id": 1117898,
+   "href": "/m/1117898",
+   "title": "The Cat in the Hat",
+   "type": "Movie",
+   "genre": "Sci-Fi",
+   "release_year": "2026",
+   "rating": 6.9,
+   "language": "English",
+   "synopsis": "The Cat in the Hat follows an unlikely hero drawn into a conflict that will chan",
+   "poster_url": "https://image.tmdb.org/t/p/w342/mWN6knIVJ2o7eGwSm7mOgSCwNUc.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/9QkFzfMS35nj21MMzqmLkfQq55a.jpg"
+  },
+  {
+   "id": 1368337,
+   "tmdb_id": 1368337,
+   "href": "/m/1368337",
+   "title": "The Odyssey",
+   "type": "Movie",
+   "genre": "Sci-Fi",
+   "release_year": "2026",
+   "rating": 8,
+   "language": "English",
+   "synopsis": "The Odyssey follows an unlikely hero drawn into a conflict that will change ever",
+   "poster_url": "https://image.tmdb.org/t/p/w342/5rhTDKUhPYvpdQIijFIs5VoWsON.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/iDiTY1wA35YWzTmXLTtqaxtN6tc.jpg"
+  },
+  {
+   "id": 1177369,
+   "tmdb_id": 1177369,
+   "href": "/m/1177369",
+   "title": "The Legend of Zelda",
+   "type": "Movie",
+   "genre": "TV Movie",
+   "release_year": "2027",
+   "rating": null,
+   "language": "English",
+   "synopsis": "The Legend of Zelda follows an unlikely hero drawn into a conflict that will cha",
+   "poster_url": "https://image.tmdb.org/t/p/w342/9qA9JEwEKbnkLuy03uPiRUpdHZ.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/r7oFHcqNHbedefw5fPh9ETfTZK5.jpg"
+  }
+ ],
+ "page": 1,
+ "pages": 30,
+ "anime": [],
+ "local": []
+}

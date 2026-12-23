@@ -1,0 +1,26 @@
+[
+ {
+  "n": 1,
+  "name": "Episode 1",
+  "still": null,
+  "runtime": 24,
+  "air_date": null,
+  "aired": true
+ },
+ {
+  "n": 2,
+  "name": "Episode 2",
+  "still": null,
+  "runtime": 24,
+  "air_date": null,
+  "aired": true
+ },
+ {
+  "n": 3,
+  "name": "Episode 3",
+  "still": null,
+  "runtime": 24,
+  "air_date": null,
+  "aired": true
+ }
+]

@@ -1,0 +1,314 @@
+{
+ "christmas": false,
+ "hero": [
+  {
+   "id": 1003596,
+   "tmdb_id": 1003596,
+   "href": "/m/1003596",
+   "title": "Avengers: Doomsday",
+   "type": "Movie",
+   "genre": "Thriller",
+   "release_year": "2026",
+   "rating": 6.6,
+   "language": "English",
+   "synopsis": "Avengers: Doomsday follows an unlikely hero drawn into a conflict that will chan",
+   "poster_url": "https://image.tmdb.org/t/p/w342/jzPwsojjFStf5lR5Nm07w2hH56G.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/tXNt66khUBZcusc22INKCeGRr4l.jpg",
+   "logo_url": "https://image.tmdb.org/t/p/w500/ggTGX5lMwzoSbm2WmlAFBK0EQdO.png"
+  },
+  {
+   "id": 1170608,
+   "tmdb_id": 1170608,
+   "href": "/m/1170608",
+   "title": "Dune: Part Three",
+   "type": "Movie",
+   "genre": "Western",
+   "release_year": "2026",
+   "rating": 7.4,
+   "language": "English",
+   "synopsis": "Dune: Part Three follows an unlikely hero drawn into a conflict that will change",
+   "poster_url": "https://image.tmdb.org/t/p/w342/d43fvHQsIMa4kpyhKXw0haEJIvI.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/Ab0xvjvnZIbqKUItfX08jf1qH17.jpg",
+   "logo_url": "https://image.tmdb.org/t/p/w500/6G6GVMeSG9vZWAMHW5c3hdZi5Z4.png"
+  },
+  {
+   "id": 940009,
+   "tmdb_id": 940009,
+   "href": "/m/940009",
+   "title": "Ray Gunn",
+   "type": "Movie",
+   "genre": "Comedy",
+   "release_year": "2026",
+   "rating": 7.8,
+   "language": "English",
+   "synopsis": "Ray Gunn follows an unlikely hero drawn into a conflict that will change everyth",
+   "poster_url": "https://image.tmdb.org/t/p/w342/rpP29aOKpHy1FhX8OZQdUICEs2j.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/un5fEbM3dDqe4V5i0z7VjKX6kmA.jpg",
+   "logo_url": "https://image.tmdb.org/t/p/w500/eddnqbuR4wCD8qLwHbtuDIgoCTE.png"
+  }
+ ],
+ "top10": [
+  {
+   "id": 1003596,
+   "tmdb_id": 1003596,
+   "href": "/m/1003596",
+   "title": "Avengers: Doomsday",
+   "type": "Movie",
+   "genre": "Thriller",
+   "release_year": "2026",
+   "rating": 6.6,
+   "language": "English",
+   "synopsis": "Avengers: Doomsday follows an unlikely hero drawn into a conflict that will chan",
+   "poster_url": "https://image.tmdb.org/t/p/w342/jzPwsojjFStf5lR5Nm07w2hH56G.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/tXNt66khUBZcusc22INKCeGRr4l.jpg"
+  },
+  {
+   "id": 1170608,
+   "tmdb_id": 1170608,
+   "href": "/m/1170608",
+   "title": "Dune: Part Three",
+   "type": "Movie",
+   "genre": "Western",
+   "release_year": "2026",
+   "rating": 7.4,
+   "language": "English",
+   "synopsis": "Dune: Part Three follows an unlikely hero drawn into a conflict that will change",
+   "poster_url": "https://image.tmdb.org/t/p/w342/d43fvHQsIMa4kpyhKXw0haEJIvI.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/Ab0xvjvnZIbqKUItfX08jf1qH17.jpg"
+  },
+  {
+   "id": 940009,
+   "tmdb_id": 940009,
+   "href": "/m/940009",
+   "title": "Ray Gunn",
+   "type": "Movie",
+   "genre": "Comedy",
+   "release_year": "2026",
+   "rating": 7.8,
+   "language": "English",
+   "synopsis": "Ray Gunn follows an unlikely hero drawn into a conflict that will change everyth",
+   "poster_url": "https://image.tmdb.org/t/p/w342/rpP29aOKpHy1FhX8OZQdUICEs2j.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/un5fEbM3dDqe4V5i0z7VjKX6kmA.jpg"
+  }
+ ],
+ "providers": [
+  {
+   "id": "8",
+   "name": "Netflix",
+   "logo": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e0/ae/ba/e0aebafc-ce8d-c03a-24e2-4170b869db28/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.png/180x180bb.jpg",
+   "href": "/movies?provider=8"
+  },
+  {
+   "id": "9",
+   "name": "Prime Video",
+   "logo": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/72/40/2a/72402a2e-2d1c-3fdc-8df0-cf763901294a/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/180x180bb.jpg",
+   "href": "/movies?provider=9"
+  },
+  {
+   "id": "337",
+   "name": "Disney+",
+   "logo": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0f/82/9c/0f829cae-8083-b346-c954-33ccde053237/AppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png/180x180bb.jpg",
+   "href": "/movies?provider=337"
+  }
+ ],
+ "continueWatching": [
+  {
+   "id": "1399",
+   "media_type": "series",
+   "title": "Game of Thrones",
+   "poster_url": "https://image.tmdb.org/t/p/w342/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg",
+   "href": "/tv/1399",
+   "type": "Series",
+   "season": 2,
+   "episode": 3,
+   "progress_seconds": 1200,
+   "duration_seconds": 3000,
+   "updated_at": "2026-12-23 01:51:09",
+   "backdrop_url": "https://image.tmdb.org/t/p/w780/zZqpAXxVSBtxV9qPBcscfXBcL2w.jpg"
+  },
+  {
+   "id": "1",
+   "media_type": "movie",
+   "title": "Inception",
+   "poster_url": "",
+   "href": "/t/1",
+   "type": "Movie",
+   "season": null,
+   "episode": null,
+   "progress_seconds": 120,
+   "duration_seconds": 8880,
+   "updated_at": "2026-12-23 01:50:49",
+   "backdrop_url": "https://image.tmdb.org/t/p/w780/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg"
+  }
+ ],
+ "myList": [],
+ "rows": [
+  {
+   "key": "because",
+   "title": "Because you watched Game of Thrones",
+   "prefix": "Because you watched",
+   "label": "Game of Thrones",
+   "link": null,
+   "items": [
+    {
+     "id": 273240,
+     "tmdb_id": 273240,
+     "href": "/tv/273240",
+     "title": "Off Campus",
+     "type": "Series",
+     "genre": "Mystery",
+     "release_year": "2026",
+     "rating": 8.8,
+     "language": "English",
+     "synopsis": "Off Campus follows an unlikely hero drawn into a conflict that will change every",
+     "poster_url": "https://image.tmdb.org/t/p/w342/tcPc5ZMBO4y2BtCJMe3o2nwZb2B.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/cdD0InWMH4e6AxceQs93fQRYsfO.jpg"
+    },
+    {
+     "id": 219246,
+     "tmdb_id": 219246,
+     "href": "/tv/219246",
+     "title": "When Life Gives You Tangerines",
+     "type": "Series",
+     "genre": "Drama",
+     "release_year": "2025",
+     "rating": 8.8,
+     "language": "English",
+     "synopsis": "When Life Gives You Tangerines follows an unlikely hero drawn into a conflict th",
+     "poster_url": "https://image.tmdb.org/t/p/w342/1VC3sEFxYXYDqQUCAnvWfUsYg1s.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/a9qlroMOHewiDsUR93PYMVfpbF5.jpg"
+    },
+    {
+     "id": 259666,
+     "tmdb_id": 259666,
+     "href": "/tv/259666",
+     "title": "No One Will Miss Us",
+     "type": "Series",
+     "genre": "Comedy",
+     "release_year": "2024",
+     "rating": 8.8,
+     "language": "English",
+     "synopsis": "No One Will Miss Us follows an unlikely hero drawn into a conflict that will cha",
+     "poster_url": "https://image.tmdb.org/t/p/w342/jMWihiG2mY8RLJNEe1fehtQn3o6.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/398I0eYBCuLdsvqYNmFRHbZeUoE.jpg"
+    }
+   ],
+   "options": [
+    {
+     "label": "Game of Thrones",
+     "key": "items:because:tv:1399",
+     "on": true
+    },
+    {
+     "label": "Inception",
+     "key": "items:because:movie:27205",
+     "on": false
+    }
+   ]
+  },
+  {
+   "key": "picks",
+   "title": "Top Picks for Me",
+   "prefix": null,
+   "label": null,
+   "link": null,
+   "items": [
+    {
+     "id": 273240,
+     "tmdb_id": 273240,
+     "href": "/tv/273240",
+     "title": "Off Campus",
+     "type": "Series",
+     "genre": "Mystery",
+     "release_year": "2026",
+     "rating": 8.8,
+     "language": "English",
+     "synopsis": "Off Campus follows an unlikely hero drawn into a conflict that will change every",
+     "poster_url": "https://image.tmdb.org/t/p/w342/tcPc5ZMBO4y2BtCJMe3o2nwZb2B.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/cdD0InWMH4e6AxceQs93fQRYsfO.jpg"
+    },
+    {
+     "id": 219246,
+     "tmdb_id": 219246,
+     "href": "/tv/219246",
+     "title": "When Life Gives You Tangerines",
+     "type": "Series",
+     "genre": "Drama",
+     "release_year": "2025",
+     "rating": 8.8,
+     "language": "English",
+     "synopsis": "When Life Gives You Tangerines follows an unlikely hero drawn into a conflict th",
+     "poster_url": "https://image.tmdb.org/t/p/w342/1VC3sEFxYXYDqQUCAnvWfUsYg1s.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/a9qlroMOHewiDsUR93PYMVfpbF5.jpg"
+    },
+    {
+     "id": 259666,
+     "tmdb_id": 259666,
+     "href": "/tv/259666",
+     "title": "No One Will Miss Us",
+     "type": "Series",
+     "genre": "Comedy",
+     "release_year": "2024",
+     "rating": 8.8,
+     "language": "English",
+     "synopsis": "No One Will Miss Us follows an unlikely hero drawn into a conflict that will cha",
+     "poster_url": "https://image.tmdb.org/t/p/w342/jMWihiG2mY8RLJNEe1fehtQn3o6.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/398I0eYBCuLdsvqYNmFRHbZeUoE.jpg"
+    }
+   ],
+   "options": []
+  },
+  {
+   "key": "home:movies",
+   "title": "Trending Movies",
+   "prefix": null,
+   "label": null,
+   "link": "/movies",
+   "items": [
+    {
+     "id": 1003596,
+     "tmdb_id": 1003596,
+     "href": "/m/1003596",
+     "title": "Avengers: Doomsday",
+     "type": "Movie",
+     "genre": "Thriller",
+     "release_year": "2026",
+     "rating": 6.6,
+     "language": "English",
+     "synopsis": "Avengers: Doomsday follows an unlikely hero drawn into a conflict that will chan",
+     "poster_url": "https://image.tmdb.org/t/p/w342/jzPwsojjFStf5lR5Nm07w2hH56G.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/tXNt66khUBZcusc22INKCeGRr4l.jpg"
+    },
+    {
+     "id": 1170608,
+     "tmdb_id": 1170608,
+     "href": "/m/1170608",
+     "title": "Dune: Part Three",
+     "type": "Movie",
+     "genre": "Western",
+     "release_year": "2026",
+     "rating": 7.4,
+     "language": "English",
+     "synopsis": "Dune: Part Three follows an unlikely hero drawn into a conflict that will change",
+     "poster_url": "https://image.tmdb.org/t/p/w342/d43fvHQsIMa4kpyhKXw0haEJIvI.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/Ab0xvjvnZIbqKUItfX08jf1qH17.jpg"
+    },
+    {
+     "id": 940009,
+     "tmdb_id": 940009,
+     "href": "/m/940009",
+     "title": "Ray Gunn",
+     "type": "Movie",
+     "genre": "Comedy",
+     "release_year": "2026",
+     "rating": 7.8,
+     "language": "English",
+     "synopsis": "Ray Gunn follows an unlikely hero drawn into a conflict that will change everyth",
+     "poster_url": "https://image.tmdb.org/t/p/w342/rpP29aOKpHy1FhX8OZQdUICEs2j.jpg",
+     "backdrop_url": "https://image.tmdb.org/t/p/w1280/un5fEbM3dDqe4V5i0z7VjKX6kmA.jpg"
+    }
+   ],
+   "options": []
+  }
+ ]
+}

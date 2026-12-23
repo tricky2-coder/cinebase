@@ -1,0 +1,250 @@
+{
+ "href": "/a/21",
+ "mediaType": "anime",
+ "item": {
+  "id": 21,
+  "anilist_id": 21,
+  "href": "/a/21",
+  "title": "ONE PIECE",
+  "type": "Series",
+  "genre": "Action",
+  "release_year": 1999,
+  "rating": 8.7,
+  "language": "Japanese",
+  "synopsis": "Gold Roger was known as the Pirate King, the strongest and most infamous being t",
+  "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx21-ELSYx3yMPcKM.jpg",
+  "poster_large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx21-ELSYx3yMPcKM.jpg",
+  "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/21-wf37VakJmZqs.jpg",
+  "art_color": "#e49335",
+  "trailer_key": null,
+  "kind": "Anime · TV",
+  "seasons": null,
+  "duration_min": 24,
+  "status": "Ongoing",
+  "platform": "Toei Animation",
+  "director": null,
+  "cast_members": null,
+  "native_title": "ONE PIECE",
+  "episode_count": 1180
+ },
+ "facts": {
+  "genres": [
+   {
+    "name": "Action",
+    "href": "/anime/browse?genre=Action"
+   },
+   {
+    "name": "Adventure",
+    "href": "/anime/browse?genre=Adventure"
+   },
+   {
+    "name": "Comedy",
+    "href": "/anime/browse?genre=Comedy"
+   }
+  ],
+  "certificate": "",
+  "status": "Airing",
+  "from": "1999-10-20",
+  "to": null,
+  "running": true,
+  "episodes": 1180,
+  "networks": [],
+  "videos": []
+ },
+ "rank": 3,
+ "cast": [
+  {
+   "vaId": 95075,
+   "name": "Luffy Monkey",
+   "character": "CV: Mayumi Tanaka",
+   "photo": "https://s4.anilist.co/file/anilistcdn/character/large/b40-MNypXsxSRb1R.png"
+  },
+  {
+   "vaId": 95130,
+   "name": "Robin Nico",
+   "character": "CV: Yuriko Yamaguchi",
+   "photo": "https://s4.anilist.co/file/anilistcdn/character/large/b61-ywXUyyocEEqt.png"
+  },
+  {
+   "vaId": 95123,
+   "name": "Zoro Roronoa",
+   "character": "CV: Kazuya Nakai",
+   "photo": "https://s4.anilist.co/file/anilistcdn/character/large/b62-S7oAeA9WInjV.png"
+  }
+ ],
+ "castTitle": "Characters",
+ "related": [
+  {
+   "id": 466,
+   "anilist_id": 466,
+   "href": "/a/466",
+   "title": "One Piece: Defeat the Pirate Ganzack!",
+   "type": "Side story",
+   "genre": "Adventure",
+   "release_year": 1998,
+   "rating": 6.5,
+   "language": "Japanese",
+   "synopsis": "While Luffy and his crew of Zoro and Nami are starving on their small boat, they",
+   "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/nx466-bVP54I7dCB2F.jpg",
+   "poster_large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/nx466-bVP54I7dCB2F.jpg",
+   "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/466-uS8J4XwJ35Ws.png",
+   "art_color": "#e49328",
+   "trailer_key": null
+  },
+  {
+   "id": 1094,
+   "anilist_id": 1094,
+   "href": "/a/1094",
+   "title": "One Piece: Umi no Heso no Daibouken-hen",
+   "type": "Side story",
+   "genre": "Adventure",
+   "release_year": 2000,
+   "rating": 6.7,
+   "language": "Japanese",
+   "synopsis": "The Straw Hats encounter a city in the middle of a whirlpool, called the Ocean's",
+   "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1094-H3YFJ1TR0ZZi.jpg",
+   "poster_large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1094-H3YFJ1TR0ZZi.jpg",
+   "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/n1094-IAIqiFbLBsig.jpg",
+   "art_color": "#f1a10d",
+   "trailer_key": null
+  },
+  {
+   "id": 1237,
+   "anilist_id": 1237,
+   "href": "/a/1237",
+   "title": "One Piece Special: Open Upon the Great Sea! A Father's Huge, HUGE Dream!",
+   "type": "Side story",
+   "genre": "Adventure",
+   "release_year": 2003,
+   "rating": 6.7,
+   "language": "Japanese",
+   "synopsis": "The story opens on Pirate Zap's ship, where two of his crew, Bonnie and Max, are",
+   "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/1237.jpg",
+   "poster_large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/1237.jpg",
+   "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/n1237-hHWuRsuVsVpr.jpg",
+   "art_color": "#e4ae35",
+   "trailer_key": null
+  }
+ ],
+ "similar": [
+  {
+   "id": 11061,
+   "anilist_id": 11061,
+   "href": "/a/11061",
+   "title": "Hunter x Hunter (2011)",
+   "type": "Anime",
+   "genre": "Action",
+   "release_year": 2011,
+   "rating": 8.9,
+   "language": "Japanese",
+   "synopsis": "A Hunter is one who travels the world doing all sorts of dangerous tasks. From c",
+   "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx11061-y5gsT1hoHuHw.png",
+   "poster_large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx11061-y5gsT1hoHuHw.png",
+   "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/11061-8WkkTZ6duKpq.jpg",
+   "art_color": "#f1d65d",
+   "trailer_key": "d6kBeJjTGnY"
+  },
+  {
+   "id": 20,
+   "anilist_id": 20,
+   "href": "/a/20",
+   "title": "Naruto",
+   "type": "Anime",
+   "genre": "Action",
+   "release_year": 2002,
+   "rating": 8,
+   "language": "Japanese",
+   "synopsis": "Naruto Uzumaki, a hyperactive and knuckle-headed ninja, lives in Konohagakure, t",
+   "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx20-dE6UHbFFg1A5.jpg",
+   "poster_large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx20-dE6UHbFFg1A5.jpg",
+   "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/20-HHxhPj5JD13a.jpg",
+   "art_color": "#e47850",
+   "trailer_key": "-G9BqkgZXRA"
+  },
+  {
+   "id": 1735,
+   "anilist_id": 1735,
+   "href": "/a/1735",
+   "title": "Naruto: Shippuden",
+   "type": "Anime",
+   "genre": "Action",
+   "release_year": 2007,
+   "rating": 8.3,
+   "language": "Japanese",
+   "synopsis": "Naruto: Shippuuden is the continuation of the original animated TV series Naruto",
+   "poster_url": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx1735-kGfVm0YqCPcu.png",
+   "poster_large": "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1735-kGfVm0YqCPcu.png",
+   "backdrop_url": "https://s4.anilist.co/file/anilistcdn/media/anime/banner/1735.jpg",
+   "art_color": "#e4865d",
+   "trailer_key": null
+  }
+ ],
+ "animeHref": null,
+ "source": {
+  "media": "anime",
+  "localId": null
+ },
+ "seasons": [
+  {
+   "n": 1,
+   "name": "1–100",
+   "episodes": 100,
+   "start": 1
+  },
+  {
+   "n": 2,
+   "name": "101–200",
+   "episodes": 100,
+   "start": 101
+  },
+  {
+   "n": 3,
+   "name": "201–300",
+   "episodes": 100,
+   "start": 201
+  }
+ ],
+ "initialEpisodes": [
+  {
+   "n": 1,
+   "name": "Episode 1",
+   "still": null,
+   "runtime": 24,
+   "air_date": null,
+   "aired": true
+  },
+  {
+   "n": 2,
+   "name": "Episode 2",
+   "still": null,
+   "runtime": 24,
+   "air_date": null,
+   "aired": true
+  },
+  {
+   "n": 3,
+   "name": "Episode 3",
+   "still": null,
+   "runtime": 24,
+   "air_date": null,
+   "aired": true
+  }
+ ],
+ "episodesFrom": "anime/21",
+ "playerOptions": [
+  {
+   "key": "www.vidy.st",
+   "label": "Vidy",
+   "kind": "embed",
+   "id": "21",
+   "urlTemplate": "https://www.vidy.st/anime/21/{e}?color=F5B301&autoplay=true&nextEpisode=true&episodeSelector=true&autoplayNextEpisode=true&progress=0",
+   "startParam": null
+  },
+  {
+   "key": "direct",
+   "label": "Direct (Auto)",
+   "kind": "direct",
+   "id": "21"
+  }
+ ]
+}

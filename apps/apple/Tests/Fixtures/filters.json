@@ -1,0 +1,122 @@
+{
+ "sorts": [
+  {
+   "id": "popular",
+   "name": "Popular"
+  },
+  {
+   "id": "rating",
+   "name": "Top Rated"
+  },
+  {
+   "id": "hidden",
+   "name": "Hidden Gems"
+  }
+ ],
+ "genres": [
+  {
+   "id": "28",
+   "name": "Action"
+  },
+  {
+   "id": "12",
+   "name": "Adventure"
+  },
+  {
+   "id": "16",
+   "name": "Animation"
+  }
+ ],
+ "themes": [
+  {
+   "id": "true-story",
+   "name": "True story",
+   "image": "https://image.tmdb.org/t/p/w500/oXPQa5s46wjo5kDRt2rQ5Pjev68.jpg"
+  },
+  {
+   "id": "heist",
+   "name": "Heist",
+   "image": "https://image.tmdb.org/t/p/w500/br4Ra4dRpvR0R7a1zPPkOwGkcky.jpg"
+  },
+  {
+   "id": "whodunit",
+   "name": "Whodunit",
+   "image": "https://image.tmdb.org/t/p/w500/q5GrH7opo6RBVGsJTiIwmFrMxRb.jpg"
+  }
+ ],
+ "lengths": [
+  {
+   "id": "short",
+   "name": "Under 90 min"
+  },
+  {
+   "id": "medium",
+   "name": "90–120 min"
+  },
+  {
+   "id": "long",
+   "name": "Over 2 hours"
+  }
+ ],
+ "certs": [
+  {
+   "id": "G",
+   "name": "G"
+  },
+  {
+   "id": "PG",
+   "name": "PG"
+  },
+  {
+   "id": "PG-13",
+   "name": "PG-13"
+  }
+ ],
+ "ratings": [
+  {
+   "id": "6",
+   "name": "6+"
+  },
+  {
+   "id": "7",
+   "name": "7+"
+  },
+  {
+   "id": "8",
+   "name": "8+"
+  }
+ ],
+ "languages": [
+  {
+   "id": "en",
+   "name": "English"
+  },
+  {
+   "id": "hi",
+   "name": "Hindi"
+  },
+  {
+   "id": "mr",
+   "name": "Marathi"
+  }
+ ],
+ "providers": [
+  {
+   "id": "8",
+   "name": "Netflix",
+   "logo": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e0/ae/ba/e0aebafc-ce8d-c03a-24e2-4170b869db28/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.png/180x180bb.jpg"
+  },
+  {
+   "id": "9",
+   "name": "Prime Video",
+   "logo": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/72/40/2a/72402a2e-2d1c-3fdc-8df0-cf763901294a/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/180x180bb.jpg"
+  },
+  {
+   "id": "337",
+   "name": "Disney+",
+   "logo": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0f/82/9c/0f829cae-8083-b346-c954-33ccde053237/AppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png/180x180bb.jpg"
+  }
+ ],
+ "minYear": 1950,
+ "maxYear": 2027
+}

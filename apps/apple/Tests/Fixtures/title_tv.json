@@ -1,0 +1,184 @@
+{
+ "href": "/tv/1399",
+ "mediaType": "series",
+ "item": {
+  "tmdb_id": 1399,
+  "imdb_id": "tt1399",
+  "title": "Game of Thrones",
+  "type": "Series",
+  "genre": "Kids",
+  "language": "English",
+  "release_year": 2011,
+  "director": "David Benioff, D. B. Weiss",
+  "cast_members": "Actor Name 0, Actor Name 1, Actor Name 2, Actor Name 3, Actor Name 4, Actor Name 5",
+  "seasons": 3,
+  "duration_min": 50,
+  "rating": 8.5,
+  "platform": "",
+  "status": "Released",
+  "synopsis": "Game of Thrones follows an unlikely hero drawn into a conflict that will change ",
+  "poster_url": "https://image.tmdb.org/t/p/w500/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg",
+  "backdrop_url": "https://image.tmdb.org/t/p/w1280/zZqpAXxVSBtxV9qPBcscfXBcL2w.jpg",
+  "trailer_key": "YoHD9XEInc0",
+  "id": 1399,
+  "plex_rating_key": null,
+  "logo_url": "https://image.tmdb.org/t/p/w500/dGMb0iSnNp7UMAHkKX63Kh6AJvy.png"
+ },
+ "facts": {
+  "genres": [
+   {
+    "name": "Kids",
+    "href": "/series?genre=10762"
+   }
+  ],
+  "certificate": "TV-MA",
+  "status": "Released",
+  "from": "2011-04-17",
+  "to": "2025-05-19",
+  "running": true,
+  "episodes": 24,
+  "latest": {
+   "s": 3,
+   "e": 6
+  },
+  "networks": [
+   {
+    "name": "Netflix",
+    "logo": "https://image.tmdb.org/t/p/w300/wwemzKWzjKYJFfCeiB57q3r4Bcm.png"
+   }
+  ],
+  "videos": [
+   {
+    "key": "YoHD9XEInc0",
+    "name": "Trailer 2: Game of Thrones",
+    "type": "Trailer"
+   },
+   {
+    "key": "dQw4w9WgXcQ",
+    "name": "Teaser 1: Game of Thrones",
+    "type": "Teaser"
+   },
+   {
+    "key": "zSWdZVtXT7E",
+    "name": "Clip 3: Game of Thrones",
+    "type": "Clip"
+   }
+  ]
+ },
+ "rank": null,
+ "cast": [
+  {
+   "id": 1,
+   "name": "Actor Name 0",
+   "character": "Role 0",
+   "photo": null
+  },
+  {
+   "id": 2,
+   "name": "Actor Name 1",
+   "character": "Role 1",
+   "photo": null
+  },
+  {
+   "id": 3,
+   "name": "Actor Name 2",
+   "character": "Role 2",
+   "photo": null
+  }
+ ],
+ "castTitle": "Cast",
+ "related": [],
+ "similar": [
+  {
+   "id": 45789,
+   "tmdb_id": 45789,
+   "href": "/tv/45789",
+   "title": "Sturm der Liebe",
+   "type": "Series",
+   "genre": "Talk",
+   "release_year": "2005",
+   "rating": 6,
+   "language": "English",
+   "synopsis": "Sturm der Liebe follows an unlikely hero drawn into a conflict that will change ",
+   "poster_url": "https://image.tmdb.org/t/p/w342/jfFNydakwvbeACEwSd2Gh8UWtba.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/kGxPVyra9Lvf5tPmTXnMEBpwOip.jpg"
+  },
+  {
+   "id": 312359,
+   "tmdb_id": 312359,
+   "href": "/tv/312359",
+   "title": "Dragon Ball Super: Beerus",
+   "type": "Series",
+   "genre": "Kids",
+   "release_year": "2026",
+   "rating": 9.6,
+   "language": "English",
+   "synopsis": "Dragon Ball Super: Beerus follows an unlikely hero drawn into a conflict that wi",
+   "poster_url": "https://image.tmdb.org/t/p/w342/3brrJ6mSESdGh1uo2YON9tDVXXB.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/kIDWT8gOEu6AufLKvT3Zq0gRodh.jpg"
+  },
+  {
+   "id": 276161,
+   "tmdb_id": 276161,
+   "href": "/tv/276161",
+   "title": "Teach You a Lesson",
+   "type": "Series",
+   "genre": "Animation",
+   "release_year": "2026",
+   "rating": 9.3,
+   "language": "English",
+   "synopsis": "Teach You a Lesson follows an unlikely hero drawn into a conflict that will chan",
+   "poster_url": "https://image.tmdb.org/t/p/w342/fMECSPrTmRClSViMsXFYmiYIcWP.jpg",
+   "backdrop_url": "https://image.tmdb.org/t/p/w1280/sGitHICLzIQQBiwE67lZLy6W67u.jpg"
+  }
+ ],
+ "animeHref": null,
+ "source": {
+  "media": "tv",
+  "tmdbId": 1399,
+  "localId": null
+ },
+ "seasons": [
+  {
+   "n": 1,
+   "name": "Season 1",
+   "episodes": 8
+  },
+  {
+   "n": 2,
+   "name": "Season 2",
+   "episodes": 8
+  },
+  {
+   "n": 3,
+   "name": "Season 3",
+   "episodes": 8
+  }
+ ],
+ "initialEpisodes": null,
+ "episodesFrom": "1399",
+ "playerOptions": [
+  {
+   "key": "www.vidy.st",
+   "label": "Vidy",
+   "kind": "embed",
+   "id": "1399",
+   "urlTemplate": "https://www.vidy.st/tv/1399/{s}/{e}?color=F5B301&autoplay=true&nextEpisode=true&episodeSelector=true&autoplayNextEpisode=true&progress=0",
+   "startParam": "progress"
+  },
+  {
+   "key": "embed.pstream.cfd",
+   "label": "Server 1",
+   "kind": "embed",
+   "id": "1399",
+   "urlTemplate": "https://embed.pstream.cfd/tv/1399/{s}/{e}?autoplay=1&autonext=1&episodes=1&title=0&logo=0&overlay=1&markers=1&boost=1&seek=1&fill=1&cast=1&party=1&lang=en",
+   "startParam": "t"
+  },
+  {
+   "key": "direct",
+   "label": "Direct (Auto)",
+   "kind": "direct",
+   "id": "1399"
+  }
+ ]
+}

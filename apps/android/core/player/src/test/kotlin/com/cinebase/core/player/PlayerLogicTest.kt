@@ -63,6 +63,16 @@ class PlayerLogicTest {
 
     // ------------------------------------------------------------ EpisodeNavigator
 
+    @Test
+    fun `countdown follows playback speed and clears after seeking away or reaching the end`() {
+        assertEquals(10, EpisodeNavigator.countdownSeconds(20_000, 2f))
+        assertEquals(3, EpisodeNavigator.countdownSeconds(4_001, 2f))
+        assertEquals(1, EpisodeNavigator.countdownSeconds(1, 1f))
+        assertNull(EpisodeNavigator.countdownSeconds(0, 1f))
+        assertNull(EpisodeNavigator.countdownSeconds(10_001, 1f))
+        assertNull(EpisodeNavigator.countdownSeconds(5_001, 0.5f))
+    }
+
     private val series = detail(
         """{"item":{"id":1396,"tmdb_id":1396,"title":"BB","type":"Series"},
             "seasons":[{"n":1,"name":"Season 1","episodes":7},{"n":2,"name":"Season 2","episodes":13}]}"""

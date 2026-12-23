@@ -133,6 +133,8 @@ class PlayerViewModel(
     private var prefetchJob: Job? = null
     private var prefetched: Pair<EpisodeRef, List<ResolvedStream>>? = null
     private var countdownJob: Job? = null
+    private var subtitleLabel: String? = null
+    private var restoreSubtitle = false
 
     private val _state = MutableStateFlow(
         PlayerUiState(
@@ -181,6 +183,11 @@ class PlayerViewModel(
         countdownJob?.cancel()
         endedHandled = false
         if (source == null) return fail("No server can play this title.")
+        if (source != current) {
+            prefetchJob?.cancel()
+            prefetchJob = null
+            prefetched = null
+        }
         current = source
         tried += source.id
         startPositionMs = positionMs.coerceAtLeast(0)
@@ -222,6 +229,7 @@ class PlayerViewModel(
     }
 
     private fun playNative(stream: ResolvedStream) {
+        restoreSubtitle = subtitleLabel != null
         _state.update { it.copy(stage = Stage.Native) }
         cine.play(stream, startPositionMs)
     }
@@ -298,7 +306,9 @@ class PlayerViewModel(
     fun seekBy(deltaMs: Long) {
         if (_state.value.stage != Stage.Native) return
         val duration = exoPlayer.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        exoPlayer.seekTo((exoPlayer.currentPosition + deltaMs).coerceIn(0, duration))
+        val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0, duration)
+        if (target < duration) endedHandled = false
+        exoPlayer.seekTo(target)
         _state.update { it.copy(positionMs = exoPlayer.currentPosition) }
     }
 
@@ -311,10 +321,21 @@ class PlayerViewModel(
     fun selectTrack(type: Int, id: String?) {
         val builder = exoPlayer.trackSelectionParameters.buildUpon()
         if (id == null) {
-            builder.setTrackTypeDisabled(type, true)
+            if (type == C.TRACK_TYPE_TEXT) {
+                subtitleLabel = null
+                restoreSubtitle = false
+            }
+            builder.clearOverridesOfType(type).setTrackTypeDisabled(type, true)
         } else {
             val (groupIndex, trackIndex) = id.split(':').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return
             val group = exoPlayer.currentTracks.groups.getOrNull(groupIndex) ?: return
+            if (group.type != type || trackIndex !in 0 until group.length || !group.isTrackSupported(trackIndex)) return
+            if (type == C.TRACK_TYPE_TEXT) {
+                val format = group.getTrackFormat(trackIndex)
+                subtitleLabel = format.label?.takeIf { it.isNotBlank() }
+                restoreSubtitle = false
+                builder.setPreferredTextLanguage(format.language)
+            }
             builder.setTrackTypeDisabled(type, false)
                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
         }
@@ -335,7 +356,15 @@ class PlayerViewModel(
                 }
             }
         }
-        _state.update { it.copy(textTracks = list(C.TRACK_TYPE_TEXT), audioTracks = list(C.TRACK_TYPE_AUDIO)) }
+        val textTracks = list(C.TRACK_TYPE_TEXT)
+        _state.update { it.copy(textTracks = textTracks, audioTracks = list(C.TRACK_TYPE_AUDIO)) }
+        // Media3 overrides are group-specific. Sidecar tracks often only have a label,
+        // so a language preference alone cannot restore them on the next episode.
+        if (restoreSubtitle) {
+            val match = textTracks.firstOrNull { it.label.equals(subtitleLabel, ignoreCase = true) } ?: return
+            restoreSubtitle = false
+            if (!match.selected) selectTrack(C.TRACK_TYPE_TEXT, match.id)
+        }
     }
 
     // ------------------------------------------------------------ WebView (Stage B) callbacks
@@ -371,7 +400,8 @@ class PlayerViewModel(
     fun dismissNext() {
         nextDismissed = true
         countdownJob?.cancel()
-        _state.update { it.copy(nextOffered = false, countdown = null) }
+        if (endedHandled) saveNow()
+        _state.update { it.copy(nextOffered = false, countdown = null, finished = endedHandled) }
     }
 
     private fun onEnded() {
@@ -430,7 +460,7 @@ class PlayerViewModel(
     // ------------------------------------------------------------ clock: UI, progress, auto-next
 
     private fun livePositionMs(): Long = when (_state.value.stage) {
-        Stage.Native -> exoPlayer.currentPosition.takeIf { it > 0 } ?: startPositionMs
+        Stage.Native -> if (exoPlayer.currentMediaItem == null) startPositionMs else exoPlayer.currentPosition
         is Stage.Web -> webPositionMs
         else -> startPositionMs
     }
@@ -463,9 +493,13 @@ class PlayerViewModel(
         if (next == null || nextDismissed || duration <= 0) return
         val remaining = duration - position
         if (prefetchJob == null && (position >= duration * 85 / 100 || remaining <= 90_000)) prefetchNext(next)
-        if (s.stage == Stage.Native && remaining in 1..10_000 && exoPlayer.isPlaying) {
-            val seconds = ((remaining + 999) / 1000).toInt()
-            _state.update { it.copy(nextOffered = true, countdown = if (deps.prefs.autoNext.value) seconds else null) }
+        if (s.stage == Stage.Native && !endedHandled) {
+            val seconds = EpisodeNavigator.countdownSeconds(remaining, s.speed)
+            val offer = seconds != null && playing
+            val countdown = if (offer && deps.prefs.autoNext.value) seconds else null
+            if (offer != s.nextOffered || countdown != s.countdown) {
+                _state.update { it.copy(nextOffered = offer, countdown = countdown) }
+            }
         }
     }
 

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,10 +90,14 @@ fun PlayerScreen(request: PlayRequest, deps: PlayerDeps, onExit: () -> Unit) {
             is Stage.Loading -> StatusScreen(state, request.detail.item.backdropUrl, onExit)
             is Stage.Failed -> FailedScreen(state, stage.message, vm, onExit)
         }
-        if (state.nextOffered) {
-            NextEpisodeCard(state, onPlay = vm::playNext, onCancel = vm::dismissNext, modifier = Modifier.align(Alignment.BottomEnd))
-        }
+        if (state.stage is Stage.Web && state.nextOffered) UpNext(vm, state)
     }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.UpNext(vm: PlayerViewModel, state: PlayerUiState) {
+    BackHandler(onBack = vm::dismissNext)
+    NextEpisodeCard(state, onPlay = vm::playNext, onCancel = vm::dismissNext, modifier = Modifier.align(Alignment.TopEnd))
 }
 
 // ---------------------------------------------------------------- Stage A host
@@ -203,6 +206,12 @@ private fun NativePlayer(vm: PlayerViewModel, state: PlayerUiState, onExit: () -
             AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> { if (state.next != null) vm.playNext(); return true }
         }
         if (menu != null || state.nextOffered) return false
+        if (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_CAPTIONS &&
+            (state.audioTracks.isNotEmpty() || state.textTracks.isNotEmpty())) {
+            poke()
+            menu = Menu.LANGUAGES
+            return true
+        }
         if (osdVisible) {
             if (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_MENU) {
                 menu = Menu.SETTINGS
@@ -230,7 +239,7 @@ private fun NativePlayer(vm: PlayerViewModel, state: PlayerUiState, onExit: () -
     Box(
         Modifier
             .fillMaxSize()
-            .onPreviewKeyEvent(::onKey)
+            .onPreviewKeyEvent { event -> onKey(event) }
             .focusRequester(rootFocus)
             // Keep the parent in the focus tree while its children fade in and out.
             .focusable()
@@ -283,6 +292,8 @@ private fun NativePlayer(vm: PlayerViewModel, state: PlayerUiState, onExit: () -
             }
         }
 
+        // Keep the focused offer inside the native remote handler for pause and rewind.
+        if (state.nextOffered) UpNext(vm, state)
         menu?.let { m ->
             OptionsPanel(
                 menu = m,
@@ -428,27 +439,6 @@ private fun FailedScreen(state: PlayerUiState, message: String, vm: PlayerViewMo
             LaunchedEffect(Unit) { first.requestFocus() }
         }
     }
-}
-
-@Composable
-private fun NextEpisodeCard(state: PlayerUiState, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
-    val playFocus = remember { FocusRequester() }
-    BackHandler(onBack = onCancel)
-    Column(
-        modifier.padding(48.dp).width(360.dp).background(Color(0xF2141418), RoundedCornerShape(12.dp)).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            if (state.countdown != null) "Next episode in ${state.countdown}s" else "Up next",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        state.nextLabel?.let { Text(it, color = CineColors.Muted) }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = onPlay, modifier = Modifier.focusRequester(playFocus)) { Text("▶  Play now") }
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-        }
-    }
-    LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
 }
 
 internal fun formatTime(ms: Long): String {

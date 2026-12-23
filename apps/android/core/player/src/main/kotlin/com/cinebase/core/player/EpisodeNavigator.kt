@@ -7,6 +7,13 @@ data class EpisodeRef(val season: Int?, val episode: Int)
 
 object EpisodeNavigator {
 
+    /** Wall-clock seconds for the final ten seconds of playback, including after a seek. */
+    fun countdownSeconds(remainingMs: Long, speed: Float): Int? {
+        if (remainingMs <= 0 || speed <= 0f) return null
+        val seconds = kotlin.math.ceil(remainingMs / (1000.0 * speed)).toInt()
+        return seconds.takeIf { it in 1..10 }
+    }
+
     /** The episode after ([season], [episode]), or null for movies, the last episode, or unknown counts. */
     fun next(detail: TitleDetail, season: Int?, episode: Int?): EpisodeRef? {
         if (!detail.isSeries || episode == null) return null

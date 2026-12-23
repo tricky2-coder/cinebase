@@ -1,9 +1,12 @@
 package com.cinebase.feature.player
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.*
@@ -125,17 +128,54 @@ internal fun PlaybackDock(
 }
 
 @Composable
-private fun Action(label: String, onClick: () -> Unit, icon: @Composable (Color) -> Unit) {
+private fun Action(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: @Composable (Color) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val background by animateColorAsState(if (focused) Color.White else Color(0x4D68686D),
         tween(if (ReduceMotion.current) 0 else 110), label = "action")
     val tint = if (focused) Color.Black else Color.White
-    Row(Modifier.onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(7.dp))
+    Row(modifier.onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(7.dp))
         .background(background).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { icon(tint) }
         Text(label, color = tint, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     }
+}
+
+@Composable
+internal fun NextEpisodeCard(state: PlayerUiState, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
+    val playFocus = remember { FocusRequester() }
+    val shape = RoundedCornerShape(14.dp)
+    Column(modifier.padding(end = 40.dp, top = 28.dp).width(292.dp)
+        .background(Color(0xF0121216), shape).border(1.dp, Color.White.copy(.16f), shape)
+        .padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("UP NEXT", fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold, color = subtle)
+            state.countdown?.let {
+                Text("Playing in ${it}s", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Text(state.nextLabel ?: "Next episode", fontSize = 18.sp, lineHeight = 22.sp,
+            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        state.countdown?.let { seconds ->
+            val duration = remember { seconds.coerceAtLeast(1) }
+            val progress = remember { Animatable(0f) }
+            val reduce = ReduceMotion.current
+            LaunchedEffect(seconds, reduce) {
+                val target = (1f - (seconds - 1f) / duration).coerceIn(0f, 1f)
+                progress.animateTo(target, tween(if (reduce) 0 else 1000, easing = LinearEasing))
+            }
+            Canvas(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(Color.White.copy(.2f))) {
+                drawRect(CineColors.Accent, size = size.copy(width = size.width * progress.value))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Action("Play now", onPlay, Modifier.focusRequester(playFocus)) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp), it)
+            }
+            Action("Cancel", onCancel) { Icon(Icons.Default.Close, null, Modifier.size(16.dp), it) }
+        }
+    }
+    LaunchedEffect(Unit) { playFocus.requestFocus() }
 }
 
 @Composable
@@ -196,15 +236,21 @@ internal fun OptionsPanel(
     val right = if (languages) {
         if (state.textTracks.isEmpty()) emptyList() else
             listOf(Choice("Off", state.textTracks.none { it.selected }) { onSelectTrack(C.TRACK_TYPE_TEXT, null) }) +
-                state.textTracks.map { Choice(it.label, it.selected) { onSelectTrack(C.TRACK_TYPE_TEXT, it.id) } }
+                state.textTracks.mapIndexed { index, track ->
+                    val label = track.label.takeIf { it.any(Char::isLetterOrDigit) } ?: "Subtitle ${index + 1}"
+                    Choice(label, track.selected) { onSelectTrack(C.TRACK_TYPE_TEXT, track.id) }
+                }
     } else state.sources.map {
         Choice(it.label, it == state.current) { if (it == state.current) onClose() else onSelectSource(it) }
     }
     val initial = remember { FocusRequester() }
     val startRight = languages && right.isNotEmpty()
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(.48f)), contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().background(Color(0xF50D0D11))
-            .padding(horizontal = 56.dp, vertical = 26.dp)) {
+    val empty = left.isEmpty() && right.isEmpty()
+    Box(Modifier.fillMaxSize().background(shade), contentAlignment = Alignment.BottomCenter) {
+        val shape = RoundedCornerShape(16.dp)
+        Column(Modifier.padding(horizontal = 40.dp, vertical = 24.dp)
+            .fillMaxWidth().background(Color(0xF50D0D11), shape).border(1.dp, Color.White.copy(.14f), shape)
+            .padding(horizontal = 24.dp, vertical = 20.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
                 Choices(if (languages) "Audio" else "Playback speed", left,
                     if (!startRight) initial else null, Modifier.weight(1f))
@@ -212,11 +258,13 @@ internal fun OptionsPanel(
                     if (startRight) initial else null, Modifier.weight(1f))
             }
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Action("Back to video", onClose) { Icon(Icons.Default.ArrowBack, null, Modifier.size(17.dp), it) }
+                Action("Back to video", onClose, if (empty) Modifier.focusRequester(initial) else Modifier) {
+                    Icon(Icons.Default.ArrowBack, null, Modifier.size(17.dp), it)
+                }
             }
         }
     }
-    LaunchedEffect(Unit) { initial.requestFocus() }
+    LaunchedEffect(empty) { initial.requestFocus() }
 }
 
 @Composable
@@ -233,7 +281,11 @@ private fun Choices(title: String, choices: List<Choice>, initial: FocusRequeste
                 Row(Modifier.fillMaxWidth()
                     .then(if (initial != null && index == selected) Modifier.focusRequester(initial) else Modifier)
                     .onFocusChanged { focused = it.isFocused }
-                    .clip(RoundedCornerShape(6.dp)).background(if (focused) Color.White else Color.Transparent)
+                    .clip(RoundedCornerShape(6.dp)).background(when {
+                        focused -> Color.White
+                        choice.selected -> Color.White.copy(.11f)
+                        else -> Color.Transparent
+                    })
                     .clickable(onClick = choice.select).padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(choice.label, color = tint, modifier = Modifier.weight(1f), fontSize = 14.sp,

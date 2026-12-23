@@ -1,10 +1,12 @@
 <%
   // Everything under the hero on Movies / Shows. Links work on their own; browse.js swaps this block in place.
-  const pill = (name, on) => `<button type="button" class="pill${on ? ' on' : ''}" aria-haspopup="true" aria-expanded="false"><span>${name}</span>${icon('chevron', 16)}</button>`;
+  const pill = (name, on, hasIcon = false) => `<button type="button" class="pill${on ? ' on' : ''}${hasIcon ? ' has-icon' : ''}" aria-haspopup="true" aria-expanded="false"><span class="pill-lbl">${name}</span>${icon('chevron', 15)}</button>`;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const now = maxYear - 1;
   const decades = [[String(now), now, now], ['2020s', 2020, 2029], ['2010s', 2010, 2019], ['2000s', 2000, 2009], ['90s', 1990, 1999], ['80s', 1980, 1989], ['70s', 1970, 1979], ['Older', minYear, 1969]];
   const extra = [f.from || f.to, f.cert, f.length, f.language].filter(Boolean).length;
+  const yearLabel = f.year ? String(f.year) : (f.from && f.to ? `${f.from}–${f.to}` : f.from ? `${f.from}+` : f.to ? `≤${f.to}` : 'Year');
+  const yearOn = Boolean(f.year || f.from || f.to);
 %>
 <div class="b-head">
   <h1 class="b-title">
@@ -28,11 +30,38 @@
     </div>
 
     <div class="drop" data-drop>
-      <%- pill(f.year || 'Year', f.year) %>
-      <div class="drop-menu year-menu" hidden>
-        <a class="drop-opt" data-browse aria-current="<%= f.year ? 'false' : 'true' %>" href="<%= url({ year: '' }) %>"><span>Any year</span><%- icon('check', 15) %></a>
-        <div class="year-grid"><% for (let y = maxYear; y >= minYear; y--) { %><a class="chip-b" data-browse aria-current="<%= f.year === y ? 'true' : 'false' %>" href="<%= url({ year: y, from: '', to: '' }) %>"><%= y %></a><% } %></div>
-      </div>
+      <%- pill(yearLabel, yearOn) %>
+      <form class="drop-menu year-menu" action="<%= base %>" method="GET" data-browse-form hidden>
+        <% if (f.sort !== 'popular') { %><input type="hidden" name="sort" value="<%= f.sort %>"><% } %>
+        <% if (f.theme) { %><input type="hidden" name="theme" value="<%= f.theme.slug %>"><% } %>
+        <% if (f.genre) { %><input type="hidden" name="genre" value="<%= f.genre.id %>"><% } %>
+        <% if (f.provider) { %><input type="hidden" name="provider" value="<%= f.provider.id %>"><% } %>
+        <% if (f.rating) { %><input type="hidden" name="rating" value="<%= f.rating %>"><% } %>
+        <% if (f.cert) { %><input type="hidden" name="cert" value="<%= f.cert %>"><% } %>
+        <% if (f.length) { %><input type="hidden" name="length" value="<%= f.length %>"><% } %>
+        <% if (f.language) { %><input type="hidden" name="language" value="<%= f.language %>"><% } %>
+
+        <div class="yr-head">
+          <span class="yr-title">Released</span>
+          <span class="range-label" data-range-label>Any year</span>
+        </div>
+        <div class="range" data-range>
+          <input type="range" name="from" min="<%= minYear %>" max="<%= maxYear %>" value="<%= f.year || f.from || minYear %>" aria-label="From year">
+          <input type="range" name="to" min="<%= minYear %>" max="<%= maxYear %>" value="<%= f.year || f.to || maxYear %>" aria-label="To year">
+        </div>
+        <div class="yr-ends" aria-hidden="true"><span>Older</span><span>Now</span></div>
+
+        <div class="yr-decades">
+          <% decades.forEach(([label, a, b]) => { %>
+          <button type="button" class="chip-b" data-years="<%= a %>-<%= Math.min(b, maxYear) %>"><%= label %></button>
+          <% }) %>
+        </div>
+
+        <div class="yr-foot">
+          <a href="<%= url({ year: '', from: '', to: '' }) %>" data-browse class="yr-clear">Reset</a>
+          <button type="submit" class="sbtn sbtn-play yr-apply">Apply</button>
+        </div>
+      </form>
     </div>
 
     <div class="drop" data-drop>
@@ -43,10 +72,22 @@
     </div>
 
     <div class="drop" data-drop>
-      <%- pill(f.provider ? `<img src="${esc(f.provider.logo)}" alt="" width="20" height="20">${esc(f.provider.name)}` : 'Service', f.provider) %>
+      <%- pill(f.provider ? `<img src="${esc(f.provider.logo)}" alt="" width="20" height="20"><span>${esc(f.provider.name)}</span>` : 'Service', f.provider, Boolean(f.provider)) %>
       <div class="drop-menu service-menu" hidden>
-        <a class="drop-opt" data-browse aria-current="<%= f.provider ? 'false' : 'true' %>" href="<%= url({ provider: '' }) %>"><span>Any service</span><%- icon('check', 15) %></a>
-        <% providers.forEach(p => { %><a class="drop-opt" data-browse aria-current="<%= f.provider && f.provider.id === p.id ? 'true' : 'false' %>" href="<%= url({ provider: p.id }) %>"><img src="<%= p.logo %>" alt="" width="26" height="26" loading="lazy"><span><%= p.name %></span><%- icon('check', 15) %></a><% }) %>
+        <div class="svc-head">
+          <span class="svc-title">Service</span>
+          <a href="<%= url({ provider: '' }) %>" data-browse class="svc-any<%= f.provider ? '' : ' is-on' %>">Any</a>
+        </div>
+        <div class="svc-grid">
+          <% providers.forEach(p => {
+            const on = Boolean(f.provider && f.provider.id === p.id);
+          %>
+          <a class="svc-tile<%= on ? ' is-on' : '' %>" data-browse aria-current="<%= on ? 'true' : 'false' %>" href="<%= url({ provider: p.id }) %>" title="<%= p.name %>">
+            <span class="svc-ico"><img src="<%= p.logo %>" alt="<%= p.name %>" width="64" height="64" loading="lazy"></span>
+            <span class="svc-name"><%= p.name.replace(' Video', '').replace(' Plus', '+') %></span>
+          </a>
+          <% }) %>
+        </div>
       </div>
     </div>
 

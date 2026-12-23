@@ -183,9 +183,10 @@
     // The button says how many titles the current choices would show
     let countTimer = null;
     const count = form => {
+      const btn = form.querySelector('[data-show-count]');
+      if (!btn) return;
       clearTimeout(countTimer);
       countTimer = setTimeout(async () => {
-        const btn = form.querySelector('[data-show-count]');
         const noun = btn.textContent.trim().split(' ').pop();
         try {
           const { total, more } = JSON.parse(await load('count', withParam(formUrl(form), 'partial', 'count')));

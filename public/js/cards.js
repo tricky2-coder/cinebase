@@ -87,11 +87,17 @@
       const z = Number(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1; // large screens are zoomed (cinejoy.css)
       const box = poster.getBoundingClientRect(), pr = { left: box.left / z, top: box.top / z, width: box.width / z, height: box.height / z };
 
-      // Always open as a sleek HORIZONTAL landscape card (16:9 media + compact action row)
-      const width = Math.min(Math.max(pr.width * 1.95, 320), 400);
-      const estHeight = Math.round(width * 0.5625) + 92;
+      // Always open as a sleek HORIZONTAL landscape card — never overlapping the row heading above!
+      const width = Math.min(Math.max(pr.width * 2.05, 340), 400);
+      const pct = Number(card.dataset.pvPct) || 0;
+      const leftText = card.dataset.pvLeft || '';
+      const estHeight = Math.round(width * 0.5625) + (pct > 0 || leftText ? 86 : 64);
       const left = Math.min(Math.max(pr.left + pr.width / 2 - width / 2, 12), innerWidth / z - width - 12);
-      const top = Math.min(Math.max(pr.top + pr.height / 2 - estHeight / 2, 76), innerHeight / z - estHeight - 12);
+      const rowHead = card.closest('.row')?.querySelector('.row-head');
+      const headBottom = rowHead ? rowHead.getBoundingClientRect().bottom / z : 0;
+      const minTop = Math.max(76, headBottom + 8);
+      const centeredTop = pr.top + pr.height / 2 - estHeight / 2;
+      const top = Math.min(Math.max(centeredTop, minTop), innerHeight / z - estHeight - 12);
 
       pv = mk('div', 'pv');
       pv._card = card;
@@ -120,30 +126,98 @@
           }
           media.replaceChildren(...fill, img);
           tint.src = url;
-          img.getBoundingClientRect(); // so the fade starts from nothing
+          img.getBoundingClientRect();
           img.classList.add('on');
         };
         img.src = url;
       };
-      const plain = poster.querySelector('.poster-fb'); // no artwork at all: keep the card's colour
+      const plain = poster.querySelector('.poster-fb');
       if (plain) media.style.background = getComputedStyle(plain).background;
       const small = pvImg(card) || poster.querySelector('img')?.currentSrc || '';
-      const late = setTimeout(() => small && show(small), 160); // the wide picture is usually here by then
+      const late = setTimeout(() => small && show(small), 160);
       widePicture(card).then(url => { if (url) { clearTimeout(late); show(url); } });
 
       const body = mk('div', 'pv-body');
       const titleRow = mk('div', 'pv-head');
-      titleRow.append(mk('b', null, card.dataset.pvTitle || ''), mk('small', null, card.dataset.pvMeta || ''));
+      titleRow.append(mk('b', null, card.dataset.pvTitle || ''));
+
+      // Progress bar + remaining time row (matches Cinejoy Continue Watching card, cleanly aligned)
+      if (pct > 0 || leftText) {
+        const progRow = mk('div', 'pv-prog-row');
+        const bar = mk('div', 'pv-prog-bar');
+        const fill = mk('i');
+        fill.style.width = `${Math.max(2, Math.min(100, pct))}%`;
+        bar.append(fill);
+        progRow.append(bar);
+        if (leftText) progRow.append(mk('span', 'pv-prog-left', leftText));
+        body.append(titleRow, progRow);
+      } else {
+        titleRow.append(mk('small', null, card.dataset.pvMeta || ''));
+        body.append(titleRow);
+      }
 
       const cta = mk('div', 'pv-cta');
-      const playBtn = mk('a', 'sbtn sbtn-play', 'Play');
-      playBtn.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>');
+      const playBtn = mk('a', 'sbtn sbtn-play', 'Resume');
+      playBtn.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>');
       playBtn.href = card.dataset.watch || `/watch${href}`;
+
       const info = mk('a', 'sbtn sbtn-glass', 'More info');
+      info.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>');
       info.href = card.dataset.info || href;
       cta.append(playBtn, info);
 
-      body.append(titleRow, cta);
+      // Circular "+" / "✓" My List toggle
+      const mType = card.dataset.pvMediaType;
+      const mId = card.dataset.pvMediaId;
+      if (mType && mId) {
+        const addBtn = mk('button', 'sbtn sbtn-glass pv-add-btn');
+        addBtn.type = 'button';
+        addBtn.title = 'Add to My List';
+        addBtn.setAttribute('aria-label', 'Add to My List');
+        const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="17" height="17" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+        const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="17" height="17" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+        addBtn.innerHTML = PLUS;
+        const setSaved = s => {
+          addBtn.classList.toggle('is-saved', s);
+          addBtn.innerHTML = s ? CHECK : PLUS;
+          addBtn.title = s ? 'Remove from My List' : 'Add to My List';
+          addBtn.setAttribute('aria-label', addBtn.title);
+        };
+        fetch(`/api/watchlist/status/${encodeURIComponent(mType)}/${encodeURIComponent(mId)}`)
+          .then(r => (r.ok ? r.json() : null))
+          .then(d => { if (d && d.inWatchlist) setSaved(true); })
+          .catch(() => {});
+        addBtn.addEventListener('click', async e => {
+          e.preventDefault();
+          e.stopPropagation();
+          addBtn.disabled = true;
+          try {
+            const res = await fetch('/api/watchlist', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                media_type: mType,
+                media_id: mId,
+                title: card.dataset.pvTitle || '',
+                poster_url: card.dataset.pvPoster || '',
+                release_year: card.dataset.pvYear || '',
+                rating: card.dataset.pvRating || '',
+                href: card.dataset.info || href
+              })
+            });
+            if (res.ok) {
+              const d = await res.json();
+              const saved = Boolean(d.inWatchlist ?? d.saved);
+              setSaved(saved);
+              window.cb?.toast?.(saved ? `Added "${card.dataset.pvTitle}" to My List` : `Removed from My List`);
+            }
+          } catch {}
+          addBtn.disabled = false;
+        });
+        cta.append(addBtn);
+      }
+
+      body.append(cta);
       inner.append(tint, media, body);
       pv.append(inner);
 

@@ -17,7 +17,10 @@
     pill.style.width = `${on.offsetWidth}px`;
     pill.style.transform = `translateX(${on.offsetLeft}px)`;
   });
-  addEventListener('pagereveal', () => window.cbPlaceNav(), { once: true }); // right before the page animation takes its picture
+  addEventListener('pagereveal', e => {
+    window.cbPlaceNav();
+    e.viewTransition?.ready?.catch?.(() => {});
+  }, { once: true }); // right before the page animation takes its picture
   const first = () => { // for browsers without that event
     if (document.getElementById('cj-menu-end')) window.cbPlaceNav();
     else if (document.readyState === 'loading') requestAnimationFrame(first);

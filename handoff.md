@@ -1,6 +1,8 @@
 # CineBase – Project & Engineering Handoff
 
-> **Branch Status:** `main`, `all-ui-fixes`, and `redirect-fix` are fully merged and synchronized at the same commit on `origin`. Deployments run from `main`.
+> **Branch Status (23 December 2026):** This is `ios-ipad-and-apple-tv`, the branch of the iPhone, iPad and Apple TV app. Website deployments run from `main`, which is kept in sync with `all-ui-fixes` and `redirect-fix`. The Android apps are on `android-app` and `tv-and-android-app`. The app branches are kept separate on purpose.
+>
+> **Not merged:** `main` has 9 commits that this branch lacks. They only change the website and server; `main`'s own `handoff.md` describes them. A trial merge conflicts in `middleware/rate-limits.js` and `routes/auth.js`. `routes/api-v1.js` was the same on both.
 
 ---
 
@@ -47,6 +49,7 @@
 ---
 
 ## 4. Architecture & Key Routes / Services
+- **Native App API & Pairing:** `routes/api-v1.js` (`/api/v1`), `routes/pair.js`, `services/catalog.js`, `services/library.js`, `services/people.js`, `services/tokens.js`, `services/hls-proxy.js`, `middleware/rate-limits.js`. Check it with `scripts/verify-api-v1.js` (44 checks).
 - **Auth & Middleware (`middleware/auth.js`, `routes/auth.js`):**
   - `requireUser`, `requireAdmin`, `safeNext` (blocks open redirects), `loginLimiter` (10 failed logins / 15m).
   - Session regeneration on login + `?whosWatching=1` prompt.
@@ -114,7 +117,27 @@
 
 ---
 
-## 6. Next Steps
-1. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.
-2. **Native TV App (Current Priority):** Design & build a dedicated 10-foot D-pad native TV client backed by CineBase's existing auth, profile/PIN, catalog, progress sync, and direct stream APIs (`STREAM_API_URL` / `ANIVEXA_URL` / HLS).
-3. **Native Mobile App (Future):** Share backend API contracts (token/cookie auth + JSON catalog/stream endpoints) with the TV client so both apps stay lightweight and synced with the same Turso database.
+## 6. Apple App (`apps/apple`)
+SwiftUI, iOS/iPadOS/tvOS 18 or newer. Priority: iPad first, then iPhone; Apple TV only has to keep building. How to open, test and install it: [README](apps/apple/README.md). Every decision, fixed bug and test result: [LOG](apps/apple/LOG.md).
+
+- **Tests:** on iOS 27.3 simulators all 43 iPad and 41 iPhone tests passed for `5562fcc`, the newest app code. `ScreenTests` walks through the screens, `PosterTests` covers what a poster can do. They run against `ci/server.sh`, which needs no keys.
+- **GitHub Actions** tests on iOS 26. Jobs that find no free Mac are cancelled after 15 minutes and turn the run red; read which job failed before looking for a bug. iPhone and iPad last got a Mac there for `9453739`.
+- **Rows are built in steps** (`Turns`, `InTurns` in `iOS/UI/Cards.swift`): still pictures first, then two posters per frame. On an iPad Pro 11-inch (2nd generation) 1 to 4 of about 300 frames were late at 120 Hz; before, 7 to 44.
+- **Lists keep their place** (`Grid.start` in `Shared/Core/Session.swift`): a page that reappears must not load again, or the scroll position is lost.
+- **Download for friends:** branch `ipad-download` holds an unsigned `CineBase-ipad.ipa`, built from `bcc2753`. It has to be replaced by hand after app changes.
+
+---
+
+## 7. Known Problems on the Live Site (checked 23 December 2026)
+- **Anime Servers 2 to 11 and Artplayer failed** for everything tried. Servers 2 to 11 share `ANIVEXA_URL`, so one cause is likely; Artplayer for films depends mainly on `STREAM_API_URL`. Look for "Anime watch error" and "Media watch error" in the Vercel logs. Vidy and Server 1 load.
+- **`vidsrc.cc` is down** (error 522). It is in `DEFAULT_DOMAINS` in `services/vidsrc.js` and in `.env.example`.
+- **2Embed may refuse to play** inside the sandbox the site puts around players. From reading its page, not tested.
+
+---
+
+## 8. Next Steps
+1. **Real iPad:** play a film with sound, use the player's menu, turn the iPad, go back from a title far down in Movies. Only signing in and scrolling Home were checked there.
+2. **iOS 26:** test the newest app code on iPhone and iPad.
+3. **Live servers:** needs somebody with access to the Vercel project, see section 7.
+4. **Merge `main` into this branch** when wanted, and run both the API checks and the app's tests afterwards.
+5. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.

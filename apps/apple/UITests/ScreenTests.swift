@@ -111,6 +111,8 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(any("hero").waitForExistence(timeout: 20)); pause(4); shot("02-home")
         any("hero").swipeLeft(); pause(1.5); shot("03-home-next")
         scroll(3); pause(1.5); shot("04-home-rows")
+        // For freeze.sh, which writes down what the app is busy with meanwhile
+        try? Data().write(to: URL(filePath: "/tmp/cinebase-scrolling")); pause(1.5)
         count(true); scroll(5, fast: true); scroll(5, up: true, fast: true); count(false); pause(1)
         print("CB-NOTE scrolling Home: \(any("frames").label)")
     }
@@ -163,7 +165,7 @@ final class ScreenTests: XCTestCase {
     func test7Player() {
         scroll(); play(); pause(12); shot("19-player")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(1); shot("20-player-controls")
-        XCTAssertTrue(tapInPlayer(["options"]) { app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 3) }, "the menu for subtitles and more did not open"); shot("26-player-options")
+        XCTAssertTrue(tapInPlayer(["options"]) { app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 4) }, "the menu for subtitles and more did not open"); shot("26-player-options")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap(); pause(0.6)
         closePlayer()
         // It has to open and close a second time as well

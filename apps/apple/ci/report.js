@@ -13,14 +13,25 @@ tell('warning', 'warnings', once(build.filter(l => /\.swift:\d+:\d+: warning:/.t
 tell('error', 'tests failed', once(test.filter(l => /: error: |^\s*(Fatal|Thread \d+ Crashed)|xcodebuild: error|crashed/i.test(l)).map(short)).slice(0, 60));
 tell('notice', 'notes', once(test.map(l => (l.match(/CB-NOTE (.*)/) || l.match(/^Test Case .*(passed|failed) \(.*/) || l.match(/^\s*Executed \d+ tests.*/) || [])[0]).filter(Boolean)).map(l => l.trim()));
 
-// What the app was doing when it kept a processor busy for 20 seconds (see freeze.sh)
-for (const n of [1, 2, 3]) {
-  const all = read(`freeze${n}.txt`);
-  if (!all.length) continue;
-  const own = once(all.filter(l => /\(in CineBase/.test(l)).map(l => l.replace(/^[\s+!:|]*/, '').replace(/\s+\[0x.*$/, '').slice(0, 260))).slice(0, 25);
+// What the app was doing (see freeze.sh): while it kept a processor busy for 20 seconds, and while the test scrolled quickly
+const doing = (file, kind, title) => {
+  const all = read(file);
+  if (!all.length) return;
+  // Only the main thread draws. Its part of the tree goes up to the next thread.
+  const from = all.findIndex(l => /com\.apple\.main-thread/.test(l)), to = all.findIndex((l, i) => i > from && /^\s+\d+ Thread_/.test(l));
+  const main = all.slice(Math.max(0, from), to < 0 ? undefined : to), whole = Number((main[0] || '').match(/\d+/)?.[0] || 0);
+  const waits = main.filter(l => /mach_msg2?_trap/.test(l)).reduce((n, l) => n + Number(l.replace(/^[\s+!:|]*/, '').match(/^\d+/)?.[0] || 0), 0);
+  const most = new Map();
+  for (const l of main) {
+    const m = l.replace(/^[\s+!:|]*/, '').match(/^(\d+) (.*?)\s+\(in CineBase(?:TV)?(?:\.debug\.dylib)?\)/);
+    if (m) most.set(m[2].slice(0, 170), Math.max(most.get(m[2].slice(0, 170)) || 0, Number(m[1])));
+  }
+  const own = [...most].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([f, n]) => `${n} ${f}`);
   const top = all.findIndex(l => /Sort by top of stack/.test(l));
-  tell('warning', `busy for 20 seconds (${n})`, [...own, '--- most time in', ...(top < 0 ? [] : all.slice(top + 1, top + 16).map(l => l.trim().slice(0, 200)))]);
-}
+  tell(kind, title, [`main thread: ${whole} samples, ${waits} of them waiting`, ...own, '--- most time in', ...(top < 0 ? [] : all.slice(top + 1, top + 16).map(l => l.trim().slice(0, 170)))]);
+};
+for (const n of [1, 2, 3]) doing(`freeze${n}.txt`, 'warning', `busy for 20 seconds (${n})`);
+doing('scroll.txt', 'notice', 'scrolling quickly');
 
 if (fs.existsSync('result.xcresult')) {
   try {

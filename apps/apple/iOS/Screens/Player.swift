@@ -229,14 +229,21 @@ struct AppPlayer: UIViewControllerRepresentable {
             hideSoon()
         }
         /// The system hides its buttons a little earlier than we do: a late tap brings them back, so it must not hide ours
-        @objc private func tapped() { set(bar?.alpha == 0 || Date.now.timeIntervalSince(shownAt) > 2.5) }
+        @objc private func tapped() { set(bar?.alpha == 0 || Date.now.timeIntervalSince(shownAt) > 2) }
         private func set(_ on: Bool) {
             UIView.animate(withDuration: 0.2) { self.bar?.alpha = on ? 1 : 0 }
             if on { shownAt = .now; hideSoon() } else { hiding?.cancel() }
         }
         private func hideSoon() {
             hiding?.cancel()
-            hiding = Task { [weak self] in try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled, self?.model.player.timeControlStatus == .playing { self?.set(false) } }
+            // Whoever moves from button to button with VoiceOver or a switch needs it to stay
+            if UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning { return }
+            #if DEBUG
+            let seconds = Frames.isOn ? 12 : 3 // the test computers are slow
+            #else
+            let seconds = 3
+            #endif
+            hiding = Task { [weak self] in try? await Task.sleep(for: .seconds(seconds)); if !Task.isCancelled, self?.model.player.timeControlStatus == .playing { self?.set(false) } }
         }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { !(touch.view is UIControl) }

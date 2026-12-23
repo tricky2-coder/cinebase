@@ -156,10 +156,11 @@ struct Hero: View {
                     }.disabled(!inside)
                     HStack(spacing: 10) { ForEach(items.indices, id: \.self) { i in Capsule().fill(.white.opacity(i == index ? 1 : 0.3)).frame(width: i == index ? 32 : 10, height: 10) } }.padding(.leading, 20).accessibilityHidden(true)
                 }.buttonStyle(Pill(dims: false))
+                // As wide as the page, so that down from any menu entry ends up here. Not the whole artwork: it reaches up behind the menu, and what is behind the menu is not below it.
+                .frame(maxWidth: .infinity, alignment: .leading).focusSection().defaultFocus($spot, 0, priority: .userInitiated)
             }.padding(.horizontal, sizes.margin).padding(.bottom, 40)
         }
         .frame(width: 1920, height: 920)
-        .focusSection().defaultFocus($spot, 0, priority: .userInitiated)
         .task(id: spot == nil) {
             if spot != nil { inside = true; return }
             try? await Task.sleep(for: .milliseconds(300))

@@ -74,3 +74,45 @@ Kept while building. Newest facts are at the bottom of each part.
 | iPhone tests: iOS offers to save the password, on top of the app | iPhone test | The test says "Not Now" |
 | iPad tests: a swipe took the app's window and made it small | iPad screenshots | The test scrolls in the middle of the page. The small window itself looks right. |
 | The player's own button hid while somebody was still going through the buttons with VoiceOver | Reading the code | It stays as long as VoiceOver or Switch Control is on |
+| The stream helper refused internal addresses, but not when written as `::ffff:127.0.0.1` (the website had the same gap) | Trying every address of the app API without permission | Refused now, for the website and the app |
+| The report said the iPad was busy the whole time while scrolling | Checking an odd number | The report had read the wrong number; it now finds the main thread even without a name |
+| iPad: the player's own button kept changing between dark and white with the film. The test never got its menu open | iPad test and screenshots | It was made of glass, which adapts to what is behind it: on an iPhone a black bar, on an iPad the film. It has a calm, dark look now. The test robot waits until nothing moves, which was only when the button had hidden itself, so its taps always came too late. The menu itself works. The button also lies above the system's player now, where the player's gestures cannot come first. |
+| The player's button hid while its menu was open, and stayed for good once a film had been paused | Reading the code | It waits for the menu and for the film to go on. Has its own test. |
+| Tests: a pause of 43 seconds while scrolling on the iPhone | Checking an odd number | The sampling tool had halted the app. Frames are counted without it now. |
+| Tests: a Mac started without its simulators, so the iPad was not tested | iPad test | The simulator service is started again and the build repeated |
+
+## How it is tested
+
+Every push to `ios-ipad-and-apple-tv` starts CineBase with an empty database and made-up catalogue answers, and on GitHub's Macs:
+
+- **Without screens:** reading the server's answers, addresses, subtitles, picture sizes, invites, and two viewers of one watch party who have to stay together.
+- **iPhone 17 Pro and iPad Pro 11" (simulators):** sign in, Home, film, series, filters, anime, search, lists, calendar, settings, player, watch party, profiles, sign out; the iPad also upright.
+- **Apple TV 4K (simulator):** all sections with the remote, Play from the menu, player opens and closes.
+- **Server:** 44 checks of the app API and the website's pages. Before the server part went to the website, 98 pages and answers were compared with the version before: no differences for visitors.
+
+### Results (23 December 2026)
+
+| | Version | Result |
+| --- | --- | --- |
+| iPhone | `47c1c91` | All 9 screen tests and all 22 tests without screens passed |
+| Apple TV | `47c1c91` | Both tests passed |
+| iPad | `47c1c91` | 9 of 10 passed. The player's menu opened; the test then could not close the player, because its taps waited for the film. |
+| Server | `47c1c91` | Passed |
+
+Scrolling Home quickly in the simulators: 160 to 200 of about 2000 frames late. The longest pause differed from run to run: 0.2 to 0.4 seconds, once 2.3 on the iPhone.
+
+## Paused (23 December 2026)
+
+The app will be built by hand once there is a Mac; see "Put it on your iPad" in [README.md](README.md). To know when going on:
+
+- **`9453739` is newer than the results above and was neither built nor tested when the work was paused.** It gives the player's button its calm look and lets the tests pause the film. If it does not build, `47c1c91` is the last version that did.
+- Still to do: see the iPad's player test pass to the end, then try the app on a real iPad (scrolling, a film with sound, the player's menu, closing the player).
+
+## What is not proven, and limits
+
+- **No real device yet.** Simulators run on a computer's processor, so they cannot prove 60 or 120 pictures a second. That needs an iPad in the hand.
+- Real streams on Apple TV were not tried; the tests play a sample film. Apple TV only plays direct streams, because it has no web view.
+- The app draws its own subtitles, so they are missing in picture in picture and over AirPlay.
+- An invite link opens the website. It opens the app only as `cinebase://` or when the code is pasted, because links that open an app need a paid Apple developer account.
+- Without a paid account an installed app has to be renewed every 7 days.
+- The app files (`.github/workflows/apple-files.yml`): `CineBase-ipad.ipa` for a real iPhone or iPad, not signed; `CineBase-browser.zip` for simulators in the browser.

@@ -713,6 +713,10 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .theme-prev { display: flex; align-items: flex-end; gap: 5px; height: 78px; padding: 9px; border-radius: 12px; }
 .theme-prev i { height: 13px; flex: 1; border-radius: 99px; background: rgb(255 255 255 / .2); }
 .pref { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 15px 0; border-top: 1px solid rgb(255 255 255 / .08); cursor: pointer; }
+.pref-seg { flex-wrap: wrap; cursor: default; }
+.pref-seg > span { min-width: 200px; flex: 1; }
+.pref-seg .seg { flex: none; max-width: 100%; flex-wrap: wrap; }
+@media (max-width: 560px) { .pref-seg .seg-b { padding: 0 11px; font-size: .8rem; white-space: nowrap; } }
 .panel h2 + .pref { margin-top: 12px; }
 .pref:last-child { padding-bottom: 0; }
 .pref b { display: block; margin-bottom: 2px; font-size: .96rem; font-weight: 600; }

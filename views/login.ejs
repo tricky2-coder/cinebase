@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-cj-theme="default">
+<html lang="en" data-cj-theme="default" data-lg-layout="stack" data-lg-grad="blend">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -14,13 +14,13 @@
 </head>
 <%
   const items = (typeof spotlight !== 'undefined' && Array.isArray(spotlight)) ? spotlight : [];
-  const catStats = (typeof stats !== 'undefined' && stats) ? stats : { total: 0, movies: 0, series: 0, genres: 0, languages: 0 };
   const alertMsg = error || (flash && flash.type === 'error' ? flash.msg : null);
   const allBackdrops = items.length > 0 && items.every(i => Boolean(i.backdropUrl));
   const anyBackdrop = items.some(i => Boolean(i.backdropUrl));
+  const cineQuote = (typeof quote !== 'undefined' && quote && quote.text) ? quote : { text: 'Film is a mosaic made up of time.', author: 'Andrei Tarkovsky' };
 %>
-<body class="<%= allBackdrops ? 'backdrop-stage' : '' %><%= anyBackdrop ? ' has-backdrop' : '' %>">
-  <!-- Theme-aware ambient layer matching .cj-ambient (zero CORS dependency, works on all 5 themes) -->
+<body class="<%= allBackdrops ? 'has-all-backdrops' : '' %><%= anyBackdrop ? ' has-backdrop' : '' %>">
+  <!-- Ambient layer: arc-ordered 5-zone aurora blend (default), random theme, or saved theme -->
   <div class="lg-ambient" aria-hidden="true">
     <% if (items.length) { %>
     <div class="lg-amb-art">
@@ -38,7 +38,7 @@
     <% } %>
   </div>
 
-  <!-- Full-bleed edge-melted hero backdrop (production TMDB backdrops, color-washed per active theme) -->
+  <!-- Widescreen backdrop: whisper texture in Cards mode, full-bleed hero in Backdrop mode -->
   <% if (anyBackdrop) { %>
   <div class="lg-hero-bg" aria-hidden="true">
     <% items.forEach((item, idx) => { %>
@@ -58,25 +58,23 @@
 
   <div class="lg-scrim" aria-hidden="true"></div>
 
-  <!-- Flagship header aligned to --pad / .cj-hdr coordinates -->
+  <!-- Clean header: CB brand mark only (appearance lives in Settings) -->
   <header class="lg-header">
     <a href="/" class="cb-mark" aria-label="CineBase">CB</a>
-    <div class="lg-theme-pill" role="group" aria-label="Theme">
-      <%- include('site/_theme_buttons', { dots: true }) %>
-    </div>
   </header>
 
   <main class="lg-main">
-    <div class="lg-stage">
-      <!-- Editorial Catalogue Spotlight (left column on desktop, hero strip on mobile) -->
-      <section class="lg-showcase" aria-label="Featured in your library" tabindex="-1">
-        <% if (items.length) { %>
+    <div class="lg-stage<%= items.length ? '' : ' is-solo' %>">
+      <% if (items.length) { %>
+      <!-- Editorial Showcase -->
+      <section class="lg-showcase" aria-label="Featured">
         <div class="lg-visual-wrap">
           <svg class="lg-num" viewBox="0 0 112 164" aria-hidden="true">
-            <text id="lg-num-text" x="4" y="142">1</text>
+            <text id="lg-num-text" x="110" text-anchor="end" y="142">1</text>
           </svg>
 
-          <div class="lg-stack" id="lg-stack" aria-hidden="true">
+          <!-- Restored 99416c5 deck orientation with pick-up & drag/throw physics -->
+          <div class="lg-stack" id="lg-stack" role="region" aria-label="Featured posters">
             <% items.forEach((item, idx) => { %>
               <%
                 const art = item.posterUrl || item.backdropUrl;
@@ -86,53 +84,40 @@
               <div class="lg-poster-card <%= role %>" data-slide-idx="<%= idx %>" style="--h:<%= hue %>">
                 <img
                   src="<%= art %>"
-                  alt=""
+                  alt="<%= item.title %>"
+                  draggable="false"
                   loading="<%= idx < 3 ? 'eager' : 'lazy' %>"
                   decoding="async"
                   referrerpolicy="no-referrer">
+                <span class="lg-card-sheen" aria-hidden="true"></span>
               </div>
             <% }) %>
           </div>
         </div>
 
         <div class="lg-copy" id="lg-copy">
-          <div class="lg-eyebrow">
-            <span class="lg-eyebrow-dot" aria-hidden="true"></span>
-            <span>Featured in your library</span>
-          </div>
-
           <div class="lg-slides" id="lg-slides">
             <% items.forEach((item, idx) => { %>
-            <article class="lg-slide <%= idx === 0 ? 'is-on' : '' %>" data-slide-idx="<%= idx %>" data-has-backdrop="<%= item.backdropUrl ? '1' : '0' %>" <%= idx === 0 ? '' : 'aria-hidden="true"' %>>
+            <article class="lg-slide <%= idx === 0 ? 'is-on' : '' %>" data-slide-idx="<%= idx %>" <%= idx === 0 ? '' : 'aria-hidden="true"' %>>
               <h2 class="lg-spot-title"><%= item.title %></h2>
               <div class="lg-spot-meta">
                 <% if (item.rating) { %>
-                <span class="lg-meta-item">
-                  <svg class="ic lg-star" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="m12 2.5 2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>
+                <span class="lg-meta-item lg-meta-rating">
+                  <svg class="ic lg-star" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="m12 2.5 2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>
                   <b><%= item.rating.toFixed(1) %></b>
                 </span>
                 <% } %>
                 <% if (item.year) { %>
-                <span class="lg-meta-item lg-dot-before">
-                  <svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="3"/><path d="M3 10h18M8 2.5v4M16 2.5v4"/></svg>
-                  <span><%= item.year %></span>
-                </span>
+                <span class="lg-meta-item"><%= item.year %></span>
                 <% } %>
-                <span class="lg-meta-item lg-dot-before">
-                  <% if (item.type === 'Series') { %>
-                  <svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="m8 2 4 4 4-4"/></svg>
-                  <% } else { %>
-                  <svg class="ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="15" rx="3"/><path d="M2 10h20M7 6l2-3M14 6l2-3"/></svg>
-                  <% } %>
-                  <span><%= item.type %></span>
-                </span>
+                <span class="lg-meta-item"><%= item.type %></span>
                 <% if (item.genre) { %>
-                <span class="lg-genre-pill"><%= item.genre %></span>
+                <span class="lg-meta-item"><%= item.genre %></span>
                 <% } %>
                 <% if (item.durationMin && item.type !== 'Series') { %>
-                <span class="lg-meta-item lg-meta-extra lg-dot-before"><%= item.durationMin %> min</span>
+                <span class="lg-meta-item lg-meta-extra"><%= item.durationMin %> min</span>
                 <% } else if (item.seasons && item.type === 'Series') { %>
-                <span class="lg-meta-item lg-meta-extra lg-dot-before"><%= item.seasons %> <%= item.seasons === 1 ? 'Season' : 'Seasons' %></span>
+                <span class="lg-meta-item lg-meta-extra"><%= item.seasons %> <%= item.seasons === 1 ? 'Season' : 'Seasons' %></span>
                 <% } %>
               </div>
               <% if (item.synopsis) { %>
@@ -143,43 +128,24 @@
           </div>
 
           <% if (items.length > 1) { %>
-          <div class="lg-controls" role="group" aria-label="Featured title switcher">
-            <div class="lg-dots" id="lg-dots">
-              <% items.forEach((item, idx) => { %>
-              <button
-                type="button"
-                class="lg-dot-btn <%= idx === 0 ? 'is-on' : '' %>"
-                data-slide-idx="<%= idx %>"
-                aria-label="Show <%= item.title %>"
-                aria-pressed="<%= idx === 0 ? 'true' : 'false' %>">
-                <span class="lg-dot-track"><span class="lg-dot-fill"></span></span>
-              </button>
-              <% }) %>
-            </div>
-            <div class="lg-arrows">
-              <button type="button" class="lg-arrow" id="lg-prev" aria-label="Previous featured title">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
-              </button>
-              <button type="button" class="lg-arrow" id="lg-next" aria-label="Next featured title">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-              </button>
-            </div>
+          <div class="lg-dots" id="lg-dots" role="group" aria-label="Slides">
+            <% items.forEach((item, idx) => { %>
+            <button
+              type="button"
+              class="lg-dot-btn <%= idx === 0 ? 'is-on' : '' %>"
+              data-slide-idx="<%= idx %>"
+              aria-label="Show <%= item.title %>"
+              aria-pressed="<%= idx === 0 ? 'true' : 'false' %>">
+              <span class="lg-dot-track"><span class="lg-dot-fill"></span></span>
+            </button>
+            <% }) %>
           </div>
           <% } %>
         </div>
-        <% } else { %>
-        <div class="lg-empty-hero">
-          <div class="lg-eyebrow">
-            <span class="lg-eyebrow-dot" aria-hidden="true"></span>
-            <span>Private Cinema</span>
-          </div>
-          <h2 class="lg-empty-title">Your library.<br>Zero clutter.</h2>
-          <p class="lg-spot-syn">Stream movies, series, and anime with synced profiles, watchlists, and watch parties across every device.</p>
-        </div>
-        <% } %>
       </section>
+      <% } %>
 
-      <!-- Artwork-tinted frosted glass sign-in console (mirrors .pv-inner + .pv-tint recipe) -->
+      <!-- Restored commanding 424px Liquid Glass sign-in monolith -->
       <section class="lg-console" aria-label="Sign in">
         <form class="lg-card <%= alertMsg ? 'has-error' : '' %>" id="login-form" method="POST" action="/login" autocomplete="on">
           <% if (items.length) { %>
@@ -198,10 +164,7 @@
           <% } %>
 
           <div class="lg-card-body">
-            <div class="lg-head">
-              <h1>Sign in</h1>
-              <p>Continue to your private library.</p>
-            </div>
+            <h1 class="lg-title">Sign in</h1>
 
             <% if (alertMsg) { %>
             <div class="lg-alert" id="login-error" role="alert">
@@ -278,22 +241,17 @@
               </button>
             </div>
 
-            <div class="lg-card-foot">
-              <% if (catStats.total > 0) { %>
-              <div class="lg-stats" aria-label="Library overview">
-                <span><b><%= catStats.total %></b> titles</span>
-                <% if (catStats.genres > 0) { %>
-                <span class="lg-stat-dot" aria-hidden="true"></span>
-                <span><b><%= catStats.genres %></b> genres</span>
-                <% } %>
-                <% if (catStats.languages > 0) { %>
-                <span class="lg-stat-dot" aria-hidden="true"></span>
-                <span><b><%= catStats.languages %></b> languages</span>
-                <% } %>
-              </div>
-              <% } %>
-              <p class="lg-foot-note">Accounts are managed by your site admin.</p>
-            </div>
+            <footer class="lg-card-foot">
+              <ul class="lg-foot-cats" aria-label="Library categories">
+                <li>Movies</li>
+                <li>TV Shows</li>
+                <li>Anime</li>
+              </ul>
+              <figure class="lg-foot-quote">
+                <blockquote>&ldquo;<%= cineQuote.text %>&rdquo;</blockquote>
+                <figcaption>&mdash; <%= cineQuote.author %></figcaption>
+              </figure>
+            </footer>
           </div>
         </form>
       </section>

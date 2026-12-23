@@ -20,6 +20,26 @@
     <% } %>
   </section>
 
+  <section class="panel" id="login-appearance">
+    <h2>Sign-in screen</h2>
+    <p>Choose how the sign-in page looks on this device.</p>
+    <div class="pref pref-seg">
+      <span><b>Layout</b><small>Interactive poster card deck or full-bleed backdrop when available.</small></span>
+      <div class="seg" role="group" aria-label="Sign-in layout">
+        <button type="button" class="seg-b" data-cj-login-layout="stack" aria-pressed="true">Cards</button>
+        <button type="button" class="seg-b" data-cj-login-layout="backdrop" aria-pressed="false">Backdrop</button>
+      </div>
+    </div>
+    <div class="pref pref-seg">
+      <span><b>Background gradient</b><small>Mix all five colours, pick a random one each visit, or follow your theme.</small></span>
+      <div class="seg" role="group" aria-label="Sign-in gradient">
+        <button type="button" class="seg-b" data-cj-login-gradient="blend" aria-pressed="true">All 5 blend</button>
+        <button type="button" class="seg-b" data-cj-login-gradient="random" aria-pressed="false">Random</button>
+        <button type="button" class="seg-b" data-cj-login-gradient="theme" aria-pressed="false">My theme</button>
+      </div>
+    </div>
+  </section>
+
   <% if (isAdmin) { %>
   <section class="panel" id="christmas">
     <h2>Christmas mode <span class="tag">Admin</span></h2>

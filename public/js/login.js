@@ -1,75 +1,12 @@
-/* CSP-safe login interactions: theme switcher, spotlight carousel, swipe/keys, password UX & bfcache reset */
+/* CSP-safe login interactions: snappy pick-up/throw card deck, auto-flow progress, password UX & bfcache reset */
 (function () {
   var root = document.documentElement;
-  var THEME_COLORS = {
-    default: '#050506',
-    gold: '#0b0701',
-    ocean: '#01070f',
-    emerald: '#010a06',
-    purple: '#070311'
-  };
-
   var reducedMotion = function () {
     return root.getAttribute('data-cj-motion') === 'reduce' ||
       (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   };
 
-  /* ---------- Theme-color meta + pre-auth theme picker (race-safe VT) ---------- */
-  var themeMeta = document.getElementById('lg-theme-color');
-  var themeBtns = Array.prototype.slice.call(document.querySelectorAll('[data-cj-set-theme]'));
-  var vtSeq = 0;
-
-  function syncThemeUI(theme) {
-    var active = THEME_COLORS[theme] ? theme : 'default';
-    if (themeMeta) themeMeta.setAttribute('content', THEME_COLORS[active]);
-    themeBtns.forEach(function (btn) {
-      btn.setAttribute('aria-pressed', btn.getAttribute('data-cj-set-theme') === active ? 'true' : 'false');
-    });
-  }
-
-  function applyTheme(theme) {
-    var next = THEME_COLORS[theme] ? theme : 'default';
-    var cur = root.getAttribute('data-cj-theme') || 'default';
-    if (next === cur) return;
-
-    var update = function () {
-      root.setAttribute('data-cj-theme', next);
-      try { localStorage.setItem('cb_cj_theme', next); } catch (e) {}
-      syncThemeUI(next);
-    };
-    if (document.startViewTransition && !document.hidden && !reducedMotion()) {
-      var seq = ++vtSeq;
-      root.classList.add('vt-theme');
-      var vt = document.startViewTransition(update);
-      if (vt && vt.ready && vt.ready.catch) vt.ready.catch(function () {});
-      var cleanup = function () {
-        if (seq === vtSeq) root.classList.remove('vt-theme');
-      };
-      if (vt && vt.finished && vt.finished.finally) vt.finished.finally(cleanup);
-      else setTimeout(cleanup, 460);
-    } else {
-      update();
-    }
-  }
-
-  syncThemeUI(root.getAttribute('data-cj-theme') || 'default');
-  themeBtns.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      applyTheme(btn.getAttribute('data-cj-set-theme'));
-    });
-  });
-
-  window.addEventListener('storage', function (ev) {
-    if (ev.key === 'cb_cj_theme') {
-      var next = THEME_COLORS[ev.newValue] ? ev.newValue : 'default';
-      root.setAttribute('data-cj-theme', next);
-      syncThemeUI(next);
-    } else if (ev.key === 'cb_cj_motion') {
-      root.setAttribute('data-cj-motion', ev.newValue || 'normal');
-    }
-  });
-
-  /* ---------- Graceful broken image fallback across every layer (no inline onerror) ---------- */
+  /* ---------- Graceful broken image fallback (no inline onerror) ---------- */
   Array.prototype.slice.call(document.querySelectorAll('.lg-poster-card img')).forEach(function (img) {
     var markBroken = function () {
       var card = img.closest('.lg-poster-card');
@@ -87,21 +24,17 @@
     img.addEventListener('error', handle);
     if (img.complete && img.naturalWidth === 0) handle();
   }
-
   Array.prototype.slice.call(document.querySelectorAll('.lg-amb-art img, .lg-card-tint img')).forEach(function (img) {
     hideIfBroken(img);
   });
-
   Array.prototype.slice.call(document.querySelectorAll('.lg-hero-bg img')).forEach(function (img) {
     hideIfBroken(img, function () {
-      var remaining = document.querySelectorAll('.lg-hero-bg img:not([style*="display: none"])').length;
-      if (!remaining) {
-        document.body.classList.remove('has-backdrop', 'backdrop-stage');
-      }
+      var left = document.querySelectorAll('.lg-hero-bg img:not([style*="display: none"])').length;
+      if (!left) document.body.classList.remove('has-backdrop', 'has-all-backdrops');
     });
   });
 
-  /* ---------- Spotlight carousel (animationend-synced progress + keyboard + swipe) ---------- */
+  /* ---------- Auto-flowing spotlight + Interactive Pick-Up Card Deck ---------- */
   var slides = Array.prototype.slice.call(document.querySelectorAll('.lg-slide'));
   var cards = Array.prototype.slice.call(document.querySelectorAll('.lg-poster-card'));
   var ambImgs = Array.prototype.slice.call(document.querySelectorAll('.lg-amb-art img'));
@@ -110,12 +43,23 @@
   var dotBtns = Array.prototype.slice.call(document.querySelectorAll('.lg-dot-btn'));
   var numText = document.getElementById('lg-num-text');
   var showcase = document.querySelector('.lg-showcase');
-  var controls = document.querySelector('.lg-controls');
-  var prevBtn = document.getElementById('lg-prev');
-  var nextBtn = document.getElementById('lg-next');
+  var visualWrap = document.querySelector('.lg-visual-wrap');
+  var copyEl = document.getElementById('lg-copy');
+  var stack = document.getElementById('lg-stack');
 
   var total = slides.length;
   var current = 0;
+  var dragging = false;
+  var hoverPaused = false;
+  var focusPaused = false;
+  var throwTimers = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var springTimers = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
+
+  function updatePaused() {
+    if (showcase) showcase.classList.toggle('is-paused', dragging || hoverPaused || focusPaused || document.hidden || reducedMotion());
+  }
 
   function restartDotProgress(btn) {
     var fill = btn && btn.querySelector('.lg-dot-fill');
@@ -125,7 +69,51 @@
     fill.style.animation = '';
   }
 
-  function showSlide(index) {
+  function clearInlineState(el) {
+    if (!el) return;
+    el.style.transform = '';
+    el.style.opacity = '';
+    el.style.filter = '';
+    el.style.removeProperty('--sx');
+    el.style.removeProperty('--sy');
+  }
+
+  function cancelThrowTimer(el) {
+    if (!throwTimers || !el) return;
+    var t = throwTimers.get(el);
+    if (t) { clearTimeout(t); throwTimers.delete(el); }
+  }
+
+  function cancelSpringTimer(el) {
+    if (!springTimers || !el) return;
+    var t = springTimers.get(el);
+    if (t) { clearTimeout(t); springTimers.delete(el); }
+  }
+
+  function roleFor(idx) {
+    if (idx === current) return 'is-active';
+    if (total > 1 && idx === (current + 1) % total) return 'is-next';
+    if (total > 2 && idx === (current + 2) % total) return 'is-far';
+    return 'is-hidden';
+  }
+
+  function applyCardRole(el, idx) {
+    el.classList.remove('is-active', 'is-next', 'is-far', 'is-hidden', 'is-dragging', 'is-springing');
+    el.classList.add(roleFor(idx));
+  }
+
+  function getDeckStops() {
+    var w = window.innerWidth;
+    if (w <= 960 && w > 600) {
+      return { nx: 18, ny: 4, nr: 5.5, ns: 0.90, no: 0.32, nb: 0.68, fx: 18, fy: 4, fr: 5.5, fs: 0.90, fo: 0.32, fb: 0.48 };
+    }
+    if (w <= 1120) {
+      return { nx: 34, ny: 5, nr: 6.5, ns: 0.87, no: 0.64, nb: 0.68, fx: 48, fy: 9, fr: 10, fs: 0.74, fo: 0.22, fb: 0.48 };
+    }
+    return { nx: 34, ny: 5, nr: 6.5, ns: 0.87, no: 0.64, nb: 0.68, fx: 60, fy: 10, fr: 12, fs: 0.75, fo: 0.34, fb: 0.48 };
+  }
+
+  function showSlide(index, skipThrownEl) {
     if (!total) return;
     current = ((index % total) + total) % total;
 
@@ -136,25 +124,18 @@
       else el.setAttribute('aria-hidden', 'true');
     });
 
-    var next1 = (current + 1) % total;
-    var next2 = (current + 2) % total;
     cards.forEach(function (el, i) {
-      el.classList.remove('is-active', 'is-next', 'is-far', 'is-hidden');
-      if (i === current) el.classList.add('is-active');
-      else if (total > 1 && i === next1) el.classList.add('is-next');
-      else if (total > 2 && i === next2) el.classList.add('is-far');
-      else el.classList.add('is-hidden');
+      if (el === skipThrownEl) return;
+      cancelThrowTimer(el);
+      cancelSpringTimer(el);
+      el.classList.remove('is-throwing');
+      clearInlineState(el);
+      applyCardRole(el, i);
     });
 
-    ambImgs.forEach(function (el) {
-      el.classList.toggle('is-on', Number(el.getAttribute('data-slide-idx')) === current);
-    });
-    tintImgs.forEach(function (el) {
-      el.classList.toggle('is-on', Number(el.getAttribute('data-slide-idx')) === current);
-    });
-    heroImgs.forEach(function (el) {
-      el.classList.toggle('is-on', Number(el.getAttribute('data-slide-idx')) === current);
-    });
+    ambImgs.forEach(function (el) { el.classList.toggle('is-on', Number(el.getAttribute('data-slide-idx')) === current); });
+    tintImgs.forEach(function (el) { el.classList.toggle('is-on', Number(el.getAttribute('data-slide-idx')) === current); });
+    heroImgs.forEach(function (el) { el.classList.toggle('is-on', Number(el.getAttribute('data-slide-idx')) === current); });
 
     dotBtns.forEach(function (btn, i) {
       var on = i === current;
@@ -167,67 +148,240 @@
   }
 
   if (total > 1) {
-    var hoverPaused = false;
-    var kbFocusPaused = false;
-    var updatePaused = function () {
-      if (showcase) showcase.classList.toggle('is-paused', hoverPaused || kbFocusPaused || document.hidden || reducedMotion());
-    };
-
     dotBtns.forEach(function (btn) {
       var idx = Number(btn.getAttribute('data-slide-idx'));
-      btn.addEventListener('click', function () {
-        showSlide(idx);
-      });
+      btn.addEventListener('click', function () { showSlide(idx); });
       var fill = btn.querySelector('.lg-dot-fill');
       if (fill) {
         fill.addEventListener('animationend', function () {
-          if (idx === current && !document.hidden && !reducedMotion()) showSlide(current + 1);
+          if (idx === current && !dragging && !document.hidden && !reducedMotion()) showSlide(current + 1);
         });
       }
     });
 
-    if (prevBtn) prevBtn.addEventListener('click', function () { showSlide(current - 1); });
-    if (nextBtn) nextBtn.addEventListener('click', function () { showSlide(current + 1); });
-
-    if (controls) {
-      controls.addEventListener('keydown', function (ev) {
-        if (ev.key === 'ArrowRight') { ev.preventDefault(); showSlide(current + 1); }
-        else if (ev.key === 'ArrowLeft') { ev.preventDefault(); showSlide(current - 1); }
-        else if (ev.key === 'Home') { ev.preventDefault(); showSlide(0); }
-        else if (ev.key === 'End') { ev.preventDefault(); showSlide(total - 1); }
+    // Pause only while hovering with a mouse on poster deck or copy text (prevents sticky touch pause)
+    [visualWrap, copyEl].forEach(function (zone) {
+      if (!zone) return;
+      zone.addEventListener('pointerenter', function (ev) {
+        if (ev.pointerType === 'mouse') { hoverPaused = true; updatePaused(); }
       });
-    }
-
+      zone.addEventListener('pointerleave', function (ev) {
+        if (ev.pointerType === 'mouse') { hoverPaused = false; updatePaused(); }
+      });
+    });
     if (showcase) {
-      showcase.addEventListener('mouseenter', function () { hoverPaused = true; updatePaused(); });
-      showcase.addEventListener('mouseleave', function () { hoverPaused = false; updatePaused(); });
-      // Only pause on keyboard focus (:focus-visible), not mouse clicks on prev/next arrows
       showcase.addEventListener('focusin', function (ev) {
-        try { kbFocusPaused = Boolean(ev.target && ev.target.matches && ev.target.matches(':focus-visible')); }
-        catch (e) { kbFocusPaused = false; }
+        try { focusPaused = Boolean(ev.target && ev.target.matches && ev.target.matches(':focus-visible')); }
+        catch (e) { focusPaused = false; }
         updatePaused();
       });
       showcase.addEventListener('focusout', function (ev) {
-        if (!showcase.contains(ev.relatedTarget)) { kbFocusPaused = false; updatePaused(); }
+        if (!showcase.contains(ev.relatedTarget)) { focusPaused = false; updatePaused(); }
+      });
+    }
+
+    /* ---------- Pointer pick-up, tilt, peel parallax & race-free throw physics ---------- */
+    if (stack) {
+      var activeCard = null;
+      var nextCard = null;
+      var farCard = null;
+      var cardRect = null;
+      var pointerId = null;
+      var startX = 0;
+      var startY = 0;
+      var lastX = 0;
+      var lastT = 0;
+      var velX = 0;
+      var moved = false;
+      var pendingFrame = 0;
+      var latestEv = null;
+      var stops = getDeckStops();
+
+      function setSheen(card, clientX, clientY, rect) {
+        if (!rect || !rect.width || !rect.height) return;
+        var sx = clamp(((clientX - rect.left) / rect.width) * 100, 0, 100);
+        var sy = clamp(((clientY - rect.top) / rect.height) * 100, 0, 100);
+        card.style.setProperty('--sx', sx.toFixed(1) + '%');
+        card.style.setProperty('--sy', sy.toFixed(1) + '%');
+      }
+
+      function paintDragFrame() {
+        pendingFrame = 0;
+        if (!dragging || !activeCard || !latestEv) return;
+        var dx = latestEv.clientX - startX;
+        var dy = latestEv.clientY - startY;
+        if (Math.hypot(dx, dy) > 3) moved = true;
+
+        var rot = clamp(dx * 0.055, -18, 18);
+        var lift = moved ? 1.035 : 1.015;
+        activeCard.style.transform = 'translate3d(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px,0) rotate(' + rot.toFixed(2) + 'deg) scale(' + lift + ')';
+        setSheen(activeCard, latestEv.clientX, latestEv.clientY, cardRect);
+
+        var p = clamp(Math.hypot(dx, dy) / 130, 0, 1);
+        if (nextCard) {
+          var nx = stops.nx * (1 - p);
+          var ny = stops.ny * (1 - p);
+          var nr = stops.nr * (1 - p);
+          var ns = stops.ns + (1 - stops.ns) * p;
+          var nb = stops.nb + (1 - stops.nb) * p;
+          var no = stops.no + (1 - stops.no) * p;
+          nextCard.style.transform = 'translate3d(' + nx.toFixed(2) + '%,' + ny.toFixed(2) + '%,0) rotate(' + nr.toFixed(2) + 'deg) scale(' + ns.toFixed(3) + ')';
+          nextCard.style.filter = 'brightness(' + nb.toFixed(2) + ') saturate(' + (0.85 + 0.15 * p).toFixed(2) + ')';
+          nextCard.style.opacity = no.toFixed(2);
+        }
+        if (farCard) {
+          var fx = stops.fx + (stops.nx - stops.fx) * p;
+          var fy = stops.fy + (stops.ny - stops.fy) * p;
+          var fr = stops.fr + (stops.nr - stops.fr) * p;
+          var fs = stops.fs + (stops.ns - stops.fs) * p;
+          var fb = stops.fb + (stops.nb - stops.fb) * p;
+          var fo = stops.fo + (stops.no - stops.fo) * p;
+          farCard.style.transform = 'translate3d(' + fx.toFixed(2) + '%,' + fy.toFixed(2) + '%,0) rotate(' + fr.toFixed(2) + 'deg) scale(' + fs.toFixed(3) + ')';
+          farCard.style.filter = 'brightness(' + fb.toFixed(2) + ') saturate(' + (0.7 + 0.15 * p).toFixed(2) + ')';
+          farCard.style.opacity = fo.toFixed(2);
+        }
+      }
+
+      stack.addEventListener('pointerdown', function (ev) {
+        if (dragging) return;
+        var card = ev.target.closest('.lg-poster-card.is-active');
+        if (!card || card.classList.contains('is-throwing')) return;
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+
+        cancelSpringTimer(card);
+        cancelThrowTimer(card);
+
+        // Capture exact visual pose before removing hover so grab never snaps or teleports
+        cardRect = card.getBoundingClientRect();
+        var startPose = getComputedStyle(card).transform;
+
+        activeCard = card;
+        nextCard = cards[(current + 1) % total] || null;
+        farCard = total > 2 ? cards[(current + 2) % total] : null;
+        stops = getDeckStops();
+        pointerId = ev.pointerId;
+        startX = lastX = ev.clientX;
+        startY = ev.clientY;
+        lastT = performance.now();
+        velX = 0;
+        moved = false;
+        latestEv = null;
+        dragging = true;
+
+        card.classList.remove('is-springing');
+        card.classList.add('is-dragging');
+        if (startPose && startPose !== 'none') card.style.transform = startPose;
+        stack.classList.add('is-peeling');
+        try { card.setPointerCapture(pointerId); } catch (e) {}
+        setSheen(card, ev.clientX, ev.clientY, cardRect);
+        updatePaused();
       });
 
-      // Touch swipe support on mobile showcase
-      var startX = null;
-      var startY = null;
-      showcase.addEventListener('touchstart', function (ev) {
-        if (!ev.touches || !ev.touches.length) return;
-        startX = ev.touches[0].clientX;
-        startY = ev.touches[0].clientY;
-      }, { passive: true });
-      showcase.addEventListener('touchend', function (ev) {
-        if (startX === null || !ev.changedTouches || !ev.changedTouches.length) return;
-        var dx = ev.changedTouches[0].clientX - startX;
-        var dy = ev.changedTouches[0].clientY - startY;
-        startX = startY = null;
-        if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-          showSlide(dx < 0 ? current + 1 : current - 1);
+      stack.addEventListener('pointermove', function (ev) {
+        if (!dragging) {
+          var top = cards[current];
+          if (top && ev.pointerType === 'mouse' && !top.classList.contains('is-throwing')) {
+            setSheen(top, ev.clientX, ev.clientY, top.getBoundingClientRect());
+          }
+          return;
         }
-      }, { passive: true });
+        if (!activeCard || ev.pointerId !== pointerId) return;
+
+        var now = performance.now();
+        var dt = Math.max(now - lastT, 8);
+        var instVx = (ev.clientX - lastX) / dt;
+        velX = velX * 0.45 + instVx * 0.55;
+        lastX = ev.clientX;
+        lastT = now;
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 3) moved = true;
+        latestEv = ev;
+
+        if (!pendingFrame) pendingFrame = requestAnimationFrame(paintDragFrame);
+      });
+
+      function endDrag(ev) {
+        if (!dragging || !activeCard) return;
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== pointerId) return;
+        if (pendingFrame) { cancelAnimationFrame(pendingFrame); pendingFrame = 0; }
+
+        var clientX = (ev && typeof ev.clientX === 'number') ? ev.clientX : lastX;
+        var clientY = (ev && typeof ev.clientY === 'number') ? ev.clientY : startY;
+        var dx = clientX - startX;
+        var dy = clientY - startY;
+        var isFresh = (performance.now() - lastT) < 120;
+        var effVx = isFresh ? velX : 0;
+
+        var compact = window.innerWidth <= 960;
+        var minX = compact ? 56 : 86;
+        var minY = compact ? 74 : 104;
+        var minV = compact ? 0.36 : 0.44;
+        var card = activeCard;
+        var cardIdx = cards.indexOf(card);
+        var canceled = ev && (ev.type === 'pointercancel' || ev.type === 'lostpointercapture' || ev.type === 'blur');
+        var shouldThrow = !canceled && moved && (Math.abs(dx) > minX || Math.abs(dy) > minY || Math.abs(effVx) > minV);
+
+        dragging = false;
+        activeCard = null;
+        latestEv = null;
+        stack.classList.remove('is-peeling');
+        card.classList.remove('is-dragging');
+        if (pointerId !== null) {
+          try { card.releasePointerCapture(pointerId); } catch (e) {}
+          pointerId = null;
+        }
+
+        if (shouldThrow) {
+          var dirX = (dx === 0 && effVx === 0) ? 1 : ((Math.abs(effVx) > 0.3 ? effVx : dx) >= 0 ? 1 : -1);
+          var travel = clamp(window.innerWidth * 0.36, 320, 560);
+          var throwX = dirX * travel;
+          var throwY = clamp(dy * 1.15, -180, 180);
+          var throwRot = dirX * 22;
+
+          if (reducedMotion()) {
+            clearInlineState(card);
+            showSlide(current + 1);
+            updatePaused();
+            return;
+          }
+
+          card.classList.add('is-throwing');
+          card.style.transform = 'translate3d(' + throwX.toFixed(0) + 'px,' + throwY.toFixed(0) + 'px,0) rotate(' + throwRot + 'deg) scale(.94)';
+          showSlide(current + 1, card);
+          updatePaused();
+
+          cancelThrowTimer(card);
+          var tt = setTimeout(function () {
+            if (throwTimers) throwTimers.delete(card);
+            card.classList.remove('is-throwing');
+            clearInlineState(card);
+            applyCardRole(card, cardIdx);
+          }, 320);
+          if (throwTimers) throwTimers.set(card, tt);
+        } else if (moved) {
+          card.classList.add('is-springing');
+          clearInlineState(card);
+          clearInlineState(nextCard);
+          clearInlineState(farCard);
+          cancelSpringTimer(card);
+          var st = setTimeout(function () {
+            if (springTimers) springTimers.delete(card);
+            card.classList.remove('is-springing');
+          }, 390);
+          if (springTimers) springTimers.set(card, st);
+          updatePaused();
+        } else {
+          // Pure tap/zero-movement click: release cleanly with zero jump or stale peek styles
+          clearInlineState(card);
+          clearInlineState(nextCard);
+          clearInlineState(farCard);
+          updatePaused();
+        }
+      }
+
+      stack.addEventListener('pointerup', endDrag);
+      stack.addEventListener('pointercancel', endDrag);
+      stack.addEventListener('lostpointercapture', endDrag);
+      window.addEventListener('blur', function () { endDrag({ type: 'blur' }); });
     }
 
     document.addEventListener('visibilitychange', updatePaused);
@@ -281,9 +435,6 @@
       if (submitText) submitText.textContent = 'Signing in…';
       if (spinner) spinner.hidden = false;
     });
-    window.addEventListener('pageshow', function () {
-      resetSubmit();
-      syncThemeUI(root.getAttribute('data-cj-theme') || 'default');
-    });
+    window.addEventListener('pageshow', resetSubmit);
   }
 })();

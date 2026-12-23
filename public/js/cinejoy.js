@@ -400,6 +400,27 @@
   const navAd = document.getElementById('toggle-show-ads');
   if (navAd) bindSwitch('cj-pref-ads', () => navAd.checked, on => { navAd.checked = on; navAd.dispatchEvent(new Event('change', { bubbles: true })); });
 
+  const bindSeg = (attr, key, fallback) => {
+    const btns = [...document.querySelectorAll(`[${attr}]`)];
+    if (!btns.length) return;
+    const valid = btns.map(b => b.getAttribute(attr));
+    const paint = val => btns.forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute(attr) === val)));
+    const sync = () => {
+      const stored = store.get(key);
+      paint(valid.includes(stored) ? stored : fallback);
+    };
+    sync();
+    btns.forEach(b => b.addEventListener('click', () => {
+      const val = b.getAttribute(attr);
+      store.set(key, val);
+      paint(val);
+    }));
+    addEventListener('storage', e => { if (e.key === key) sync(); });
+    addEventListener('pageshow', e => { if (e.persisted) sync(); });
+  };
+  bindSeg('data-cj-login-layout', 'cb_login_layout', 'stack');
+  bindSeg('data-cj-login-gradient', 'cb_login_gradient', 'blend');
+
   const adminXmas = document.getElementById('admin-xmas');
   adminXmas?.addEventListener('change', async () => {
     const enabled = adminXmas.checked;

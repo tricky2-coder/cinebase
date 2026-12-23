@@ -13,11 +13,11 @@ struct HomeView: View {
             LazyVStack(alignment: .leading, spacing: sizes.isWide ? 34 : 26) {
                 if let feed = model.feed {
                     HeroPager(items: feed.hero, isActive: !scrolled && nav.section == .home && (nav.paths[.home] ?? []).isEmpty && nav.playing == nil)
-                    if !model.watching.isEmpty { watching }
+                    if !model.watching.isEmpty { WatchingRow(items: model.watching, model: model) }
                     PosterRow(key: "mylist", title: "My List", items: model.myList, route: .myList)
                     TopTenRow(title: "Top 10 Today", items: feed.top10)
-                    if !feed.providers.isEmpty { services(feed.providers) }
-                    ForEach(model.rows) { row in FeedRow(row: row, model: model) }
+                    if !feed.providers.isEmpty { ServicesRow(list: feed.providers) }
+                    FeedRows(model: model)
                 } else if let problem = model.problem {
                     EmptyState(icon: "wifi.exclamationmark", title: "Home didn’t load", text: problem, button: "Try again") { Task { await model.retry() } }.padding(.top, 200)
                 } else {
@@ -38,20 +38,32 @@ struct HomeView: View {
         .onChange(of: session.changes) { Task { await model.refreshPersonal() } }
         .accessibilityIdentifier("home")
     }
+}
 
-    private var watching: some View {
+struct WatchingRow: View {
+    let items: [Watching]
+    let model: HomeModel
+    @Environment(Session.self) private var session
+    @Environment(\.sizes) private var sizes
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             RowHeader(title: "Continue Watching", route: .history)
-            Track(items: model.watching) { w in
+            Track(items: items) { w in
                 WatchingCard(item: w) { model.removeWatching(w); Task { if await !session.forgetWatching(w.card.href) { await model.refreshPersonal() } } }
             }
             .frame(height: sizes.wide.height + 26, alignment: .top)
         }
     }
+}
 
-    private func services(_ list: [Choice]) -> some View {
+struct ServicesRow: View {
+    let list: [Choice]
+    @Environment(\.sizes) private var sizes
+
+    var body: some View {
         let w = sizes.isWide ? 74.0 : 60.0
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             RowHeader(title: "Services")
             Track(items: list, gap: 12) { p in
                 if let href = p.href, let route = Route(href: href) {
@@ -64,7 +76,13 @@ struct HomeView: View {
     private func named(_ r: Route, _ name: String) -> Route { if case .browse(let k, let q, _) = r { .browse(k, q, title: name) } else { r } }
 }
 
-/// A row of the feed. It asks for its titles when it comes near the screen.
+/// On its own, so that titles that arrive for one row do not draw the rest of the page again
+struct FeedRows: View {
+    let model: HomeModel
+    var body: some View { ForEach(model.rows) { row in FeedRow(row: row, model: model).onAppear { model.need(row.key) } } }
+}
+
+/// A row of the feed, grey until its titles are there
 struct FeedRow: View {
     let row: Row
     let model: HomeModel
@@ -79,11 +97,11 @@ struct FeedRow: View {
                     RowHeader(title: option == nil ? row.title : row.prefix ?? row.title, route: (option?.href ?? row.link).flatMap { Route(href: $0) }) {
                         if row.options.count > 1, let option { picker(option) }
                     }
-                    Track(items: items) { PosterCard(card: $0, place: row.key) }.frame(height: sizes.poster.height)
+                    Posters(items: items, place: row.key)
                 }
             }
         } else {
-            GhostRow().onAppear { model.need(row.key) }
+            GhostRow()
         }
     }
 

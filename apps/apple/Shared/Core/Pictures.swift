@@ -48,6 +48,11 @@ final class Pictures: @unchecked Sendable {
         return await withTaskCancellationHandler { await job.task.value } onCancel: { self.leave(k, job) }
     }
 
+    /// The pictures of a whole row. Stops with the row, like the ones its cards ask for
+    func loadAll(_ urls: [URL], pixels: CGFloat) async {
+        await withTaskGroup(of: Void.self) { g in for u in urls where ready(u, pixels: pixels) == nil { g.addTask { _ = await self.load(u, pixels: pixels) } } }
+    }
+
     /// Two cards with the same poster share one download
     private func join(_ k: String, _ url: URL, _ pixels: CGFloat) -> Job {
         lock.withLock {

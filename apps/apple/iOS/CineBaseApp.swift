@@ -139,7 +139,7 @@ struct MainTabs: View {
             Tab("Home", systemImage: "house.fill", value: Navigator.Section.home) { Pages(.home) { HomeView() } }
             Tab("Movies", systemImage: "film.fill", value: Navigator.Section.movies) { Pages(.movies) { BrowseView(kind: .movie) } }
             Tab("Shows", systemImage: "tv.fill", value: Navigator.Section.shows) { Pages(.shows) { BrowseView(kind: .tv) } }
-            Tab("Anime", systemImage: "sparkles.tv.fill", value: Navigator.Section.anime) { Pages(.anime) { AnimeView() } }
+            Tab("Anime", image: "StrawHat", value: Navigator.Section.anime) { Pages(.anime) { AnimeView() } }
             Tab(value: Navigator.Section.search, role: .search) { Pages(.search) { SearchView() } }
             if width == .regular {
                 TabSection("Library") {

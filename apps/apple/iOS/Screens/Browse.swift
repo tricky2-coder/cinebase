@@ -240,7 +240,7 @@ struct SurpriseBar: View {
             Button("Anything", systemImage: "sparkles") { go("") }
             Button("A movie", systemImage: "film") { go("movie") }
             Button("A show", systemImage: "tv") { go("tv") }
-            Button("An anime", systemImage: "sparkles.tv") { go("anime") }
+            Button("An anime", image: .strawHat) { go("anime") }
         } label: {
             Label(picking ? "Picking something…" : "Surprise me", systemImage: "dice.fill").font(.body.weight(.semibold)).foregroundStyle(.white)
                 .symbolEffect(.bounce, value: picking).frame(maxWidth: sizes.isWide ? 260 : .infinity, minHeight: 48).glass(Capsule())

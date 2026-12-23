@@ -51,13 +51,14 @@ final class HomeModel {
 
     func removeWatching(_ w: Watching) { withAnimation(.snappy) { watching.removeAll { $0.id == w.id } } }
 
-    /// A row that has nothing yet came near the screen. Asked for together: one request for several rows.
+    /// A row came on screen. The ones below it are asked for before anybody gets there, so that quick scrolling does not run
+    /// into empty rows. Asked for together: one request for several rows, and none while the next few are there.
     func need(_ key: String) {
-        // The next ones come along in the same request, so that quick scrolling does not run into empty rows
-        let from = rows.firstIndex { $0.key == key } ?? rows.endIndex
-        let missing = [key] + rows[from...].dropFirst().filter { $0.items == nil }.prefix(4).map(\.key)
-        let new = missing.filter { asked.insert($0).inserted }
-        guard !new.isEmpty else { return }
+        guard let from = rows.firstIndex(where: { $0.key == key }) else { return }
+        let missing = { (r: Row) in r.items == nil && !self.asked.contains(r.key) }
+        guard rows[from...].prefix(5).contains(where: missing) else { return }
+        let new = rows[from...].prefix(10).filter(missing).map(\.key)
+        asked.formUnion(new)
         waiting += new
         guard sending == nil else { return }
         sending = Task {
@@ -75,12 +76,12 @@ final class HomeModel {
         for attempt in 0..<2 {
             do {
                 let a: RowsAnswer = try await API.shared.get("rows", ["keys": keys.joined(separator: ",")], fresh: attempt > 0)
-                var next = rows
-                for (key, row) in a.rows {
-                    guard let i = next.firstIndex(where: { $0.key == key }) else { continue }
-                    if let row { next[i] = row } else { next[i].items = [] }
+                for key in keys {
+                    guard let row = a.rows[key], let i = rows.firstIndex(where: { $0.key == key }) else { continue }
+                    if let row { rows[i] = row } else { rows[i].items = [] }
+                    // One after the other: drawing several new rows at once takes longer than a frame lasts
+                    try? await Task.sleep(for: .milliseconds(16))
                 }
-                rows = next
                 if a.rows.count == keys.count { return }
             } catch { if attempt == 0 { try? await Task.sleep(for: .seconds(1)) } }
         }

@@ -27,7 +27,10 @@ Kept while building. Newest facts are at the bottom of each part.
 
 - Cards have a fixed size, so nothing is measured again while scrolling.
 - No blur, shadow or shimmer inside rows; glass only on the bars and round buttons, drawn by the system.
-- 120 Hz is switched on for iPhones that have it; iPads use it by themselves.
+- 120 Hz is switched on for iPhones that have it; iPads use it by themselves. A frame then has 8.3 ms.
+- Building all the posters of a row takes longer than that. So a new row on Home, Anime and title pages first shows still pictures that look the same, and the posters come on top of them, two with every frame.
+- A poster is a plain button around its picture, without stacks and overlays it does not need: going through Home makes about 200 of them.
+- Titles for the next ten rows of Home are asked for before anybody gets there, and they are drawn one row at a time.
 - Rows are made when they come near the screen, and pictures that scrolled away stop loading.
 - Snow is drawn by Core Animation, not by the app's own code.
 
@@ -45,6 +48,7 @@ Kept while building. Newest facts are at the bottom of each part.
 | Other players (servers) | iPhone and iPad, inside the app. Apple TV has no web view, so it only plays direct streams. |
 | Watch Party | Yes, together with people on the website. The app's own player is needed: other sites' players cannot be told what to do. |
 | Admin pages | No, they stay on the website |
+| The straw hat next to Anime | Yes, the same drawing (`services/icons.js`, `hat`) as a symbol in `iOS/iOS.xcassets`. The iPad's menu at the top shows words only, that is the system's rule; its sidebar has the hat. |
 | - | Apple TV: sign in by scanning a code with a phone |
 
 ## Bugs found and fixed
@@ -104,18 +108,27 @@ On a Mac with Xcode 27.3, in the iOS 27.3 simulators, with the version that adds
 
 | | Result |
 | --- | --- |
-| iPad Pro 11" (M5) | All 11 screen tests and all 25 tests without screens passed |
-| iPhone 18 Pro | All 10 screen tests and all 25 tests without screens passed. The test that holds the device upright is for the iPad only. |
-| Apple TV | Builds, not tested. The last version that was: `47c1c91`, both tests passed. |
+| iPad Pro 11" (M5) | All 11 screen tests, all 7 poster tests and all 25 tests without screens passed |
+| iPhone 18 Pro | All 10 screen tests, all 6 poster tests and all 25 tests without screens passed. Holding the device upright and the pointer are tested on the iPad only. |
+| Apple TV | Builds. The version before this one, `cfbd255`, passed both tests on GitHub. |
 
-GitHub's Macs test on iOS 26. There `9453739` was the last version before this one: iPhone and iPad passed, and no Mac was free for the Apple TV.
+GitHub's Macs test on iOS 26. The last version that got a Mac there for the iPhone and the iPad was `9453739`; both passed. For `cfbd255` none was free.
 
 Scrolling Home quickly, built as for the App Store, right after the start and with nothing else running:
 
-| | Late frames | Longest pause |
+| | Late frames at 60 Hz | Longest pause |
 | --- | --- | --- |
 | iPad, no pictures stored yet | 3 of 115 | 46 ms |
 | iPhone | 2 of 135 | 66 ms |
+
+That was before rows were built in steps. What this changed, on the iPad, going through all of Home at 3500 points a second:
+
+| Frames that need more than the 8.3 ms of 120 Hz | Before | Now |
+| --- | --- | --- |
+| Down | 28 of 142 | 2 of 144 |
+| Back up | 27 of 137 | 4 of 148 |
+
+These count the work of the app's main thread on a Mac with an M4 Pro. What the graphics chip does, and a real 120 Hz screen, were not measured. Leaving out a poster's pointer effect, rounded corners or zoom saves next to nothing, and its menu costs 4 %, so all of them stayed.
 
 The test robot reports longer pauses (up to a second), because it stops the app to read the screen.
 

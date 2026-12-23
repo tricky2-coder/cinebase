@@ -178,7 +178,7 @@ struct TitleView: View {
                     .accessibilityHint("Double-tap to read \(more ? "less" : "more")")
             }
             if let d = page.value?.director { Text("\(shown.isSeries ? "Created" : "Directed") by \(Text(d).foregroundStyle(.white))").font(.footnote).foregroundStyle(Color.dim).lineLimit(2) }
-            if let href = page.value?.animeHref, let r = Route(href: href) { NavigationLink(value: r) { Label("Watch as anime", systemImage: "sparkles.tv").font(.footnote.weight(.semibold)) }.padding(.top, 2) }
+            if let href = page.value?.animeHref, let r = Route(href: href) { NavigationLink(value: r) { Label("Watch as anime", image: "StrawHat").font(.footnote.weight(.semibold)) }.padding(.top, 2) }
         }
     }
 

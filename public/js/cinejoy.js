@@ -6,6 +6,31 @@
     get: k => { try { return localStorage.getItem(k); } catch { return null; } },
     set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
   };
+  const sstore = {
+    get: k => { try { return sessionStorage.getItem(k); } catch { return null; } },
+    set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} },
+    del: k => { try { sessionStorage.removeItem(k); } catch {} }
+  };
+  const THEMES = ['default', 'gold', 'ocean', 'emerald', 'purple'];
+  const THEME_BG = { default: '#050506', gold: '#0b0701', ocean: '#01070f', emerald: '#010a06', purple: '#070311' };
+  const validTheme = t => THEMES.includes(t) ? t : 'default';
+  const normGrad = g => (g === 'random' || g === 'theme') ? g : 'blend';
+  const resolveTheme = () => {
+    const grad = normGrad(store.get('cb_login_gradient'));
+    if (grad === 'random') {
+      const sess = sstore.get('cb_session_theme');
+      if (THEMES.includes(sess)) return sess;
+    }
+    return validTheme(store.get('cb_cj_theme'));
+  };
+  const syncThemeColor = wwOpen => {
+    const m = document.getElementById('whos-watching-modal');
+    const isWw = wwOpen !== undefined ? Boolean(wwOpen) : Boolean(m && !m.hidden);
+    const grad = normGrad(store.get('cb_login_gradient'));
+    const tc = (isWw && grad === 'blend') ? '#050506' : (THEME_BG[root.dataset.cjTheme] || '#050506');
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', tc);
+  };
 
   const calm = () => root.dataset.cjMotion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -372,8 +397,9 @@
   const themeBtns = [...document.querySelectorAll('[data-cj-set-theme]')];
   const markTheme = () => themeBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cjSetTheme === root.dataset.cjTheme)));
   const setTheme = (id = 'default') => {
-    if (id === root.dataset.cjTheme) return;
-    const apply = () => { root.dataset.cjTheme = id; markTheme(); };
+    id = validTheme(id);
+    if (id === root.dataset.cjTheme) { markTheme(); syncThemeColor(); return; }
+    const apply = () => { root.dataset.cjTheme = id; markTheme(); syncThemeColor(); };
     if (!document.startViewTransition || calm() || document.hidden) return apply();
     root.classList.add('vt-theme');
     const t = document.startViewTransition(apply);
@@ -381,10 +407,36 @@
     t.finished.finally(() => root.classList.remove('vt-theme'));
   };
   markTheme();
-  themeBtns.forEach(b => b.addEventListener('click', () => { store.set('cb_cj_theme', b.dataset.cjSetTheme); setTheme(b.dataset.cjSetTheme); }));
+  themeBtns.forEach(b => b.addEventListener('click', () => {
+    const id = validTheme(b.dataset.cjSetTheme);
+    sstore.del('cb_session_theme'); // explicit manual pick overrides any session random theme
+    store.set('cb_cj_theme', id);
+    setTheme(id);
+  }));
   // Changed in another tab, or on the page you are coming back to
-  addEventListener('storage', e => { if (e.key === 'cb_cj_theme') setTheme(e.newValue || undefined); });
-  addEventListener('pageshow', e => { if (e.persisted) setTheme(store.get('cb_cj_theme') || undefined); });
+  addEventListener('storage', e => {
+    if (e.key === 'cb_cj_theme') {
+      sstore.del('cb_session_theme');
+      setTheme(validTheme(e.newValue));
+    } else if (e.key === 'cb_login_gradient') {
+      const grad = normGrad(e.newValue);
+      root.dataset.lgGrad = grad;
+      root.dataset.wwGrad = grad;
+      if (grad !== 'random') sstore.del('cb_session_theme');
+      setTheme(resolveTheme());
+    }
+  });
+  addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    const grad = normGrad(store.get('cb_login_gradient'));
+    root.dataset.lgGrad = grad;
+    root.dataset.wwGrad = grad;
+    if (grad !== 'random') sstore.del('cb_session_theme');
+    setTheme(resolveTheme());
+  });
+  document.querySelectorAll('form[action="/logout"]').forEach(f => {
+    f.addEventListener('submit', () => sstore.del('cb_session_theme'));
+  });
   const bindSwitch = (id, isOn, set) => {
     const el = document.getElementById(id);
     if (!el) return;
@@ -400,26 +452,49 @@
   const navAd = document.getElementById('toggle-show-ads');
   if (navAd) bindSwitch('cj-pref-ads', () => navAd.checked, on => { navAd.checked = on; navAd.dispatchEvent(new Event('change', { bubbles: true })); });
 
-  const bindSeg = (attr, key, fallback) => {
+  const bindSeg = (attr, key, fallback, onChange) => {
     const btns = [...document.querySelectorAll(`[${attr}]`)];
     if (!btns.length) return;
     const valid = btns.map(b => b.getAttribute(attr));
     const paint = val => btns.forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute(attr) === val)));
-    const sync = () => {
+    const sync = (fromUser = false) => {
       const stored = store.get(key);
-      paint(valid.includes(stored) ? stored : fallback);
+      const val = valid.includes(stored) ? stored : fallback;
+      paint(val);
+      if (onChange) onChange(val, fromUser);
     };
-    sync();
+    sync(false);
     btns.forEach(b => b.addEventListener('click', () => {
       const val = b.getAttribute(attr);
       store.set(key, val);
       paint(val);
+      if (onChange) onChange(val, true);
     }));
-    addEventListener('storage', e => { if (e.key === key) sync(); });
-    addEventListener('pageshow', e => { if (e.persisted) sync(); });
+    addEventListener('storage', e => { if (e.key === key) sync(false); });
+    addEventListener('pageshow', e => { if (e.persisted) sync(false); });
   };
   bindSeg('data-cj-login-layout', 'cb_login_layout', 'stack');
-  bindSeg('data-cj-login-gradient', 'cb_login_gradient', 'blend');
+  bindSeg('data-cj-login-gradient', 'cb_login_gradient', 'blend', (val, fromUser) => {
+    root.dataset.lgGrad = val;
+    root.dataset.wwGrad = val;
+    if (val === 'random') {
+      if (fromUser) {
+        // Live preview immediately across Who's Watching & whole site without overwriting saved cb_cj_theme
+        const prev = sstore.get('cb_lg_last_rand');
+        const choices = THEMES.filter(t => t !== prev);
+        const pick = choices[Math.floor(Math.random() * choices.length)] || THEMES[0];
+        sstore.set('cb_lg_last_rand', pick);
+        sstore.set('cb_session_theme', pick);
+        setTheme(pick);
+      } else {
+        setTheme(resolveTheme());
+      }
+    } else {
+      sstore.del('cb_session_theme');
+      setTheme(validTheme(store.get('cb_cj_theme')));
+    }
+    syncThemeColor();
+  });
 
   const adminXmas = document.getElementById('admin-xmas');
   adminXmas?.addEventListener('change', async () => {
@@ -437,5 +512,5 @@
     }
   });
 
-  window.cb = { toast: showToast, setAmbient, setAmbientFrom, watchRows, closeDrops, store };
+  window.cb = { toast: showToast, setAmbient, setAmbientFrom, watchRows, closeDrops, store, syncThemeColor };
 })();

@@ -18,7 +18,7 @@
 
   --pad: max(clamp(24px, 4.45vw, 64px), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
   --ease: cubic-bezier(.22, 1, .36, 1);
-  --spring: cubic-bezier(.22, 1.24, .36, 1);
+  --deck-ease: cubic-bezier(.16, 1, .3, 1);
   --slide-ms: 5200ms;
 }
 
@@ -343,11 +343,13 @@ html[data-lg-grad="blend"] .lg-num text {
   transform-origin: center 82%;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
   transition:
-    transform 400ms var(--ease),
-    opacity 340ms var(--ease),
-    filter 360ms var(--ease),
-    box-shadow 240ms var(--ease);
+    transform 460ms var(--deck-ease),
+    opacity 420ms var(--deck-ease),
+    filter 420ms var(--deck-ease),
+    box-shadow 280ms var(--deck-ease);
   will-change: transform, opacity;
 }
 .lg-poster-card img {
@@ -361,10 +363,12 @@ html[data-lg-grad="blend"] .lg-num text {
 .lg-card-sheen {
   position: absolute;
   inset: 0;
+  z-index: 2;
   pointer-events: none;
   opacity: 0;
   background: radial-gradient(120% 90% at var(--sx, 50%) var(--sy, 20%), rgb(255 255 255 / .24), transparent 56%);
-  transition: opacity 180ms ease;
+  transition: opacity 220ms ease;
+  will-change: opacity;
 }
 .lg-poster-card.is-broken img { opacity: 0; }
 .lg-poster-card.is-broken::after {
@@ -381,35 +385,54 @@ html[data-lg-grad="blend"] .lg-num text {
 .lg-poster-card.is-active {
   z-index: 4;
   opacity: 1;
-  filter: none;
+  filter: brightness(1) saturate(1);
+  touch-action: none;
   cursor: grab;
   transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
 }
 @media (hover: hover) and (pointer: fine) {
-  .lg-poster-card.is-active:hover:not(.is-dragging):not(.is-throwing):not(.is-springing) {
+  .lg-stack:not(.has-deck-fx) .lg-poster-card.is-active:hover:not(.is-dragging):not(.is-throwing):not(.is-springing) {
     transform: translate3d(0, -6px, 0) rotate(-1.2deg) scale(1.015);
-    box-shadow: 0 36px 84px rgb(0 0 0 / .72), inset 0 1px 0 rgb(255 255 255 / .34);
-    transition: transform 220ms var(--ease), box-shadow 220ms var(--ease);
+    transition:
+      transform 320ms var(--deck-ease),
+      opacity 420ms var(--deck-ease),
+      filter 420ms var(--deck-ease),
+      box-shadow 280ms var(--deck-ease);
   }
-  .lg-poster-card.is-active:hover .lg-card-sheen { opacity: .45; }
-  .lg-stack:not(.is-peeling):hover .lg-poster-card.is-next {
+  .lg-stack.is-hovered .lg-poster-card.is-active:not(.is-dragging):not(.is-throwing) {
+    box-shadow: 0 36px 84px rgb(0 0 0 / .72), inset 0 1px 0 rgb(255 255 255 / .34);
+  }
+  .lg-stack.is-hovered:not(.is-peeling) .lg-poster-card.is-active .lg-card-sheen { opacity: .45; }
+  .lg-stack:not(.has-deck-fx):not(.is-peeling):hover .lg-poster-card.is-next {
     transform: translate3d(37%, 4.5%, 0) rotate(7.5deg) scale(.885);
   }
 }
 
 .lg-poster-card.is-dragging {
+  z-index: 6;
   cursor: grabbing !important;
   transition: none !important;
   box-shadow: 0 42px 96px rgb(0 0 0 / .78), 0 0 0 1px rgb(255 255 255 / .26), inset 0 1px 0 rgb(255 255 255 / .3);
 }
 .lg-poster-card.is-dragging .lg-card-sheen { opacity: .82; }
 .lg-poster-card.is-springing {
-  transition: transform 360ms var(--spring), box-shadow 260ms ease;
+  transition: none;
 }
 .lg-poster-card.is-throwing {
+  z-index: 6;
   pointer-events: none;
-  transition: transform 290ms cubic-bezier(.22, .61, .36, 1), opacity 220ms ease-out 60ms;
-  opacity: 0 !important;
+  transition: none;
+}
+/* Smooth outgoing peel on dot clicks / auto-flow (never snaps z-index 4 -> 1) */
+.lg-poster-card.is-leaving {
+  z-index: 5;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-24px, -8px, 0) rotate(-3.5deg) scale(1.015);
+  transition: transform 380ms var(--deck-ease), opacity 280ms ease-out;
+}
+.lg-poster-card.is-leaving.is-leaving-back {
+  transform: translate3d(24%, 4%, 0) rotate(5deg) scale(.92);
 }
 
 .lg-poster-card.is-next {
@@ -451,7 +474,7 @@ html[data-lg-grad="blend"] .lg-num text {
   opacity: 0;
   transform: translateY(8px);
   pointer-events: none;
-  transition: opacity 280ms var(--ease), transform 320ms var(--ease);
+  transition: opacity 340ms var(--deck-ease), transform 400ms var(--deck-ease);
 }
 .lg-slide.is-on {
   opacity: 1;
@@ -1045,9 +1068,13 @@ html[data-lg-grad="blend"] .lg-submit:focus-visible { outline-color: #fff; }
   .lg-ambient::before, .lg-ambient::after {
     animation: none !important;
   }
-  .lg-poster-card, .lg-slide, .lg-amb-art img, .lg-card-tint img, .lg-hero-bg img, .lg-dot-track {
+  .lg-poster-card, .lg-card-sheen, .lg-slide, .lg-amb-art img, .lg-card-tint img, .lg-hero-bg img, .lg-dot-track {
     transition-duration: .01ms !important;
+    transition-delay: 0s !important;
   }
+  .lg-stack .lg-poster-card.is-active:hover { transform: translate3d(0, 0, 0) rotate(0deg) scale(1) !important; }
+  .lg-stack:hover .lg-poster-card.is-next { transform: translate3d(34%, 5%, 0) rotate(6.5deg) scale(.87) !important; }
+  .lg-card-sheen { opacity: 0 !important; }
   .lg-dot-btn.is-on .lg-dot-fill { transform: scaleX(1); }
 }
 html[data-cj-motion="reduce"] *,
@@ -1057,4 +1084,7 @@ html[data-cj-motion="reduce"] *::after {
   transition-duration: .01ms !important;
   transition-delay: 0s !important;
 }
+html[data-cj-motion="reduce"] .lg-stack .lg-poster-card.is-active:hover { transform: translate3d(0, 0, 0) rotate(0deg) scale(1) !important; }
+html[data-cj-motion="reduce"] .lg-stack:hover .lg-poster-card.is-next { transform: translate3d(34%, 5%, 0) rotate(6.5deg) scale(.87) !important; }
+html[data-cj-motion="reduce"] .lg-card-sheen { opacity: 0 !important; }
 html[data-cj-motion="reduce"] .lg-dot-btn.is-on .lg-dot-fill { transform: scaleX(1); }

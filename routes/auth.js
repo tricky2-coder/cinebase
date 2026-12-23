@@ -182,6 +182,7 @@ async function getLoginSpotlight() {
 
 async function renderLogin(res, status, { error = null, username = '', next = '' } = {}) {
   const spotlight = await getLoginSpotlight();
+  res.set('Cache-Control', 'no-store');
   return res.status(status).render('login', {
     title: 'Sign in',
     error,

@@ -968,7 +968,13 @@
     if (wwViewSelect) wwViewSelect.hidden = false;
     if (wwViewForm) wwViewForm.hidden = true;
     wwModal.hidden = false;
+    document.documentElement.dataset.wwOpen = '1';
+    try {
+      const g = localStorage.getItem('cb_login_gradient');
+      document.documentElement.dataset.wwGrad = (g === 'random' || g === 'theme') ? g : 'blend';
+    } catch {}
     document.body.style.overflow = 'hidden';
+    window.cb?.syncThemeColor?.(true);
     loadProfiles();
   }
 
@@ -979,8 +985,10 @@
     }
     if (!wwModal) return;
     wwModal.hidden = true;
+    delete document.documentElement.dataset.wwOpen;
     document.body.classList.remove('ww-active');
     document.body.style.overflow = '';
+    window.cb?.syncThemeColor?.(false);
     isManageMode = false;
     isSwitchingProfile = false;
     pendingPinProfile = null;

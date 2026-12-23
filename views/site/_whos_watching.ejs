@@ -1,5 +1,8 @@
 <!-- Netflix-Style Who's Watching & Profile Management Modal -->
 <div class="ww-overlay" id="whos-watching-modal" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? '' : 'hidden' %>>
+  <div class="ww-ambient" aria-hidden="true">
+    <div class="ww-ambient-grain"></div>
+  </div>
   <% if (typeof standalone === 'undefined' || !standalone) { %>
   <header class="ww-top-bar">
     <span class="cb-mark">CB</span>

@@ -2,39 +2,57 @@
 (() => {
   const root = document.documentElement;
   const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
-  const THEMES = ['default', 'gold', 'ocean', 'emerald', 'purple'];
-  const rawTheme = get('cb_cj_theme');
-  const savedTheme = THEMES.includes(rawTheme) ? rawTheme : 'default';
-  let activeTheme = savedTheme;
-  root.dataset.cjMotion = get('cb_cj_motion') === 'reduce' ? 'reduce' : 'normal';
+  const sget = k => { try { return sessionStorage.getItem(k); } catch { return null; } };
+  const sset = (k, v) => { try { sessionStorage.setItem(k, v); } catch {} };
+  const sdel = k => { try { sessionStorage.removeItem(k); } catch {} };
 
-  // Login screen appearance preferences (saved from Settings on this device)
+  const THEMES = ['default', 'gold', 'ocean', 'emerald', 'purple'];
+  const THEME_BG = { default: '#050506', gold: '#0b0701', ocean: '#01070f', emerald: '#010a06', purple: '#070311' };
+  const validTheme = t => THEMES.includes(t) ? t : 'default';
+
+  const savedTheme = validTheme(get('cb_cj_theme'));
+  const gradRaw = get('cb_login_gradient');
+  const grad = gradRaw === 'random' || gradRaw === 'theme' ? gradRaw : 'blend';
+  root.dataset.cjMotion = get('cb_cj_motion') === 'reduce' ? 'reduce' : 'normal';
+  root.dataset.lgGrad = grad;
+
   const isLogin = /^\/login\/?$/i.test(location.pathname);
+  const wwOpen = root.dataset.wwOpen === '1'
+    || /(?:^|[?&])whosWatching=/.test(location.search)
+    || /^\/whos-watching\/?$/i.test(location.pathname);
+
+  let activeTheme = savedTheme;
+
   if (isLogin) {
-    const layout = get('cb_login_layout') === 'backdrop' ? 'backdrop' : 'stack';
-    const gradRaw = get('cb_login_gradient');
-    const grad = gradRaw === 'random' || gradRaw === 'theme' ? gradRaw : 'blend';
-    root.dataset.lgLayout = layout;
-    root.dataset.lgGrad = grad;
+    root.dataset.lgLayout = get('cb_login_layout') === 'backdrop' ? 'backdrop' : 'stack';
     if (grad === 'random') {
-      let prev = null;
-      try { prev = sessionStorage.getItem('cb_lg_last_rand'); } catch {}
-      const choices = THEMES.filter(t => t !== prev);
-      activeTheme = choices[Math.floor(Math.random() * choices.length)] || THEMES[0];
-      try { sessionStorage.setItem('cb_lg_last_rand', activeTheme); } catch {}
-    } else if (grad === 'blend') {
-      activeTheme = savedTheme;
+      const existing = sget('cb_session_theme');
+      if (root.dataset.lgRetry === '1' && THEMES.includes(existing)) {
+        activeTheme = existing;
+      } else {
+        const prev = sget('cb_lg_last_rand');
+        const choices = THEMES.filter(t => t !== prev);
+        activeTheme = choices[Math.floor(Math.random() * choices.length)] || THEMES[0];
+        sset('cb_lg_last_rand', activeTheme);
+        sset('cb_session_theme', activeTheme);
+      }
+    } else {
+      sdel('cb_session_theme');
     }
+  } else if (grad === 'random') {
+    const sess = sget('cb_session_theme');
+    if (THEMES.includes(sess)) activeTheme = sess;
+  } else {
+    sdel('cb_session_theme');
   }
 
   root.dataset.cjTheme = activeTheme;
-  const tc = (isLogin && root.dataset.lgGrad === 'blend')
-    ? '#050506'
-    : { default: '#050506', gold: '#0b0701', ocean: '#01070f', emerald: '#010a06', purple: '#070311' }[activeTheme];
-  if (tc) {
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', tc);
-  }
+
+  // Who's Watching gradient state (syncs with login preferences without clobbering site theme on blend)
+  root.dataset.wwGrad = grad;
+  const tc = (isLogin || wwOpen) && grad === 'blend' ? '#050506' : (THEME_BG[activeTheme] || '#050506');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', tc);
 
   // Christmas look: an admin allows it for the site, then each person can switch it off for themselves
   if (root.hasAttribute('data-xmas-allowed') && get('cb_xmas') !== 'off') root.dataset.xmas = 'on';

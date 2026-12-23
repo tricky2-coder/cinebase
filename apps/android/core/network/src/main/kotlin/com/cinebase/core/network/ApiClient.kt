@@ -3,7 +3,9 @@ package com.cinebase.core.network
 import com.cinebase.core.model.ApiErrorBody
 import com.cinebase.core.model.CineJson
 import com.cinebase.core.model.RefreshResponse
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -139,7 +141,9 @@ class ApiClient(
     suspend fun <T> send(request: Request, s: KSerializer<T>, auth: Boolean): T = sendRaw(request, s, auth).first
 
     /** Returns the parsed body plus its raw JSON (for the offline cache). */
-    suspend fun <T> sendRaw(request: Request, s: KSerializer<T>, auth: Boolean): Pair<T, String> {
+    // On IO: only the headers are there when the call returns. Reading a body that is still arriving throws
+    // NetworkOnMainThreadException on the main thread, and a big answer should not be parsed there either.
+    suspend fun <T> sendRaw(request: Request, s: KSerializer<T>, auth: Boolean): Pair<T, String> = withContext(Dispatchers.IO) {
         val client = if (auth) authedClient else plainClient
         val response = try {
             client.newCall(request).await()
@@ -153,7 +157,7 @@ class ApiClient(
                 System.err.println("CineBaseApi HTTP ${r.code} ${request.method} ${request.url}: ${text.take(200)}")
                 throw ApiException(r.code, parseError(text))
             }
-            return CineJson.decodeFromString(s, text.ifBlank { "{}" }) to text
+            CineJson.decodeFromString(s, text.ifBlank { "{}" }) to text
         }
     }
 

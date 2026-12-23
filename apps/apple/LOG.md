@@ -80,6 +80,14 @@ Kept while building. Newest facts are at the bottom of each part.
 | The player's button hid while its menu was open, and stayed for good once a film had been paused | Reading the code | It waits for the menu and for the film to go on. Has its own test. |
 | Tests: a pause of 43 seconds while scrolling on the iPhone | Checking an odd number | The sampling tool had halted the app. Frames are counted without it now. |
 | Tests: a Mac started without its simulators, so the iPad was not tested | iPad test | The simulator service is started again and the build repeated |
+| Going back from a title threw away the list and loaded its first page again: the place was lost, and after scrolling far the page was blank. Movies, Shows, Anime lists and Search; the Calendar emptied itself as well | Using the iPad app by hand | A page that comes back keeps what it has; pulling down still loads it again. Has its own test. |
+| iPad: turning it left artwork grey for good. A picture taken from memory was only fetched again for another address, not for another size | Using the iPad app by hand | The picture that was there stays until a sharper one has arrived. Has its own test. |
+| Opening a title stuttered in the middle of the zoom, when the rows below the artwork were built | Measuring on the iPad | They wait until the page has opened |
+| The wheel at the end of a list turned for ever when a page had only titles that were there already | Using the iPad app by hand | It looks up to five pages further, then it is the end |
+| iOS 27: a dark strip with a hard edge across the artwork of Home, Anime and title pages | First run on iOS 27 | The strip is off until somebody scrolls. iOS 26 is untouched. |
+| iOS 27, iPhone: the search field was hidden until the page was pulled down | First run on iOS 27 | It is always there. iOS 26 is untouched. |
+| The player's own button could be there without the system's buttons, and the other way round, after its menu had been open | Using the player by hand | It follows the system's buttons, which can be seen to fade, instead of a clock. Has its own test. |
+| iPhone tests on iOS 27: the small bar at the bottom has no names while scrolling, so "Home" was not found | iPhone test | The test scrolls up a little first |
 
 ## How it is tested
 
@@ -92,21 +100,28 @@ Every push to `ios-ipad-and-apple-tv` starts CineBase with an empty database and
 
 ### Results (23 December 2026)
 
-| | Version | Result |
+On a Mac with Xcode 27.3, in the iOS 27.3 simulators, with the version that adds this text:
+
+| | Result |
+| --- | --- |
+| iPad Pro 11" (M5) | All 11 screen tests and all 25 tests without screens passed |
+| iPhone 18 Pro | All 10 screen tests and all 25 tests without screens passed. The test that holds the device upright is for the iPad only. |
+| Apple TV | Builds, not tested. The last version that was: `47c1c91`, both tests passed. |
+
+GitHub's Macs test on iOS 26. There `9453739` was the last version before this one: iPhone and iPad passed, and no Mac was free for the Apple TV.
+
+Scrolling Home quickly, built as for the App Store, right after the start and with nothing else running:
+
+| | Late frames | Longest pause |
 | --- | --- | --- |
-| iPhone | `47c1c91` | All 9 screen tests and all 22 tests without screens passed |
-| Apple TV | `47c1c91` | Both tests passed |
-| iPad | `47c1c91` | 9 of 10 passed. The player's menu opened; the test then could not close the player, because its taps waited for the film. |
-| Server | `47c1c91` | Passed |
+| iPad, no pictures stored yet | 3 of 115 | 46 ms |
+| iPhone | 2 of 135 | 66 ms |
 
-Scrolling Home quickly in the simulators: 160 to 200 of about 2000 frames late. The longest pause differed from run to run: 0.2 to 0.4 seconds, once 2.3 on the iPhone.
+The test robot reports longer pauses (up to a second), because it stops the app to read the screen.
 
-## Paused (23 December 2026)
+## Next
 
-The app will be built by hand once there is a Mac; see "Put it on your iPad" in [README.md](README.md). To know when going on:
-
-- **`9453739` is newer than the results above and was neither built nor tested when the work was paused.** It gives the player's button its calm look and lets the tests pause the film. If it does not build, `47c1c91` is the last version that did.
-- Still to do: see the iPad's player test pass to the end, then try the app on a real iPad (scrolling, a film with sound, the player's menu, closing the player).
+Try the app on a real iPad: scrolling, a film with sound, the player's menu, turning it. See "Put it on your iPad" in [README.md](README.md).
 
 ## What is not proven, and limits
 

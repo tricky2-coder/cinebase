@@ -60,8 +60,11 @@ final class ScreenTests: XCTestCase {
     private func poster(_ i: Int = 0) -> XCUIElement { app.buttons.matching(identifier: "poster").element(boundBy: i) }
     /// iPhone: the bar at the bottom. iPad: the bar at the top, or the sidebar.
     private func go(_ section: String) {
-        for _ in 0..<12 {
+        for turn in 0..<12 {
             skipOffer()
+            // On an iPhone the bar gets out of the way while scrolling down, and from iOS 27 on its small buttons have no names.
+            // It comes back at the top of the page
+            if turn >= 2, turn.isMultiple(of: 2), !isPad { scroll(up: true, fast: true); pause(1) }
             for group in [app.tabBars.buttons, app.buttons, app.cells, app.staticTexts] {
                 let b = group[section].firstMatch
                 if b.exists, b.isHittable { b.tap(); return }
@@ -149,6 +152,16 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(episode.exists, "no episodes"); scroll(); pause(1.5); shot("09-episodes")
     }
 
+    /// Back from a title, the page is where it was, however far somebody had scrolled
+    func test4Back() throws {
+        go("Movies"); XCTAssertTrue(poster().waitForExistence(timeout: 20)); pause(2); scroll(4); pause(2)
+        let height = app.frame.height
+        let middle = app.buttons.matching(identifier: "poster").allElementsBoundByIndex.first { (height * 0.3...height * 0.7).contains($0.frame.midY) && $0.isHittable }
+        let name = try XCTUnwrap(middle?.label, "no poster in the middle after scrolling"); middle?.tap()
+        XCTAssertTrue(app.buttons["play"].firstMatch.waitForExistence(timeout: 15), "the title did not open"); pause(1.5); back(); pause(1.5); shot("28-back")
+        let same = app.buttons.matching(identifier: "poster").matching(NSPredicate(format: "label == %@", name)).firstMatch
+        XCTAssertTrue(same.exists && same.isHittable, "\(name) is not where it was")
+    }
     func test4Filters() {
         go("Movies"); XCTAssertTrue(any("filter-genre").waitForExistence(timeout: 25)); any("filter-genre").tap(); pause(1); shot("10-filter")
         app.buttons["Comedy"].firstMatch.tap(); pause(2.5); shot("11-movies"); XCTAssertTrue(poster().waitForExistence(timeout: 15))

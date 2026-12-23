@@ -245,6 +245,11 @@ extension View {
                 .opacity(on ? 1 : 0).animation(.easeOut(duration: 0.2), value: on).allowsHitTesting(false)
         }
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .barEffect(on)
+    }
+    /// iOS 27 draws its own dark strip with a hard edge below the bar, also over artwork that nobody has scrolled yet
+    @ViewBuilder private func barEffect(_ on: Bool) -> some View {
+        if #available(iOS 27, *) { scrollEdgeEffectHidden(!on, for: .top) } else { self }
     }
 }
 

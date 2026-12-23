@@ -33,29 +33,51 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(small.size.width * small.scale, 200, accuracy: 2); XCTAssertEqual(small.size.height * small.scale, 300, accuracy: 2)
         XCTAssertNil(Pictures.decode(Data("not a picture".utf8), pixels: 100))
     }
-    /// A poster that was ready right after its card was drawn used to stay grey
-    @MainActor func testPictureThatArrivesRightAfterDrawing() throws {
+    /// A red picture on disk, and a window that shows it
+    @MainActor private func redPicture() throws -> (url: URL, scene: UIWindowScene) {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         let red = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 60), format: format).image { c in UIColor.red.setFill(); c.fill(CGRect(x: 0, y: 0, width: 40, height: 60)) }
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
         try XCTUnwrap(red.pngData()).write(to: url)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene), page = UIHostingController(rootView: Picture(url: url, width: 100, height: 150, fade: false))
-        window.rootViewController = page; window.isHidden = false; window.layoutIfNeeded()
-        // The main thread waits here, so the download is done before the picture's own task has had its turn
-        let pixels = (100 * scene.traitCollection.displayScale).rounded(), done = DispatchSemaphore(value: 0)
+        return (url, try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+    }
+    /// The main thread waits here, so nothing on screen can react in between
+    @MainActor private func loadNow(_ url: URL, width: CGFloat, _ scene: UIWindowScene) {
+        let pixels = (width * scene.traitCollection.displayScale).rounded(), done = DispatchSemaphore(value: 0)
         Task.detached { _ = await Pictures.shared.load(url, pixels: pixels); done.signal() }
         XCTAssertEqual(done.wait(timeout: .now() + 15), .success)
         XCTAssertNotNil(Pictures.shared.ready(url, pixels: pixels))
-        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+    }
+    @MainActor private func assertRed(_ page: UIViewController, _ why: String) throws {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
         let bounds = page.view.bounds
         let seen = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in _ = page.view.drawHierarchy(in: bounds, afterScreenUpdates: true) }
         let middle = try XCTUnwrap(seen.cgImage?.cropping(to: CGRect(x: bounds.midX.rounded(), y: bounds.midY.rounded(), width: 1, height: 1)))
         let dot = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         dot.draw(middle, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         let color = try XCTUnwrap(dot.data).load(as: (UInt8, UInt8, UInt8, UInt8).self)
-        XCTAssertGreaterThan(color.0, 200, "the picture was not drawn"); XCTAssertLessThan(color.1, 90)
-        window.isHidden = true
+        XCTAssertGreaterThan(color.0, 200, why); XCTAssertLessThan(color.1, 90, why)
+    }
+    /// A poster that was ready right after its card was drawn used to stay grey
+    @MainActor func testPictureThatArrivesRightAfterDrawing() throws {
+        let (url, scene) = try redPicture()
+        let window = UIWindow(windowScene: scene), page = UIHostingController(rootView: Picture(url: url, width: 100, height: 150, fade: false))
+        window.rootViewController = page; window.isHidden = false; window.layoutIfNeeded()
+        loadNow(url, width: 100, scene) // done before the picture's own task has had its turn
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        try assertRed(page, "the picture was not drawn"); window.isHidden = true
+    }
+    /// Pictures that came from memory used to go grey for good when an iPad was turned
+    @MainActor func testPictureStaysWhenItsSizeChanges() throws {
+        let (url, scene) = try redPicture()
+        loadNow(url, width: 100, scene)
+        let window = UIWindow(windowScene: scene), page = UIHostingController(rootView: Picture(url: url, width: 100, height: 150, fade: false))
+        window.rootViewController = page; window.isHidden = false; window.layoutIfNeeded()
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3)); try assertRed(page, "the picture was not drawn")
+        page.rootView = Picture(url: url, width: 170, height: 255, fade: false)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.1)); try assertRed(page, "grey right after the change")
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.2)); try assertRed(page, "grey for good")
+        XCTAssertNotNil(Pictures.shared.ready(url, pixels: (170 * scene.traitCollection.displayScale).rounded()), "no sharper one was loaded"); window.isHidden = true
     }
     @MainActor private final class Now { var playing = true, needed = false }
     /// The player's own button: it goes by itself, but not while somebody still needs it
@@ -71,6 +93,26 @@ final class LogicTests: XCTestCase {
         now.playing = false; b.tapped(); try await later(); XCTAssertTrue(b.shown, "hides while the film is paused")
         now.playing = true; try await later(); XCTAssertFalse(b.shown, "stays for good after a pause")
         now.needed = true; b.tapped(); try await later(); XCTAssertTrue(b.shown, "hides from somebody with VoiceOver"); b.stop()
+    }
+    /// The player's own button is there exactly when the system's buttons are
+    @MainActor func testPlayerButtonFollowsTheSystem() async throws {
+        @MainActor final class System { var theirs: Bool? = true }
+        let now = System(), b = PlayerButtons(after: .milliseconds(50)) { false }
+        b.system = { now.theirs }; b.follow(every: .milliseconds(20)); defer { b.stop() }
+        func later() async throws { try await Task.sleep(for: .milliseconds(250)) }
+        try await later(); XCTAssertTrue(b.shown, "hides although the system's buttons are there")
+        now.theirs = false; try await later(); XCTAssertFalse(b.shown, "stays after the system's buttons")
+        b.tapped(); XCTAssertFalse(b.shown, "a tap decides before the system does")
+        now.theirs = true; try await later(); XCTAssertTrue(b.shown, "does not come with the system's buttons")
+        b.menu(open: true); now.theirs = false; try await later(); XCTAssertTrue(b.shown, "goes away under its open menu")
+        b.menu(open: false); try await later(); XCTAssertFalse(b.shown, "stays alone after its menu")
+    }
+    @MainActor func testSeesTheSystemsButtons() {
+        let page = UIView(), bar = UIView(), button = UIButton()
+        XCTAssertNil(AppPlayer.showsButtons(page)); page.addSubview(bar); bar.addSubview(button)
+        XCTAssertEqual(AppPlayer.showsButtons(page), true)
+        bar.alpha = 0; XCTAssertEqual(AppPlayer.showsButtons(page), false)
+        bar.alpha = 1; button.isHidden = true; XCTAssertEqual(AppPlayer.showsButtons(page), false)
     }
     func testSubtitles() {
         let s = Subtitles("WEBVTT\r\n\r\n1\r\n00:00:01.000 --> 00:00:03.500 line:90%\r\n<i>Hello</i> &amp; welcome\r\nback\r\n\r\n01:02.000 --> 01:04.000\nLater\n")

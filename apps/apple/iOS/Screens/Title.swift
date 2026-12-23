@@ -8,6 +8,8 @@ struct TitleView: View {
     @State private var more = false
     @State private var trailer: Video?
     @State private var scrolled = false
+    /// The page grows out of its poster first. Building the rows below in the middle of that made it stutter
+    @State private var isOpen = false
     @Environment(\.sizes) private var sizes
     @Environment(\.theme) private var theme
     @Environment(Session.self) private var session
@@ -30,8 +32,8 @@ struct TitleView: View {
             // Few sections, and their rows are lazy themselves. A lazy stack around them kept measuring at the end of the page.
             VStack(alignment: .leading, spacing: sizes.isWide ? 32 : 22) {
                 if sizes.isWide { wideTop } else { tallTop }
-                if let p = page.value { if sizes.isWide { wideBody(p) } else { tallBody(p) } }
-                else if case .failed(let why) = page.state {
+                if let p = page.value, isOpen { if sizes.isWide { wideBody(p) } else { tallBody(p) } }
+                else if page.value == nil, case .failed(let why) = page.state {
                     EmptyState(icon: "exclamationmark.triangle", title: "This page didn’t load", text: why, button: "Try again") { Task { await page.load(again: true) } }
                 } else { GhostRow() }
             }
@@ -49,6 +51,7 @@ struct TitleView: View {
             async let b: Void = loadState()
             _ = await (a, b)
         }
+        .task { if !isOpen { try? await Task.sleep(for: .milliseconds(550)); isOpen = true } }
         .onChange(of: session.changes) { Task { await loadState() } }
         .fullScreenCover(item: $trailer) { TrailerView(video: $0) }
         .accessibilityIdentifier("title")

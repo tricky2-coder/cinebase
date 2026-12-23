@@ -116,18 +116,28 @@ struct Picture: View {
     var fade = true
     var background: Color?
 
-    @State private var loaded: (url: URL, image: UIImage)?
+    @State private var loaded: (url: URL, image: UIImage, pixels: CGFloat)?
     @State private var drawn = Drawn()
     @Environment(\.displayScale) private var scale
     @Environment(\.theme) private var theme
 
     private var pixels: CGFloat { (width * scale).rounded() }
-    /// What is on screen now. Not observed: writing it down must not draw anything again.
-    private final class Drawn { var url: URL? }
+    /// What is on screen now, and for which width it was made. Not observed: writing it down must not draw anything again.
+    private final class Drawn { var url: URL?, image: UIImage?, pixels: CGFloat = 0 }
+    private struct Wanted: Equatable { let url: URL?, pixels: CGFloat }
+
+    /// Turning an iPad or changing its window changes the size of every picture. The one that was there stays until a sharper one is.
+    private func current() -> UIImage? {
+        guard let url else { drawn.url = nil; drawn.image = nil; return nil }
+        if let image = Pictures.shared.ready(url, pixels: pixels) { drawn.image = image; drawn.pixels = pixels }
+        else if let loaded, loaded.url == url { drawn.image = loaded.image; drawn.pixels = loaded.pixels }
+        else if drawn.url != url { drawn.image = nil }
+        drawn.url = drawn.image == nil ? nil : url
+        return drawn.image
+    }
 
     var body: some View {
-        let image = url.flatMap { u in loaded.flatMap { $0.url == u ? $0.image : nil } ?? Pictures.shared.ready(u, pixels: pixels) }
-        let _ = (drawn.url = image == nil ? nil : url)
+        let image = current()
         ZStack(alignment: alignment) {
             background ?? (mode == .fill ? theme.surface : .clear)
             if let image {
@@ -138,15 +148,21 @@ struct Picture: View {
         }
         .frame(width: width, height: height, alignment: alignment)
         .clipped()
-        .task(id: url) {
+        .task(id: Wanted(url: url, pixels: pixels)) {
+            guard let url else { return }
             // Asks what was drawn, not what is ready: a picture can arrive just between drawing and here, and would stay grey
-            guard let url, drawn.url != url else { return }
+            if drawn.url == url {
+                if drawn.pixels >= pixels * 0.95 { return }
+                // While somebody drags a window's edge the size changes all the time: only the last one counts
+                try? await Task.sleep(for: .milliseconds(300))
+                if Task.isCancelled { return }
+            }
             // A download can fail for a moment, on a train for example
             for wait in [0, 2, 6] {
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 if Task.isCancelled { return }
                 guard let image = await Pictures.shared.load(url, pixels: pixels) else { continue }
-                if !Task.isCancelled { withAnimation(fade ? .easeOut(duration: 0.22) : nil) { loaded = (url, image) } }
+                if !Task.isCancelled { withAnimation(fade ? .easeOut(duration: 0.22) : nil) { loaded = (url, image, pixels) } }
                 return
             }
         }

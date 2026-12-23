@@ -4,7 +4,7 @@ A native SwiftUI app. It talks to the CineBase website's server through `/api/v1
 
 ## Open it
 
-1. On a Mac with Xcode 26, open `apps/apple/CineBase.xcodeproj`.
+1. On a Mac with Xcode 26 or newer, open `apps/apple/CineBase.xcodeproj`.
 2. Choose the scheme `CineBase` (iPhone and iPad) or `CineBaseTV` (Apple TV) and a simulator, then press Run.
 3. For a real device, choose your own Apple account under *Signing & Capabilities* and change the bundle id `com.cinebase.app` if Xcode asks for it.
 

@@ -65,7 +65,7 @@ struct PlayerBody: View {
             .allowsHitTesting(buttons.shown).accessibilityHidden(!buttons.shown)
             .padding(.trailing, 21).padding(.top, UIDevice.current.userInterfaceIdiom == .pad ? 86 : 59)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .onAppear { buttons.isPlaying = { [weak model] in model?.player.timeControlStatus == .playing }; buttons.menu(open: false) }
+            .onAppear { buttons.isPlaying = { [weak model = model] in model?.player.timeControlStatus == .playing }; buttons.menu(open: false); buttons.follow() }
             .onDisappear { buttons.stop() }
     }
 
@@ -200,19 +200,37 @@ struct SubtitleLine: View {
 final class PlayerButtons {
     private(set) var shown = true
     @ObservationIgnored var isPlaying: @MainActor () -> Bool = { true }
+    /// Whether the system's own buttons can be seen right now. Nil when that is not known; then a clock has to do
+    @ObservationIgnored var system: @MainActor () -> Bool? = { nil }
     @ObservationIgnored private let after: Duration
     @ObservationIgnored private let stays: (@MainActor () -> Bool)?
     @ObservationIgnored private var menuIsOpen = false
     @ObservationIgnored private var hiding: Task<Void, Never>?
+    @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var shownAt = Date.now
 
     init(after: Duration = .seconds(3), stays: (@MainActor () -> Bool)? = nil) { self.after = after; self.stays = stays }
 
     /// The system hides its buttons a little earlier than we do: a late tap brings them back, so it must not hide ours
-    func tapped() { if !shown || Date.now.timeIntervalSince(shownAt) > 2 { show() } else { hiding?.cancel(); shown = false } }
+    func tapped() { if system() != nil { return }; if !shown || Date.now.timeIntervalSince(shownAt) > 2 { show() } else { hiding?.cancel(); shown = false } }
     func show() { shownAt = .now; if !shown { shown = true }; hideSoon() }
-    func menu(open: Bool) { menuIsOpen = open; if !open { show() } }
-    func stop() { hiding?.cancel() }
+    func menu(open: Bool) { menuIsOpen = open; if !open, system() == nil { show() } }
+    func stop() { hiding?.cancel(); following?.cancel() }
+
+    /// Comes and goes together with the system's buttons
+    func follow(every: Duration = .milliseconds(120)) {
+        following?.cancel()
+        following = Task { [weak self] in
+            while !Task.isCancelled {
+                if let self, let theirs = self.system() {
+                    self.hiding?.cancel()
+                    let now = theirs || self.menuIsOpen || self.mustStay()
+                    if now != self.shown { self.shown = now }
+                } else if self == nil { return }
+                try? await Task.sleep(for: every)
+            }
+        }
+    }
 
     /// Whoever moves from button to button with VoiceOver or a switch needs it to stay
     private func mustStay() -> Bool {
@@ -321,7 +339,21 @@ struct AppPlayer: UIViewControllerRepresentable {
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
         tap.cancelsTouchesInView = false; tap.delegate = context.coordinator
         c.view.addGestureRecognizer(tap)
+        buttons.system = { [weak c] in c.flatMap { AppPlayer.showsButtons($0.view) } }
         return c
+    }
+
+    /// The system does not say when its buttons come and go, but it can be seen: they are controls, and they fade out.
+    /// Nil when it has none (yet).
+    static func showsButtons(_ view: UIView) -> Bool? {
+        var hasAny = false
+        func look(_ v: UIView, _ visible: Bool) -> Bool {
+            let visible = visible && !v.isHidden && v.alpha > 0.01
+            if v is UIControl { hasAny = true; if visible { return true } }
+            return v.subviews.contains { look($0, visible) }
+        }
+        let shown = look(view, true)
+        return hasAny ? shown : nil
     }
     func updateUIViewController(_ c: AVPlayerViewController, context: Context) {}
 

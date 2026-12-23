@@ -35,7 +35,7 @@ struct BrowseView: View {
         .scrollIndicators(.hidden)
         .toolbar { TopBar() }
         .toolbarTitleDisplayMode(.inline)
-        .refreshable { await grid.start(kind.path, query) }
+        .refreshable { await grid.start(kind.path, query, again: true) }
         .task(id: query) { await grid.start(kind.path, query) }
         .task { await filters.load() }
         .accessibilityIdentifier("browse")
@@ -43,7 +43,7 @@ struct BrowseView: View {
 
     @ViewBuilder private var content: some View {
         if let p = grid.problem, grid.items.isEmpty {
-            EmptyState(icon: "wifi.exclamationmark", title: "\(kind.noun) didn’t load", text: p, button: "Try again") { Task { await grid.start(kind.path, query) } }
+            EmptyState(icon: "wifi.exclamationmark", title: "\(kind.noun) didn’t load", text: p, button: "Try again") { Task { await grid.start(kind.path, query, again: true) } }
         } else if grid.items.isEmpty, grid.isDone {
             EmptyState(icon: "film.stack", title: "Nothing matches all of that", text: "Take one of the filters away and look again.", button: "Clear filters") { query = first }
         } else if grid.items.isEmpty {
@@ -223,7 +223,9 @@ struct SearchView: View {
     private struct SystemSearch: ViewModifier {
         @Binding var text: String
         let isOn: Bool
-        func body(content: Content) -> some View { if isOn { content.searchable(text: $text, prompt: "Movies, shows, anime") } else { content } }
+        /// iOS 26 puts the field into the bar at the bottom. From iOS 27 on it is under the title, hidden until somebody pulls the page down
+        private var place: SearchFieldPlacement { if #available(iOS 27, *) { .navigationBarDrawer(displayMode: .always) } else { .automatic } }
+        func body(content: Content) -> some View { if isOn { content.searchable(text: $text, placement: place, prompt: "Movies, shows, anime") } else { content } }
     }
 }
 

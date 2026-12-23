@@ -4,6 +4,7 @@ import SwiftUI
 struct CalendarView: View {
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var data: CalendarDay?
+    @State private var loaded: Date?
     @State private var problem: String?
     @State private var picking = false
     @Environment(\.sizes) private var sizes
@@ -69,7 +70,9 @@ struct CalendarView: View {
         day = d
     }
     private func load() async {
-        data = nil; problem = nil
+        // Back from a title: the day is still here, and so is the place somebody had scrolled to
+        if data != nil, loaded == day { return }
+        data = nil; problem = nil; loaded = day
         let c = Calendar.current.dateComponents([.year, .month, .day], from: day)
         let name = String(format: "%04d-%02d-%02d", c.year ?? 2026, c.month ?? 1, c.day ?? 1)
         do { let d: CalendarDay = try await API.shared.get("calendar/\(name)", ["tz": String(TimeZone.current.secondsFromGMT(for: day) / 60)]); withAnimation(.easeOut(duration: 0.2)) { data = d } }

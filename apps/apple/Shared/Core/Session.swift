@@ -200,10 +200,15 @@ final class Grid {
     @ObservationIgnored private var run = 0
     @ObservationIgnored private var path = ""
     @ObservationIgnored private var query: [String: String] = [:]
+    /// Whether what is on screen belongs to the path and the filters above
+    @ObservationIgnored private var isCurrent = false
     var extra: Page?
 
-    func start(_ path: String, _ query: [String: String]) async {
-        run += 1
+    /// A page also asks for this when somebody comes back to it from a title. It then keeps what it has: starting over would
+    /// lose the place they had scrolled to, and leave the screen empty when the first page is shorter than that.
+    func start(_ path: String, _ query: [String: String], again: Bool = false) async {
+        if !again, isCurrent, path == self.path, query == self.query { return }
+        run += 1; isCurrent = false
         self.path = path; self.query = query
         page = 0; seen = []; isDone = false; isLoading = false; problem = nil
         await more(replacing: true)
@@ -219,16 +224,21 @@ final class Grid {
         guard !isLoading, !isDone else { return }
         isLoading = true
         let mine = run
+        var isFirst = replacing
         do {
-            var q = query; q["page"] = String(page + 1)
-            let p: Page = try await API.shared.get(path, q)
-            guard mine == run else { return }
-            let new = p.items.filter { seen.insert($0.href).inserted }
-            items = replacing ? new : items + new
-            if replacing { extra = p }
-            title = p.title; total = p.total; page = p.page
-            isDone = p.page >= p.pages || p.items.isEmpty
-            problem = nil
+            // A page can have nothing but titles that are here already. No new card would then ask for the next one, so look further
+            for turn in 1...5 {
+                var q = query; q["page"] = String(page + 1)
+                let p: Page = try await API.shared.get(path, q)
+                guard mine == run else { return }
+                let new = p.items.filter { seen.insert($0.href).inserted }
+                items = isFirst ? new : items + new
+                if isFirst { extra = p; isFirst = false }
+                title = p.title; total = p.total; page = p.page
+                isDone = p.page >= p.pages || p.items.isEmpty || (new.isEmpty && turn == 5)
+                problem = nil; isCurrent = true
+                if !new.isEmpty || isDone { break }
+            }
         } catch is CancellationError {
             guard mine == run else { return }
         } catch {

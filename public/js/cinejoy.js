@@ -193,7 +193,7 @@
       menu.style.translate = '';
       const box = menu.getBoundingClientRect();
       const shift = box.left < 12 ? 12 - box.left : Math.min(0, innerWidth - 12 - box.right);
-      if (shift) menu.style.translate = `${shift}px`;
+      if (shift) menu.style.translate = `${shift / (menu.currentCSSZoom || 1)}px`; // large screens are zoomed
       const on = menu.querySelector('[aria-selected="true"], [aria-current="true"]');
       if (on) menu.scrollTop = on.offsetTop - menu.clientHeight / 2;
       if (e.detail === 0) (on || menu.querySelector('a, button, input'))?.focus(); // opened with the keyboard

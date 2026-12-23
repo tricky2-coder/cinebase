@@ -96,8 +96,9 @@
     [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]],
     [[2, 0], [2, 1], [0, 2], [1, 2], [2, 2], [3, 2], [4, 2], [2, 3], [2, 4], [1, 1], [3, 1], [1, 3], [3, 3]]
   ];
-  let canvas = null, frame = 0, fit = null;
+  let canvas = null, frame = 0, wait = 0, fit = null;
   function stopSnow() {
+    clearTimeout(wait);
     cancelAnimationFrame(frame);
     if (fit) removeEventListener('resize', fit);
     canvas?.remove();
@@ -123,9 +124,11 @@
     fit();
     addEventListener('resize', fit);
     let last = 0;
+    // A step every 40 ms suits the blocky look (60 on phones, for the battery). The pause between
+    // steps is a timer: asking for every frame and skipping most would keep the browser drawing.
+    const pause = matchMedia('(pointer: coarse)').matches ? 60 : 40;
     const draw = t => {
-      frame = requestAnimationFrame(draw);
-      if (t - last < 40) return; // 25 steps a second suits the blocky look and costs little
+      wait = setTimeout(() => { frame = requestAnimationFrame(draw); }, pause - 8);
       const dt = Math.min(0.1, (t - last) / 1000);
       last = t;
       ctx.clearRect(0, 0, w, h);

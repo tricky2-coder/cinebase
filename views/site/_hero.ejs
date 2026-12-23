@@ -1,4 +1,5 @@
-<%# slides: titles with artwork. Only the first picture loads with the page; cards.js gets each next one just before its turn. %>
+<%# Upright screens show a tall part of the picture, so its size follows the height there.
+    slides: titles with artwork. Only the first picture loads with the page; cards.js gets each next one just before its turn. %>
 <%
   const sizes = u => (u.includes('/t/p/w1280/')
     ? [['w780', 780], ['w1280', 1280], ['w1920_and_h1080_multi_faces', 1920]].map(([s, w]) => `${u.replace('/w1280/', `/${s}/`)} ${w}w`).join(', ') : '');
@@ -17,7 +18,7 @@
   %>
   <article class="slide <%= i === 0 ? 'on' : '' %>" data-i="<%= i %>"<% if (art) { %> data-ambient="<%= art %>"<% } %><% if (h.art_color) { %> data-art="<%= h.art_color %>"<% } %>>
     <div class="slide-bg<%= art ? '' : ' fb' %>" style="--h:<%= (h.id * 47) % 360 %>">
-      <% if (art) { %><img alt="" decoding="<%= i === 0 ? 'sync' : 'async' %>" sizes="100vw" <%= lazy %>src="<%= art %>"<% if (sizes(art)) { %> <%= lazy %>srcset="<%= sizes(art) %>"<% } %><% if (i === 0) { %> fetchpriority="high"<% } %>><% } %>
+      <% if (art) { %><img alt="" decoding="<%= i === 0 ? 'sync' : 'async' %>" sizes="(orientation: portrait) and (max-resolution: 2.49dppx) 75vh, 100vw" <%= lazy %>src="<%= art %>"<% if (sizes(art)) { %> <%= lazy %>srcset="<%= sizes(art) %>"<% } %><% if (i === 0) { %> fetchpriority="high"<% } %>><% } %>
     </div>
     <div class="slide-body">
       <% if (h.logo_url) { %>

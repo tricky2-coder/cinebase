@@ -29,7 +29,7 @@
   <link rel="stylesheet" href="/css/pages.css?v=<%= v %>">
   <% if (christmas) { %><link rel="stylesheet" href="/css/christmas.css?v=<%= v %>"><% } %>
 </head>
-<body class="site <%= (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'ww-active' : '' %>" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'data-show-whos-watching="true"' : '' %>>
+<body class="site <%= typeof bodyClass !== 'undefined' ? bodyClass : '' %> <%= (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'ww-active' : '' %>" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'data-show-whos-watching="true"' : '' %>>
 <div class="cj-ambient" id="cj-ambient" aria-hidden="true"></div>
 <%- include('_whos_watching') %>
 

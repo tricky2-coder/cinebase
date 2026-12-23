@@ -183,7 +183,7 @@ cinebase/
 │   ├── dashboard.ejs
 │   └── error.ejs
 ├── public/css/            # style.css (admin), site.css (public)
-├── public/js/             # admin.js, title-form.js, site.js (no inline scripts, for the CSP)
+├── public/js/             # admin.js, title-form.js, site.js, player.js (no inline scripts, for the CSP)
 ├── render.yaml            # One-click Render deployment
 └── package.json
 ```

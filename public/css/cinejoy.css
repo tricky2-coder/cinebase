@@ -43,7 +43,7 @@
   --cj-glow-a: color-mix(in srgb, var(--cj-accent) 18%, transparent);
 
   /* Spacing: page edge, gap between rows, heading to content, card to card, card to its text */
-  --pad: clamp(24px, 4.45vw, 64px);
+  --pad: max(clamp(24px, 4.45vw, 64px), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); /* never under a phone's notch */
   --gap-row: 40px;
   --gap-head: 12px;
   --gap-card: 16px;
@@ -334,9 +334,9 @@ html[data-cj-motion="reduce"]::view-transition-group(*), html[data-cj-motion="re
 .dots button:hover::before { background: rgb(255 255 255 / .7); }
 .dots button.on::before { width: 32px; background: rgb(255 255 255 / .32); }
 /* The bar filling up is the slideshow's clock: cards.js moves on when it ends */
-.dots button.on::after { content: ''; position: absolute; left: 3px; top: 8px; width: 32px; height: 8px; border-radius: 99px; background: var(--cj-cta-bg); animation: dotFill 8s linear forwards; }
+.dots button.on::after { content: ''; position: absolute; left: 3px; top: 8px; width: 32px; height: 8px; border-radius: 99px; background: var(--cj-cta-bg); transform-origin: left; animation: dotFill 8s linear forwards; }
 .is-paused .dots button.on::after, .hero:has(.slide-body :hover, .dots:hover, :focus-visible) .dots button.on::after { animation-play-state: paused; }
-@keyframes dotFill { from { clip-path: inset(0 100% 0 0 round 99px); } to { clip-path: inset(0 0 0 0 round 99px); } }
+@keyframes dotFill { from { transform: scaleX(0); } } /* a transform, so phones do no work for it */
 
 /* ---------- 6. Rows & cards ---------- */
 .rows { position: relative; z-index: 2; margin-top: 0; padding: 48px 0 24px; }
@@ -613,7 +613,7 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .cal-day { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; height: 82px; border-radius: 18px; background: var(--panel-bg); border: 1px solid var(--glass-line); transition: background .16s ease, border-color .16s ease; }
 .cal-day span { font-size: .8rem; font-weight: 600; color: var(--cj-muted); }
 .cal-day b { font-size: 1.42rem; font-weight: 700; letter-spacing: -.03em; line-height: 1.15; }
-.cal-day i { font: 700 .64rem/1 'Inter', sans-serif; color: var(--cj-accent); }
+.cal-day i { font: 700 .69rem/1 'Inter', sans-serif; color: var(--cj-accent); }
 .cal-day:hover { border-color: rgb(255 255 255 / .3); }
 .cal-day[aria-current] { background: var(--cj-cta-bg); border-color: var(--cj-cta-bg); color: var(--cj-cta-ink); }
 .cal-day[aria-current] span, .cal-day[aria-current] i { color: inherit; opacity: .7; }
@@ -694,7 +694,13 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .cj-top-btn svg { width: 18px; height: 18px; }
 
 /* ---------- 14. Small screens ---------- */
-@media (min-width: 2300px) { :root { --card-w: 240px; } .grid { grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); } }
+/* Large monitors and 4K screens: everything grows together. The slideshow itself keeps to the window's size. */
+@media (min-width: 2300px) {
+  :root { --z: 1.2; }
+  .cj-hdr, .slide-body, .dots, .rows, .b-page, .s-page, .person-page, .t-main, .t-body, .s-foot, .cj-top-btn, .cj-toast, .cb-dialog, .w-bar, .w-eps { zoom: var(--z); }
+  .b-page, .s-page, .person-page { min-height: calc(82vh / var(--z)); }
+}
+@media (min-width: 3000px) { :root { --z: 1.75; } }
 @media (max-width: 1080px) {
   .cj-nav-item { padding: 0 13px; }
   .cj-dock-genres, .cj-dock-genres + .cj-dock-sep { display: none; }
@@ -702,7 +708,7 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 @media (max-width: 860px) {
   :root { --above-nav: calc(84px + env(safe-area-inset-bottom, 0px)); } /* clears the menu bar at the bottom */
   .cj-ambient div { inset-inline: -75%; } /* on a tall screen the squeezed picture would show as stripes */
-  .cj-hdr, .cj-hdr.solid { padding: 14px 16px; }
+  .cj-hdr, .cj-hdr.solid { padding: 14px max(16px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px)); }
   .cj-hdr.solid .cb-mark { transform: none; }
   .cj-hdr .cj-nav-pill { display: none; }
   .cj-hdr-right { gap: 10px; }
@@ -747,6 +753,7 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
   .slide-bg { height: 100%; -webkit-mask-image: linear-gradient(#000 52%, transparent); mask-image: linear-gradient(#000 52%, transparent); }
   .slide-bg::after { background: linear-gradient(transparent 40%, rgb(0 0 0 / .34) 78%); }
   .slide-body { bottom: 104px; align-items: center; text-align: center; gap: 14px; }
+  .slide-body h2 { font-size: 1.95rem; -webkit-line-clamp: 3; }
   .slide-body h2.cj-hero-logo img { max-height: 112px; object-position: center bottom; }
   .cj-hero-meta { justify-content: center; font-size: 14px; }
   .cj-hero-meta > span + span::before { margin: 0 9px; }
@@ -774,10 +781,47 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
   .cal-day { height: 66px; border-radius: 13px; }
   .cal-day b { font-size: 1.12rem; }
   .cal-day span { font-size: .7rem; }
-  .cal-day i { font-size: .54rem; }
+  .cal-day i { font-size: .69rem; letter-spacing: -.03em; }
   .cal-list { grid-template-columns: 1fr; }
   .seg-b { padding: 0 11px; }
   .panel { padding: 20px; border-radius: 20px; }
   .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @keyframes sheetIn { from { transform: translateY(30px); opacity: 0; } }
+@media (max-width: 360px) { .cj-bigtabs { font-size: 29px; } }
+
+/* A phone on its side has little height: the menu moves up into the header and the slideshow gets compact */
+@media (max-height: 500px) and (orientation: landscape) {
+  :root { --above-nav: calc(14px + env(safe-area-inset-bottom, 0px)); --card-w: 128px; }
+  .cj-hdr, .cj-hdr.solid { padding-block: 8px; }
+  .hero { height: 100vh; height: 100svh; min-height: 0; }
+  .slide-bg { height: max(100%, 56.25vw); -webkit-mask-image: linear-gradient(#000 40%, transparent 98%); mask-image: linear-gradient(#000 40%, transparent 98%); }
+  .slide-bg::after { background: linear-gradient(90deg, rgb(0 0 0 / .5), rgb(0 0 0 / .26) 40%, transparent 66%); }
+  .slide-body { bottom: 28px; align-items: flex-start; text-align: left; gap: 10px; max-width: min(560px, 62vw); }
+  .slide-body h2 { font-size: 1.7rem; -webkit-line-clamp: 2; }
+  .slide-body h2.cj-hero-logo img { max-width: 40vw; max-height: 23vh; object-position: left bottom; }
+  .cj-hero-meta { justify-content: flex-start; font-size: 14px; }
+  .lede { font-size: 14px; line-height: 1.45; -webkit-line-clamp: 2; }
+  .slide-body .cta { justify-content: flex-start; }
+  .slide-body .sbtn, .cj-joined-pill { height: 44px; }
+  .dots { right: var(--pad); bottom: 38px; transform: none; }
+  .rows { padding-top: 16px; }
+  .rows-top, .b-page, .s-page, .person-page { padding-top: 80px; }
+  .b-page.has-hero { padding-top: 16px; }
+  .s-foot { padding-bottom: 44px; }
+}
+@media (max-height: 500px) and (max-width: 860px) and (orientation: landscape) {
+  .cj-dock-nav { top: calc(7px + env(safe-area-inset-top, 0px)); bottom: auto; width: min(350px, calc(100vw - 244px)); }
+  .cj-dock-nav :is(a, button), .cj-dock-nav .cj-nav-ind { height: 38px; }
+  .cj-hdr .s-settings-menu, .drop-menu, .pills .drop-menu { max-height: calc(100vh - 76px); max-height: calc(100svh - 76px); }
+}
+
+/* Fingers: room around small links and buttons, and fields iPhones do not zoom into (they do below 16px) */
+@media (pointer: coarse) {
+  body.site :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) { font-size: 16px; }
+  .cj-brand, .cj-row-link, .cj-see-all, .drop-btn, .l-up, #t-more, .t-genres a, .row-head > a, .b-subrow > a { position: relative; }
+  :is(.cj-brand, .cj-row-link, .cj-see-all, .drop-btn, .l-up, #t-more, .t-genres a, .row-head > a, .b-subrow > a)::after { content: ''; position: absolute; inset: -9px -5px; }
+  .dots { margin-bottom: -10px; }
+  .dots button, .dots button.on { height: 44px; padding: 0 5px; }
+  .dots button.on::after { left: 5px; top: 18px; }
+}

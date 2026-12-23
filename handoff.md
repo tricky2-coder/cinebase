@@ -85,17 +85,25 @@
   - TMDB calls use stale-while-revalidate with in-flight dedupe. Home sends the first rows and the rest load from `/rows` on scroll. CSS/JS carry `?v=<asset version>` (`services/asset-version.js`) and are cached for a year.
   - `db.js` skips table creation when `SCHEMA_VERSION` matches: **raise it whenever `init()` changes**.
   - `/api/anime/proxy` caches buffered video segments (`private, max-age=300`); poster cards use `loading="lazy" decoding="async"`.
-  - Avoided `content-visibility: auto` on `.row` / `.person-sect` so pill glows, hover pop-outs, and tab overshoot animations are never clipped.
+  - Avoided `content-visibility: auto` on `.row` / `.person-sect` so pill glows, hover pop-outs, and tab overshoot animations are never clipped. Tried again for rows far below the screen: 0.1 s less at the start on a slow phone, more work while scrolling, so left out.
+  - Never write `body:has(...)` or `html:has(...)`: browsers then restyle the whole page after every small change. The player page is marked with `body.is-watch` instead (`bodyClass` in `_head.ejs`).
+  - Endless animations only move or fade things (`transform`, `opacity`). The slideshow's bar used `clip-path` and alone kept a slow phone about 30% busy.
+  - Posters: phones with a 3x screen get twice the shown size (`sizes` in `_poster.ejs`). Slideshow and title pictures go by the screen's height on upright screens, because they are cropped there.
+- **Screen sizes:**
+  - Phones up to 600px, tablets up to 860px (menu at the bottom), desktop above. Section 14 of `cinejoy.css` holds the shared rules, `pages.css` those of its own pages.
+  - A phone on its side (`max-height: 500px` and landscape): the menu moves into the header and the slideshow and title page become compact.
+  - From 2300px everything grows with `zoom: var(--z)` (1.2, from 3000px 1.75). Something placed with `position: fixed` from script has to divide by `--z`, as the pop-up in `cards.js` does.
+  - `pointer: coarse` gives small links a larger tap area and fields 16px text (iPhones zoom in below that).
 - **Look:**
   - Styles load in this order: `site.css`, `anime.css`, `cinejoy.css` (tokens, themes, header, slideshow, cards), `pages.css` (title, player, lists), `christmas.css` (only while Christmas mode is on).
-  - Scripts: `boot.js` applies the saved theme before first paint, `cinejoy.js` runs the artwork background and header, `cards.js` the slideshow and the Continue Watching pop-up, `browse.js` the filters, `pages.js` title pages, player page, lists and history editing, `party.js` watch parties, `site.js` the player engines.
+  - Scripts: `boot.js` applies the saved theme before first paint, `cinejoy.js` runs the artwork background and header, `cards.js` the slideshow and the Continue Watching pop-up, `browse.js` the filters, `pages.js` title pages, player page, lists and history editing, `party.js` watch parties, `site.js` what every page shares, `player.js` the player engines (player page only).
   - Page changes cross-fade and the menu pill glides to the new item (`@view-transition`). The browser takes its picture at the first paint, so `_head.ejs` holds that back until `#cj-menu-end` is there (`rel="expect"`) and `boot.js` places the pill on `pagereveal`. Anything wider than the screen makes phones cancel the animation.
   - A theme sets `--hue`, `--cj-accent` and `--cj-bg`. Midnight shows the artwork's own colours; the other four recolour it.
   - Christmas mode: admins switch it for the whole site in `/settings` (`app_settings` table); each viewer can turn the effects off for their device.
 - **Watch party (`routes/party.js`, `services/party.js`, `public/js/party.js`):**
   - Serverless hosting has no lasting connections, so a party is one row in `parties` that every viewer reads every 2 seconds through `POST /api/party/:code/sync`. The same call carries what the viewer did. An action holds the whole state (position, playing), so the last one wins.
   - `/party/:code` is the invite link; `/watch/...?party=<code>` joins and `?party=new` starts one. Unused parties are deleted after a day.
-  - Only two players take commands: P-Stream (`postMessage` with `{ type: 'pstream', command, value }`, see e.pee.st/docs) and our Artplayer. Vidy and the others do not, so joining moves the viewer to Server 1 for that visit. `window.cbPlayer` in `site.js` is the only connection between the player and `party.js`.
+  - Only two players take commands: P-Stream (`postMessage` with `{ type: 'pstream', command, value }`, see e.pee.st/docs) and our Artplayer. Vidy and the others do not, so joining moves the viewer to Server 1 for that visit. `window.cbPlayer` in `player.js` is the only connection between the player and `party.js`.
   - `engaged` in `party.js` means the player has caught up with the party. Only then does a change in it count as the viewer's doing; players start, pause and jump by themselves while loading.
   - After an episode change the clock waits (`at` is empty) until everyone has loaded, at most 12 seconds once somebody has.
   - P-Stream checks that a person is watching and sometimes refuses to start. Never retry that automatically: the viewer gets "Try again" and "Use Artplayer".

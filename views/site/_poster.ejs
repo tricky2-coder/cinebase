@@ -1,13 +1,14 @@
-<%# c: title · en/jp: anime names for the language switch. The picture (sharp on any screen) and what shows when you point at it. %>
+<%# c: title · en/jp: anime names for the language switch. The picture and what shows when you point at it.
+    Phones with a very fine screen get twice the poster's size, not three times: nobody sees the difference, and it is half the download. %>
 <%
   const p = c.poster_url;
   const set = !p ? '' : p.includes('/t/p/')
-    ? [342, 500, 780].map(w => `${p.replace(/\/t\/p\/\w+\//, `/t/p/w${w}/`)} ${w}w`).join(', ')
+    ? [185, 342, 500, 780].map(w => `${p.replace(/\/t\/p\/\w+\//, `/t/p/w${w}/`)} ${w}w`).join(', ')
     : !p.includes('/cover/medium/') || c.poster_large === p ? '' // AniList: 230 wide, usually with a 460 one next to it (cinejoy.js drops a missing one)
     : `${p} 230w, ${c.poster_large || p.replace('/cover/medium/', '/cover/large/')} 460w`;
 %>
 <div class="poster">
-  <% if (p) { %><img src="<%= p %>"<% if (set) { %> srcset="<%= set %>" sizes="auto, (max-width: 600px) 46vw, 240px"<% } %> alt="" loading="lazy" decoding="async"><% } else { %><div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div><% } %>
+  <% if (p) { %><img src="<%= p %>"<% if (set) { %> srcset="<%= set %>" sizes="<%= p.includes('/t/p/') ? '(max-width: 600px) and (min-resolution: 2.5dppx) 26vw, (max-width: 600px) 40vw, (min-width: 3000px) 360px, 240px' : 'auto, (max-width: 600px) 46vw, 240px' %>"<% } %> alt="" loading="lazy" decoding="async"><% } else { %><div class="poster-fb" style="--h:<%= (c.id * 47) % 360 %>"><span><%= c.title %></span></div><% } %>
   <% if (c.plex_rating_key) { %><span class="p-plex" title="On your Plex">▶</span><% } %>
   <span class="p-hover" aria-hidden="true">
     <span class="p-play"><%- icon('play') %></span>

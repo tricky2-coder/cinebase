@@ -84,16 +84,18 @@
       card.classList.add('pv-open');
       const href = card.getAttribute('href') || '/';
       const poster = card.querySelector('.poster') || card;
-      const pr = poster.getBoundingClientRect();
+      const z = Number(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1; // large screens are zoomed (cinejoy.css)
+      const box = poster.getBoundingClientRect(), pr = { left: box.left / z, top: box.top / z, width: box.width / z, height: box.height / z };
 
       // Always open as a sleek HORIZONTAL landscape card (16:9 media + compact action row)
       const width = Math.min(Math.max(pr.width * 1.95, 320), 400);
       const estHeight = Math.round(width * 0.5625) + 92;
-      const left = Math.min(Math.max(pr.left + pr.width / 2 - width / 2, 12), innerWidth - width - 12);
-      const top = Math.min(Math.max(pr.top + pr.height / 2 - estHeight / 2, 76), innerHeight - estHeight - 12);
+      const left = Math.min(Math.max(pr.left + pr.width / 2 - width / 2, 12), innerWidth / z - width - 12);
+      const top = Math.min(Math.max(pr.top + pr.height / 2 - estHeight / 2, 76), innerHeight / z - estHeight - 12);
 
       pv = mk('div', 'pv');
       pv._card = card;
+      pv.style.zoom = z;
       pv.style.width = `${width}px`;
       pv.style.left = `${left}px`;
       pv.style.top = `${top}px`;

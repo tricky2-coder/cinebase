@@ -215,7 +215,7 @@ struct AppPlayer: UIViewControllerRepresentable {
         init(_ model: PlayerModel) { self.model = model }
 
         /// Picture in picture goes on from this screen; closing it would end the film
-        func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(_ c: AVPlayerViewController) -> Bool { false }
+        nonisolated func playerViewControllerShouldAutomaticallyDismissAtPictureInPictureStart(_ c: AVPlayerViewController) -> Bool { false }
 
         /// Our button comes and goes with a tap, like the system's. It sits below the volume, where the system has nothing.
         func attach(to c: AVPlayerViewController) {

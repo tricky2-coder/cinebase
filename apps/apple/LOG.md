@@ -56,3 +56,11 @@ Kept while building. Newest facts are at the bottom of each part.
 | Apple TV: after choosing another season the old episodes stayed for a moment and would have started in the wrong season | Reading the code | They go away at once |
 | The sign-in screen promised that an email address works; the server only knows usernames | Reading the code | It says "Username" |
 | An invite link to a watch party cancelled its own opening, so joining would have failed | Reading the code | Opening it no longer depends on the link that is being cleared; tested with two viewers |
+| Apple TV: every button that was not selected was a green shape without readable text | First screenshots | Own button style: white text on glass, all white when pointed at |
+| Apple TV: "down" from the menu landed on "next title" instead of Play, and the artwork could change while somebody was about to press Play | First screenshots | Play comes first; the artwork waits while a button is selected |
+| Apple TV: the player test passed without ever opening the player | First screenshots | The test checks that the player opens and closes |
+| iPad and iPhone: two close buttons on top of each other in the player | First screenshots | Only the system's; subtitles, episodes and watch party share one button below the volume |
+| Picture in picture would have closed the player, and with it the film | Reading the code | The player stays open behind it |
+| iPad on its side opened with the sidebar, so the artwork was not full-screen | First screenshots | The menu is on top; the sidebar opens with one tap |
+| iPhone: the poster behind the title logo showed the title a second time | First screenshots | The server also sends posters without lettering |
+| iPhone: "PG-13" was cut off to "PG-…"; a single profile stood on the left | First screenshots | Both fixed |

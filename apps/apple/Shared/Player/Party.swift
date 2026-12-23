@@ -75,7 +75,7 @@ final class Party {
     // MARK: Invites
 
     /// The code in an invite link, or a code typed by hand
-    static func code(in text: String) -> String? {
+    nonisolated static func code(in text: String) -> String? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let last = t.range(of: "party/").map { String(t[$0.upperBound...].prefix(10)) } ?? t
         return last.range(of: "^[a-z2-9]{10}$", options: .regularExpression) == nil ? nil : last

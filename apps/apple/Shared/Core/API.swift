@@ -91,8 +91,8 @@ final class API: @unchecked Sendable {
 
     // MARK: Asking
 
-    func get<T: Decodable>(_ path: String, _ query: [String: String] = [:], fresh: Bool = false) async throws -> T {
-        try await call("GET", path, query: query, fresh: fresh)
+    func get<T: Decodable>(_ path: String, _ query: [String: String] = [:], fresh: Bool = false, patience: Double? = nil) async throws -> T {
+        try await call("GET", path, query: query, fresh: fresh, patience: patience)
     }
 
     /// Changes something and reads the answer
@@ -104,13 +104,13 @@ final class API: @unchecked Sendable {
         _ = try await data(method, path, query: query, body: body)
     }
 
-    func call<T: Decodable>(_ method: String, _ path: String, query: [String: String] = [:], body: [String: JSON]? = nil, signed: Bool = true, fresh: Bool = false) async throws -> T {
-        let data = try await data(method, path, query: query, body: body, signed: signed, fresh: fresh)
+    func call<T: Decodable>(_ method: String, _ path: String, query: [String: String] = [:], body: [String: JSON]? = nil, signed: Bool = true, fresh: Bool = false, patience: Double? = nil) async throws -> T {
+        let data = try await data(method, path, query: query, body: body, signed: signed, fresh: fresh, patience: patience)
         do { return try JSONDecoder().decode(T.self, from: data) }
         catch { throw APIError(kind: .server, message: "Something went wrong. Please try again.") }
     }
 
-    func data(_ method: String, _ path: String, query: [String: String] = [:], body: [String: JSON]? = nil, signed: Bool = true, fresh: Bool = false) async throws -> Data {
+    func data(_ method: String, _ path: String, query: [String: String] = [:], body: [String: JSON]? = nil, signed: Bool = true, fresh: Bool = false, patience: Double? = nil) async throws -> Data {
         var parts = URLComponents(url: server.appending(path: "api/v1/" + path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
         // A plus sign in an address means a space to the server
@@ -119,6 +119,7 @@ final class API: @unchecked Sendable {
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if fresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        if let patience { request.timeoutInterval = patience }
         if let body {
             request.httpBody = try JSONEncoder().encode(body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

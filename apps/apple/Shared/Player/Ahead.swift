@@ -6,44 +6,58 @@ import Foundation
 final class Ahead {
     static let shared = Ahead()
 
-    struct Question: Hashable, Sendable { let path: String, query: [String: String] }
+    /// patience: how many seconds the answer may take
+    struct Question: Hashable, Sendable { let path: String, query: [String: String]; var patience = 25.0 }
     struct Answer: Sendable { let streams: Streams, at: Date }
 
     /// The links in an answer last about two hours. This is short, because a better one may have turned up
     static let fresh = 600.0
     private var answers: [Question: Answer] = [:]
     private var asking: [Question: Task<Answer, Error>] = [:]
+    /// The server had nothing. Asked again a moment later, because now somebody pressed Play, it would only cost time
+    private var nothing: [Question: Date] = [:]
+    private static let none = APIError(kind: .server, message: "No stream was found for this right now.")
     private let load: @Sendable (Question) async throws -> Streams
 
     /// Always fresh: the system would keep answers as well, and then nobody knows how old the links in them are
-    init(load: @escaping @Sendable (Question) async throws -> Streams = { try await API.shared.get($0.path, $0.query, fresh: true) }) { self.load = load }
+    init(load: @escaping @Sendable (Question) async throws -> Streams = { try await API.shared.get($0.path, $0.query, fresh: true, patience: $0.patience) }) { self.load = load }
 
     /// Never an answer without streams: then it throws. Whoever asks while the same question is on its way waits for that answer.
     func ask(_ q: Question, again: Bool = false) async throws -> Answer {
-        if !again, let a = answers[q], a.at.timeIntervalSinceNow > -Self.fresh { return a }
+        if !again, has(q), let a = answers[q] { return a }
+        if !again, let t = nothing[q], t.timeIntervalSinceNow > -90 { throw Self.none }
         if let running = asking[q] { return try await running.value }
         let task = Task { [load] in
             let s = try await load(q)
-            if s.sources.isEmpty { throw APIError(kind: .server, message: "No stream was found for this right now.") }
+            if s.sources.isEmpty { throw Self.none }
             return Answer(streams: s, at: .now)
         }
         asking[q] = task
         defer { if asking[q] == task { asking[q] = nil } }
-        let a = try await task.value
-        guard asking[q] == task else { return a } // forgotten meanwhile: another person is watching now
-        if answers.count > 20 { answers = answers.filter { $0.value.at.timeIntervalSinceNow > -Self.fresh } }
-        answers[q] = a
-        return a
+        do {
+            let a = try await task.value
+            guard asking[q] == task else { return a } // forgotten meanwhile: another person is watching now
+            if answers.count > 20 { answers = answers.filter { has($0.key) } }
+            answers[q] = a; nothing[q] = nil
+            return a
+        } catch {
+            if asking[q] == task, (error as? APIError)?.kind == .server { nothing[q] = .now }
+            throw error
+        }
     }
+    func has(_ q: Question) -> Bool { answers[q].map { $0.at.timeIntervalSinceNow > -Self.fresh } ?? false }
 
+    /// The quick question first. When it brings nothing, `all` sources are asked, which takes half a minute.
     /// Not more than two at a time: somebody who walks from title to title should not keep the server busy
-    func prepare(_ q: Question) {
+    func getReady(_ q: Question, _ all: Question?) async {
         guard asking.count < 2 else { return }
-        Task { _ = try? await ask(q) }
+        do { _ = try await ask(q) } catch {
+            if let all, !Task.isCancelled, (error as? APIError)?.kind == .server { _ = try? await ask(all) }
+        }
     }
 
     /// Another person, or another server
-    func forget() { asking.values.forEach { $0.cancel() }; asking = [:]; answers = [:] }
+    func forget() { asking.values.forEach { $0.cancel() }; asking = [:]; answers = [:]; nothing = [:] }
 }
 
 extension TitlePage {
@@ -63,6 +77,12 @@ extension TitlePage {
         }
         q["season"] = String(season); q["episode"] = String(episode)
         return .init(path: "streams/media", query: q)
+    }
+    /// The same from all sources together, for titles the quick one doesn't know. Nil for anime, where they are few and always asked
+    func allStreams(_ season: Int, _ episode: Int) -> Ahead.Question? {
+        guard anilistID == nil else { return nil }
+        let q = streams(season, episode, dub: false)
+        return .init(path: q.path, query: q.query.merging(["all": "1"]) { $1 }, patience: 65)
     }
 }
 

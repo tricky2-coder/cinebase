@@ -388,14 +388,20 @@ struct Streams: Decodable, Sendable {
         let url: String, direct: String?, needsProxy: Bool, label: String
         /// "1080p", or nil when nobody said
         let quality: String?
+        /// The same stream at its own host, and the headers that host wants to see. Without it the video goes through a small
+        /// server, which is slower and may only pass on a few films a month
+        let own: String?, headers: [String: String]
         init(from decoder: Decoder) throws {
             let f = try Fields(decoder)
             url = f.text("url") ?? ""; direct = f.text("directUrl"); needsProxy = f.flag("hasReferer")
             label = f.text("label") ?? f.text("quality") ?? "Auto"
             quality = f.text("quality").flatMap { $0.range(of: #"^\d{3,4}p$"#, options: .regularExpression) == nil ? nil : $0 }
+            let at: Own? = f.object("withHeaders")
+            own = at?.url; headers = at?.headers ?? [:]
             guard !url.isEmpty else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "No address")) }
         }
     }
+    private struct Own: Decodable { let url: String, headers: [String: String] }
     struct Subtitle: Decodable, Hashable, Identifiable, Sendable {
         let url: String, name: String, isDefault: Bool
         var id: String { url }

@@ -53,7 +53,7 @@ struct TitleView: View {
             _ = await (a, b)
             // Whoever stays here a moment is likely to press Play. Then the film starts at once
             try? await Task.sleep(for: .seconds(1))
-            if !Task.isCancelled { getReady() }
+            if !Task.isCancelled { await getReady() }
         }
         .task { if !isOpen { try? await Task.sleep(for: .milliseconds(550)); isOpen = true } }
         .onChange(of: session.changes) { Task { await loadState() } }
@@ -61,10 +61,10 @@ struct TitleView: View {
         .accessibilityIdentifier("title")
     }
 
-    private func getReady() {
+    private func getReady() async {
         guard preferences.player != .web, let p = page.value else { return }
         let at = p.place(progress)
-        Ahead.shared.prepare(p.streams(at.season, at.episode, dub: preferences.dub))
+        await Ahead.shared.getReady(p.streams(at.season, at.episode, dub: preferences.dub), p.allStreams(at.season, at.episode))
     }
 
     private func loadState() async {

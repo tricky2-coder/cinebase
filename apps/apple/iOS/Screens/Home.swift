@@ -36,7 +36,20 @@ struct HomeView: View {
         .topShade(scrolled)
         .task { await model.load() }
         .onChange(of: session.changes) { Task { await model.refreshPersonal() } }
+        .task(id: model.watching.first) { await getReady() }
         .accessibilityIdentifier("home")
+    }
+}
+
+private extension HomeView {
+    /// Whoever opens the app often goes on with what they watched last. Then its links are here already, and a film server
+    /// that had fallen asleep is awake
+    func getReady() async {
+        guard preferences.player != .web, let w = model.watching.first, let path = Catalogue.titlePath(w.card.href) else { return }
+        try? await Task.sleep(for: .seconds(2))
+        guard !Task.isCancelled, let p: TitlePage = try? await API.shared.get(path) else { return }
+        let e = w.episode ?? 1
+        await Ahead.shared.getReady(p.streams(p.season(ofEpisode: e, given: w.season ?? 1), e, dub: preferences.dub), nil)
     }
 }
 

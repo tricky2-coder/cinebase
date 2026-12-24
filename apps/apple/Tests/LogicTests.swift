@@ -153,7 +153,7 @@ final class LogicTests: XCTestCase {
     @MainActor func testStreamsAreAskedForOnce() async throws {
         let server = Server([try streams("1080p"), try streams("720p")]), ahead = Ahead { _ in try await server.answer() }, film = Ahead.Question(path: "streams/media", query: ["tmdbId": "1"])
         // The page asked, and Play is pressed while the answer is on its way
-        ahead.prepare(film); try await Task.sleep(for: .milliseconds(20))
+        Task { await ahead.getReady(film, nil) }; try await Task.sleep(for: .milliseconds(20))
         let first = try await ahead.ask(film); var asked = await server.times
         XCTAssertEqual(first.streams.sources.first?.quality, "1080p"); XCTAssertEqual(asked, 1)
         _ = try await ahead.ask(film); asked = await server.times; XCTAssertEqual(asked, 1, "the answer was not kept")
@@ -162,10 +162,25 @@ final class LogicTests: XCTestCase {
         let kept = try await ahead.ask(film); asked = await server.times; XCTAssertEqual(kept.streams.sources.first?.quality, "720p"); XCTAssertEqual(asked, 2)
         ahead.forget(); _ = try await ahead.ask(film); asked = await server.times; XCTAssertEqual(asked, 3, "somebody else is watching now")
     }
-    @MainActor func testNoStreamsIsNotKept() async throws {
+    @MainActor func testNoStreamsIsAskedAgainOnlyOnPurpose() async throws {
         let server = Server([try streams(), try streams("720p")]), ahead = Ahead { _ in try await server.answer() }, film = Ahead.Question(path: "streams/media", query: [:])
-        do { _ = try await ahead.ask(film); XCTFail("nothing to play is an error") } catch {}
-        let a = try await ahead.ask(film); XCTAssertEqual(a.streams.sources.count, 1)
+        for _ in 0..<2 { do { _ = try await ahead.ask(film); XCTFail("nothing to play is an error") } catch {} }
+        var asked = await server.times; XCTAssertEqual(asked, 1, "a moment later the answer is still the same"); XCTAssertFalse(ahead.has(film))
+        let a = try await ahead.ask(film, again: true); asked = await server.times; XCTAssertEqual(a.streams.sources.count, 1); XCTAssertEqual(asked, 2); XCTAssertTrue(ahead.has(film))
+    }
+    /// The page of a rare film: the quick source has nothing, so all of them are asked while somebody still reads
+    @MainActor func testAllSourcesAreAskedWhenTheQuickOneHasNothing() async throws {
+        let none = try streams(), some = try streams("576p"), ahead = Ahead { $0.query["all"] == "1" ? some : none }
+        let film = Ahead.Question(path: "streams/media", query: ["tmdbId": "1"]), all = Ahead.Question(path: "streams/media", query: ["tmdbId": "1", "all": "1"], patience: 65)
+        await ahead.getReady(film, nil); XCTAssertFalse(ahead.has(all))
+        await ahead.getReady(film, all); XCTAssertFalse(ahead.has(film)); XCTAssertTrue(ahead.has(all))
+        // Without a connection that would be pointless
+        let offline = Ahead { q in if q == all { XCTFail("asked without a connection") }; throw APIError(kind: .offline, message: "") }
+        await offline.getReady(film, all)
+    }
+    func testStreamsWithHeaders() throws {
+        let s = try JSONDecoder().decode(Streams.self, from: Data(#"{"sources":[{"url":"/proxy","hasReferer":true,"withHeaders":{"url":"https://a.example/x.m3u8","headers":{"Referer":"https://b.example/"}}},{"url":"/y","directUrl":"https://c.example/y.m3u8","hasReferer":false,"withHeaders":null}]}"#.utf8)).sources
+        XCTAssertEqual(s.first?.own, "https://a.example/x.m3u8"); XCTAssertEqual(s.first?.headers, ["Referer": "https://b.example/"]); XCTAssertNil(s.last?.own); XCTAssertEqual(s.last?.direct, "https://c.example/y.m3u8")
     }
     func testQualities() throws {
         let s = try streams("1080p", "Auto", "720p"); XCTAssertEqual(s.sources.map(\.quality), ["1080p", nil, "720p"])
@@ -193,6 +208,7 @@ final class LogicTests: XCTestCase {
         func at(_ s: Int, _ e: Int) throws -> TitleState.Progress { try JSONDecoder().decode(TitleState.Progress.self, from: Data(#"{"s":\#(s),"e":\#(e),"t":60,"d":600}"#.utf8)) }
         let show = try page(#"[{"n":0,"name":"Specials","episodes":3},{"n":1,"name":"Season 1","episodes":8}]"#, "/tv/7")
         XCTAssertTrue(show.place(nil) == (1, 1)); XCTAssertTrue(show.place(try at(2, 5)) == (2, 5))
+        XCTAssertEqual(show.allStreams(2, 5)?.query["all"], "1"); XCTAssertEqual(show.allStreams(2, 5)?.query["tmdbId"], "7")
         let q = show.streams(2, 5, dub: false); XCTAssertEqual(q.path, "streams/media"); XCTAssertEqual(q.query, ["title": "X", "type": "Series", "year": "2011", "tmdbId": "7", "season": "2", "episode": "5"])
     }
     func testPlainText() { XCTAssertEqual(PersonPage.plain("<p>One &amp; two</p><ul><li>Three</li></ul>"), "One & two\n\n• Three") }

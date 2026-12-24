@@ -85,10 +85,12 @@ struct PlayerBody: View {
             }
             Spacer()
             if case .web = model.phase {
+                if model.isReadyInApp { Button("App player is ready") { model.useApp() }.buttonStyle(MainButton()).transition(.opacity) }
                 if let n = model.next { RoundButton(icon: "forward.end.fill", label: "Next episode", size: 42) { model.play(n.s, n.e) } }
                 servers
             }
         }
+        .animation(.easeOut(duration: 0.2), value: model.isReadyInApp)
     }
 
     private var servers: some View {
@@ -146,6 +148,8 @@ struct FindingView: View {
                     Text(model.title.isEmpty ? "Getting ready…" : model.title).font(.title3.weight(.semibold))
                     Text(model.subtitleLine ?? "Looking for the best stream").font(.subheadline).foregroundStyle(Color.muted)
                 }.multilineTextAlignment(.center)
+                Text(model.asksAll ? "Asking all sources. This can take up to a minute." : "After a quiet time the film server needs about 15 seconds to wake up.")
+                    .font(.footnote).foregroundStyle(Color.muted).multilineTextAlignment(.center).opacity(takesLong || model.asksAll ? 1 : 0).accessibilityHidden(!takesLong && !model.asksAll)
                 // Most films start within seconds: until then this would only flash by. Its place is kept, so that nothing moves
                 Button("Use the web player") { model.useWeb() }.buttonStyle(MainButton(filled: false))
                     .opacity(offersWeb ? 1 : 0).allowsHitTesting(offersWeb).accessibilityHidden(!offersWeb)
@@ -154,7 +158,7 @@ struct FindingView: View {
         .animation(.easeOut(duration: 0.3), value: offersWeb)
         .task(id: "\(model.season) \(model.episode)") { takesLong = false; try? await Task.sleep(for: .seconds(6)); if !Task.isCancelled { takesLong = true } }
     }
-    private var offersWeb: Bool { takesLong && !model.webOptions.isEmpty && preferences.player != .app }
+    private var offersWeb: Bool { (takesLong || model.asksAll) && !model.webOptions.isEmpty && preferences.player != .app }
 }
 
 /// Who paused, who joined, whom everybody waits for

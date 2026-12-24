@@ -1,8 +1,10 @@
 # CineBase – Project & Engineering Handoff
 
-> **Branch Status (23 December 2026):** This is `ios-ipad-and-apple-tv`, the branch of the iPhone, iPad and Apple TV app. Website deployments run from `main`, which is kept in sync with `all-ui-fixes` and `redirect-fix`. The Android apps are on `android-app` and `tv-and-android-app`. The app branches are kept separate on purpose.
+> **Status on 24 December 2026:** This is `ios-ipad-and-apple-tv`, the branch of the iPhone, iPad and Apple TV app. **Work on the app is paused until the owner asks**; it will be built by hand on a Mac. The Android apps are on `android-app` and `tv-and-android-app`. The app branches are kept separate on purpose.
 >
-> **Not merged:** `main` has 9 commits that this branch lacks. They only change the website and server; `main`'s own `handoff.md` describes them. A trial merge conflicts in `middleware/rate-limits.js` and `routes/auth.js`. `routes/api-v1.js` was the same on both.
+> **Read `handoff.md` on `all-ui-fixes` first** (section 0: where everything stands, what is open, what the owner wants). The app talks to https://cinebase-ui.vercel.app, which runs from `all-ui-fixes`. The copies of `routes/` and `services/` on this branch are older and not what the app gets.
+>
+> **Not merged:** `all-ui-fixes` has more than ten commits that this branch lacks. They only change the website and server. A trial merge conflicts in `handoff.md`, `middleware/rate-limits.js`, `routes/api-v1.js` and `routes/auth.js`.
 
 ---
 
@@ -27,8 +29,9 @@
 | `TMDB_API_KEY` | Enables TMDB home rows, discover, search, trailers, cast & `/person/:id` |
 | `OMDB_API_KEY` | Used by `scripts/import-omdb.js` |
 | `PLEX_URL` / `PLEX_TOKEN` | Optional Plex server integration + `/media/plex-art` proxy |
-| `STREAM_API_URL` | Comma-separated Stremio-compatible addons (e.g. NuvioStreamsAddon, WebStreamr) used by `services/media-streams.js` |
-| `ANIVEXA_URL` / `ANIME_API_URL` | Anime HLS API instances (`services/anivexa.js`) |
+| `KARI_API_URL` | **The stream source in use** for films, shows and anime. The working version of its code is on `all-ui-fixes` |
+| `STREAM_API_URL` | Optional, not needed with Kari. Comma-separated Stremio-compatible addons used by `services/media-streams.js` |
+| `ANIVEXA_URL` / `ANIME_API_URL` | Optional, not needed with Kari. Anime HLS APIs (`services/anivexa.js`) |
 | `VIDSRC_DOMAINS` / `VIDSRC_SANDBOX` / `VIDY` | Fallback iframe player mirrors (`services/vidsrc.js`) |
 
 ---
@@ -128,8 +131,8 @@ SwiftUI, iOS/iPadOS/tvOS 18 or newer. Priority: iPad first, then iPhone; Apple T
 
 ---
 
-## 7. Known Problems on the Live Site (checked 23 December 2026)
-- **Anime Servers 2 to 11 and Artplayer failed** for everything tried. Servers 2 to 11 share `ANIVEXA_URL`, so one cause is likely; Artplayer for films depends mainly on `STREAM_API_URL`. Look for "Anime watch error" and "Media watch error" in the Vercel logs. Vidy and Server 1 load.
+## 7. Known Problems on the Live Site
+- **Solved on cinebase-ui: Anime Servers 2 to 11 and Artplayer failed.** `ANIVEXA_URL` and `STREAM_API_URL` are not missing: Kari replaces them. The website's Kari code had faults, fixed in `a7ff59a` on `all-ui-fixes` (section 4a of the `handoff.md` there). The owner has since played a title on cinebase-ui with Artplayer. **Not tried yet: the same in this app.** It needs no new build for that.
 - **`vidsrc.cc` is down** (error 522). It is in `DEFAULT_DOMAINS` in `services/vidsrc.js` and in `.env.example`.
 - **2Embed may refuse to play** inside the sandbox the site puts around players. From reading its page, not tested.
 
@@ -138,6 +141,6 @@ SwiftUI, iOS/iPadOS/tvOS 18 or newer. Priority: iPad first, then iPhone; Apple T
 ## 8. Next Steps
 1. **Real iPad:** play a film with sound, use the player's menu, turn the iPad, go back from a title far down in Movies. Only signing in and scrolling Home were checked there.
 2. **iOS 26:** test the newest app code on iPhone and iPad.
-3. **Live servers:** needs somebody with access to the Vercel project, see section 7.
-4. **Merge `main` into this branch** when wanted, and run both the API checks and the app's tests afterwards.
+3. **Kari in the app:** play a film and an anime episode, now that the server is fixed. The app itself needs no access to Vercel. If nothing plays, look for "Kari error" in the Vercel logs; a teammate has access.
+4. **Merge `all-ui-fixes` into this branch** when wanted, and run both the API checks and the app's tests afterwards.
 5. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.

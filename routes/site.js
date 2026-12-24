@@ -454,10 +454,10 @@ router.get('/api/skip', async (req, res) => {
   }
 });
 
-// A player tells how much video it got through Kari
+// A player tells how much video it got through Kari, and hears whether it can go on like that
 router.post('/api/kari/data', async (req, res) => {
   await kariData.add(req.body?.mb).catch(e => console.error('Kari data:', e.message));
-  res.status(204).end();
+  res.set('Cache-Control', 'no-store').json({ mode: await kariData.mode() });
 });
 
 // Admin-only provider health & circuit-breaker diagnostics

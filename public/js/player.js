@@ -323,7 +323,6 @@
             ...(film && HURRY)
           });
           let plays = false, refused = 0;
-          hls.on(window.Hls.Events.FRAG_LOADED, (_, { frag }) => { if (throughKari(frag.url)) countKari(frag.stats?.total); });
           // Usually up to 60 MB are loaded ahead, however short somebody looks. Through Kari only the next half minute is.
           hls.on(window.Hls.Events.MANIFEST_LOADING, (_, { url }) => {
             hls.config.maxBufferSize = throughKari(url) ? 0 : window.Hls.DefaultConfig.maxBufferSize;
@@ -361,12 +360,10 @@
             try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
             const isAutoPref = saved.trim().toLowerCase() === 'auto';
             const targetH = parseQualityHeight(saved) || 1080;
-            const saves = kariVideo === 'small' && !parseQualityHeight(saved) && throughKari(candidateUrls[attemptIdx]);
 
             let bestIdx = -1;
-            if (saves) { // the largest that is not larger than 720p
-              const all = levels.map((lvl, idx) => ({ idx, h: levelHeight(lvl), bw: Number(lvl.bitrate) || 0 })).sort((a, b) => b.h - a.h || a.bw - b.bw);
-              bestIdx = (all.find(x => x.h > 0 && x.h <= 720) || all.at(-1)).idx;
+            if (kariVideo === 'small' && !parseQualityHeight(saved) && throughKari(candidateUrls[attemptIdx])) {
+              bestIdx = smallLevel(levels);
             } else if (!isAutoPref) {
               // Exact saved height -> closest >= 720 (preferring 1080 then 720) -> highest height/bitrate (never default to 360p)
               const indexed = levels.map((lvl, idx) => ({
@@ -441,9 +438,11 @@
               hls.startLoad();
               return;
             }
-            if (!errData || !broken(errData)) return;
+            if (errData && broken(errData)) goOn(errData);
+          });
+          function goOn(errData) { // with the next stream
             film?.failed(candidateUrls[attemptIdx]);
-            attemptIdx++;
+            do attemptIdx++; while (kariVideo === 'none' && throughKari(candidateUrls[attemptIdx]));
             if (attemptIdx < candidateUrls.length) {
               plays = false;
               refused = 0;
@@ -455,6 +454,16 @@
             }
             try { hls.destroy(); } catch {}
             onFatalError(errData);
+          }
+          // Video through Kari is counted. When its data for this month gets tight while something plays, that goes on in
+          // a smaller size, and at the end with another stream.
+          hls.on(window.Hls.Events.FRAG_LOADED, async (_, { frag }) => {
+            if (!throughKari(frag.url)) return;
+            const before = kariVideo;
+            await countKari(frag.stats?.total);
+            if (kariVideo === before || art.hls !== hls || art.isDestroy || !throughKari(candidateUrls[attemptIdx])) return;
+            if (kariVideo === 'none') goOn(new Error(USED_UP));
+            else if (kariVideo === 'small' && !parseQualityHeight(savedQuality())) hls.loadLevel = smallLevel(hls.levels);
           });
 
           hls.loadSource(m3u8Url);
@@ -1665,20 +1674,30 @@
 
     const KARI_API_URL = (player.dataset.kariUrl || '').trim().replace(/\/+$/, '');
     // Video through Kari costs Kari's data, and there are only 5 GB a month: see services/kari-data.js
-    const kariVideo = player.dataset.kariVideo || 'full';
+    let kariVideo = player.dataset.kariVideo || 'full';
     const throughKari = address => /^https?:\/\/[^/]+\/api\/proxy\?/.test(address || '');
     const isBlocked = s => kariVideo === 'none' && !isFree(s) && !s.straight && throughKari(s.url);
     const NOT_PLAYING = "This server isn't playing right now. Please try another server.";
     const USED_UP = 'The film server has used up its data for this month. Please try another server.';
     const notPlaying = err => (err?.message === USED_UP ? USED_UP : NOT_PLAYING);
+    const smallLevel = levels => { // the largest of those with 720p or less
+      const all = levels.map((lvl, idx) => ({ idx, h: levelHeight(lvl), bw: Number(lvl.bitrate) || 0 }));
+      const fits = all.filter(x => x.h > 0 && x.h <= 720).sort((a, b) => b.h - a.h || a.bw - b.bw);
+      return (fits[0] || all.sort((a, b) => a.h - b.h || a.bw - b.bw)[0]).idx;
+    };
     let kariBytes = 0;
-    const tellKari = least => {
+    async function tellKari(least) {
       const mb = Math.floor(kariBytes / 1e6);
       if (mb < least) return;
       kariBytes -= mb * 1e6;
-      navigator.sendBeacon?.('/api/kari/data', new Blob([JSON.stringify({ mb })], { type: 'application/json' }));
-    };
-    const countKari = bytes => { kariBytes += Number(bytes) || 0; tellKari(20); };
+      try {
+        const res = await fetch('/api/kari/data', {
+          method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mb })
+        });
+        kariVideo = (await res.json()).mode || kariVideo;
+      } catch {} // the film matters more
+    }
+    const countKari = bytes => { kariBytes += Number(bytes) || 0; return tellKari(20); };
     addEventListener('pagehide', () => tellKari(1));
     const kariDirectCache = new Map();
 
@@ -2648,8 +2667,7 @@
           defaultSub,
           onFatalError: errData => {
             data.failed?.();
-            const detail = [data.providerLabel, errData.type, errData.details, errData.response?.code].filter(Boolean).join(' · ');
-            fallbackToVidy(`Stream failed (${detail || 'playback error'})`);
+            fallbackToVidy(errData);
           },
           extra: { autoSize: false, autoMini: false, screenshot: false }
         });
@@ -2684,7 +2702,7 @@
         attachArtCommonEvents(artInstance, resumeTime, {
           initialSkipTimes: Array.isArray(data.skipTimes) ? data.skipTimes : [],
           qualityLabel: primary?.quality || '',
-          onError: () => { data.failed?.(); fallbackToVidy('Video playback error'); },
+          onError: () => { data.failed?.(); fallbackToVidy(); },
           onReadyExtra: () => {
             if (cfg.isSeries && data.provider && data.via !== 'kari-direct' && typeof window._cinebasePrefetchAnime === 'function') {
               window._cinebasePrefetchAnime(data.provider);

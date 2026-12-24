@@ -82,15 +82,20 @@
   const isVideo = bytes => (bytes[0] === 0x47 && bytes[188] === 0x47)
     || /^(ftyp|styp|moov|moof|sidx|emsg|prft|free)$/.test(String.fromCharCode(...bytes.subarray(4, 8)));
 
+  // Is all that this playlist has shorter than two minutes?
+  const isClip = text => /^#EXT-X-ENDLIST/m.test(text)
+    && [...text.matchAll(/^#EXTINF:([\d.]+)/gm)].reduce((sum, m) => sum + Number(m[1]), 0) < 120;
+
   // Looks at the start of a stream. Its playlists open more often than the video they lead to.
   // allowed: where the server may go. A playlist can name any address, and any address can send it on to another.
-  async function look(url, signal, allowed) {
-    const no = { plays: false, language: '' };
-    let encrypted = false;
+  // headers: what some hosts want to see. Only the server can send them. height: the biggest size its playlist names.
+  async function look(url, signal, allowed, headers) {
+    const no = { plays: false, language: '', height: 0 };
+    let encrypted = false, height = 0;
     try {
       for (let step = 0; step < 6; step++) {
         if (allowed && !allowed(url)) return no;
-        const res = await fetch(url, { signal, redirect: allowed ? 'manual' : 'follow' });
+        const res = await fetch(url, { signal, redirect: allowed ? 'manual' : 'follow', ...(headers && { headers }) });
         if (allowed && res.status >= 300 && res.status < 400) {
           res.body?.cancel().catch(() => {});
           const next = res.headers.get('location');
@@ -100,10 +105,11 @@
         }
         if (!res.ok) { res.body?.cancel().catch(() => {}); return no; }
 
-        // Of a playlist only the beginning is needed, up to the first address in it; of the video a small piece
+        // Of a playlist only the beginning is needed, up to the first address in it; of the video a small piece. But a
+        // short playlist is read to its end: a few hosts have a clip of one minute standing in for a film.
         const reader = res.body.getReader();
         let bytes = new Uint8Array(0), text = '', next = '', done = false;
-        while (!done && !next && bytes.length < (text ? 1000000 : 50000)) {
+        while (!done && !(next && bytes.length > 20000) && bytes.length < (text ? 1000000 : 50000)) {
           const part = await reader.read();
           done = part.done;
           if (!done) {
@@ -120,9 +126,10 @@
         }
         reader.cancel().catch(() => {});
 
-        if (!text) return bytes.length && (encrypted || isVideo(bytes)) ? { plays: true, language: soundLanguage(bytes) } : no;
-        if (!next) return no;
+        if (!text) return bytes.length && (encrypted || isVideo(bytes)) ? { plays: true, language: soundLanguage(bytes), height } : no;
+        if (!next || (done && isClip(text))) return no;
         encrypted = /#EXT-X-KEY:(?!METHOD=NONE)/.test(text);
+        height = Math.max(height, ...[...text.matchAll(/^#EXT-X-STREAM-INF:.*RESOLUTION=\d+x(\d+)/gm)].map(m => Number(m[1])));
         url = new URL(next, res.url || url).href;
       }
     } catch {}

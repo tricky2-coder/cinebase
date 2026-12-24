@@ -250,7 +250,7 @@
     function levelHeight(level) {
       const height = Number(level?.height) || 0;
       const usual = lines => [2160, 1440, 1080, 720, 480, 360, 240].find(h => Math.abs(lines - h) <= h * 0.03);
-      return usual(height) || usual((Number(level?.width) || 0) * 9 / 16) || height;
+      return Math.max(usual(height) || 0, usual((Number(level?.width) || 0) * 9 / 16) || 0) || height; // 858x364 is 480p
     }
 
     function parseQualityHeight(label) {
@@ -277,8 +277,13 @@
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
       const best = Math.min(...all.map(s => languageTier(s, saved)));
-      return pickBySize(all.filter(s => languageTier(s, saved) === best), saved);
+      const equal = all.filter(s => languageTier(s, saved) === best);
+      // Of equally good ones first those that don't need Kari: see straighten. Unless only the others have the chosen size.
+      const free = equal.filter(isFree), asked = parseQualityHeight(saved);
+      const has = list => !asked || list.some(s => parseQualityHeight(s.quality) === asked);
+      return pickBySize(free.length && (has(free) || !has(equal)) ? free : equal, saved);
     }
+    const isFree = s => Boolean(s.directUrl) && !s.hasReferer;
 
     function pickBySize(sources, saved) {
       const savedHeight = parseQualityHeight(saved);
@@ -333,6 +338,13 @@
           };
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
           hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => film?.pickTrack(hls));
+          // Some hosts promise 1080p and send 720p. A moment after a change the picture shows what it really is.
+          if (film) {
+            hls.on(window.Hls.Events.LEVEL_SWITCHED, (_, { level }) => setTimeout(() => {
+              const real = levelHeight({ width: video.videoWidth, height: video.videoHeight });
+              if (real && hls.levels?.[level] && hls.currentLevel === level && levelHeight(hls.levels[level]) > real) film.isSmaller(real);
+            }, 4000));
+          }
 
           hls.on(window.Hls.Events.MANIFEST_PARSED, (_, parsed) => {
             const levels = Array.isArray(parsed?.levels) ? parsed.levels : hls.levels || [];
@@ -531,7 +543,7 @@
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
       sources.filter(s => s !== primary)
-        .sort((a, b) => languageTier(a, saved) - languageTier(b, saved))
+        .sort((a, b) => languageTier(a, saved) - languageTier(b, saved) || isFree(b) - isFree(a))
         .forEach(pushUrls);
       return urls;
     }
@@ -1296,6 +1308,8 @@
         // Not every playlist says how large its picture is; then the picture itself does
         const sizeOf = level => levelHeight(level) || (film ? levelHeight({ width: art.video.videoWidth, height: art.video.videoHeight }) : 0);
         const getCurrentQualityLabel = () => {
+          const real = film && levelHeight({ width: art.video.videoWidth, height: art.video.videoHeight });
+          if (real) return `${real}p`;
           if (art.hls && art.hls.levels?.length) {
             const idx = art.hls.currentLevel;
             if (idx === -1) return 'Auto';
@@ -1399,7 +1413,10 @@
         const openQuality = () => openMenu('Quality', () => {
           const items = [{ label: 'Auto', active: !art.hls || art.hls.currentLevel === -1, pick: () => { film?.touched(); if (art.hls) { art.hls.currentLevel = -1; art.hls.nextLevel = -1; } try { localStorage.setItem(QUALITY_KEY, 'auto'); } catch {} } }];
           if (art.hls?.levels?.length) {
-            const lvls = art.hls.levels.map((l, idx) => ({ idx, h: idx === art.hls.currentLevel ? sizeOf(l) : levelHeight(l) })).sort((a, b) => b.h - a.h);
+            const most = film?.realHeight() || Infinity, current = art.hls.currentLevel;
+            const lvls = art.hls.levels.map((l, idx) => ({ idx, h: Math.min(idx === current ? sizeOf(l) : levelHeight(l), most) }))
+              .sort((a, b) => b.h - a.h || (b.idx === current) - (a.idx === current))
+              .filter((l, i, all) => most === Infinity || all[i - 1]?.h !== l.h); // what is no larger than another one is listed once
             for (const l of lvls) {
               items.push({
                 label: l.h ? `${l.h}p` : `Level ${l.idx + 1}`,
@@ -1685,16 +1702,10 @@
     const KARI_WAIT = 70 * 1000; // a sleeping server needs up to a minute; after this ours asks as well
     const KARI_WAIT_ANIME = 45 * 1000; // for anime ours can still find something
 
-    // Wake up Render-hosted kari-api early so cold starts happen before the user picks Artplayer
-    if (KARI_API_URL) {
-      try {
-        const lastPing = Number(sessionStorage.getItem('cinebase.kariWake') || 0);
-        if (Date.now() - lastPing > 5 * 60 * 1000) {
-          sessionStorage.setItem('cinebase.kariWake', String(Date.now()));
-          fetch(`${KARI_API_URL}/api/health`, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
-        }
-      } catch {}
-    }
+    // Free hosts put Kari to sleep. Asked for a sign of life now, it may be up before somebody picks Artplayer.
+    let asleep = Boolean(KARI_API_URL);
+    const kariUp = Promise.resolve(asleep && fetch(`${KARI_API_URL}/api/health`, { mode: 'no-cors', cache: 'no-store' }))
+      .catch(() => {}).then(() => { asleep = false; });
 
     // Kari's answer in the shape the player wants
     function kariLinks(streamData, isAnime) {
@@ -1722,6 +1733,7 @@
             url: proxied || s.url,
             directUrl: hasHeaders ? '' : (s.url || ''),
             hasReferer: hasHeaders,
+            straight: hasHeaders && /^https:/i.test(s.url || '') ? s.url : '', // see straighten
             isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
             quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
             label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
@@ -1880,11 +1892,13 @@
     async function askVidRift(query) {
       const known = quickAnswers.get(query);
       if (known?.exp > Date.now()) return kariLinks(await known.json, false);
-      const json = fetch(`${KARI_API_URL}/api/stream?${query}`, { headers: { Accept: 'application/json' }, signal: within(KARI_WAIT) }).then(async res => {
+      const signal = within(KARI_WAIT);
+      const load = () => fetch(`${KARI_API_URL}/api/stream?${query}`, { headers: { Accept: 'application/json' }, signal }).then(async res => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(typeof body?.error === 'string' ? body.error.slice(0, 200) : `HTTP ${res.status}`);
         return body;
       });
+      const json = load().catch(() => pause(500).then(load)); // it sometimes fails by chance, and works a moment later
       quickAnswers.set(query, { json, exp: Date.now() + 30 * 60 * 1000 }); // the links work for about two hours
       json.catch(() => quickAnswers.delete(query));
       return kariLinks(await json, false);
@@ -1894,6 +1908,28 @@
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     const NOT_PLAYING = "This server isn't playing right now. Please try another server.";
     const heightOf = s => parseQualityHeight(s?.quality);
+    // Some hosts promise 1080p and send 720p. Once one of them was caught, its next promise counts for as much.
+    const SIZE_KEY = 'cinebase.realSizes';
+    const hostOf = address => { try { return new URL(address, location.href).hostname.split('.').slice(-2).join('.'); } catch { return ''; } };
+    const realSizes = () => { try { return JSON.parse(localStorage.getItem(SIZE_KEY)) || {}; } catch { return {}; } };
+    const learn = (s, seen) => { // what a look at a stream tells
+      s.plays = true;
+      if (seen.language && s.marks && !languagesOf(s.marks).length) s.marks.language = seen.language;
+      if (!heightOf(s) && seen.height) s.quality = `${Math.min(seen.height, realSizes()[hostOf(s.directUrl)] || Infinity)}p`;
+    };
+    // Which of these also play straight from their own host? A film is 2 to 5 GB, and the free host Kari runs on sends
+    // 5 GB a month before it is switched off. So Kari only passes on what a browser can't get otherwise.
+    async function straighten(streams) {
+      const all = streams.filter(s => s.straight).map(async s => {
+        const address = s.straight;
+        s.straight = ''; // one look is enough
+        const seen = await look(address, within(4000));
+        if (!seen.plays) return;
+        Object.assign(s, { directUrl: address, hasReferer: false });
+        learn(s, seen);
+      });
+      await Promise.race([Promise.all(all), pause(1500)]);
+    }
     const savedQuality = () => { try { return localStorage.getItem(QUALITY_KEY) || ''; } catch { return ''; } };
     const remember = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {} };
 
@@ -1930,12 +1966,12 @@
 
       // Looks at the start of a few streams at once: do they play, and what are those in that don't say it?
       async function inspect(streams) {
+        await straighten(streams);
         let waiting = true; // a slow stream is not a dead one
-        const all = streams.map(async s => {
+        const all = streams.filter(s => !s.plays).map(async s => {
           const seen = await look(s.url, within(4000));
           if (!waiting) return;
-          if (!seen.plays) dead.add(s.url);
-          else if (seen.language && s.marks && !languagesOf(s.marks).length) s.marks.language = seen.language;
+          if (seen.plays) learn(s, seen); else dead.add(s.url);
         });
         await Promise.race([Promise.all(all), pause(3000)]);
         waiting = false;
@@ -1947,6 +1983,7 @@
         if (!(Number(wanted.tmdbId) > 0)) return null;
         const data = await askVidRift(query);
         add(data.sources);
+        await straighten(data.sources);
         const right = !chosenLanguage() && languageCode(cfg.language) === 'en' ? 2 : 1;
         const sure = data.sources.filter(s => alive(s) && heightOf(s) > 0 && rankOf(s) < right);
         // Small ones only stand behind a larger one: perhaps there is something better among those without a mark
@@ -1955,7 +1992,7 @@
       // English instead of the title's own language will do, and so will a language that nobody knows: see improve().
       // But when the viewer has chosen a language, nothing else will.
       async function others(data) {
-        const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3).slice(0, 5));
+        const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3).sort((a, b) => isFree(b) - isFree(a)).slice(0, 5));
         const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
         const best = Math.min(...good.map(rankOf));
         return good.length ? { ...data, sources: good.filter(s => rankOf(s) === best || rankOf(s) < 2) } : null;
@@ -1988,8 +2025,13 @@
           if (!signal.aborted) console.warn('Kari, quick:', err.message);
           return null;
         });
-        const data = await Promise.race([early, pause(4000)]);
+        let data = await Promise.race([early, pause(4000)]);
         if (data || signal.aborted) return data;
+        if (asleep) {
+          showMediaMsg('The film server is waking up. This takes about 15 seconds...', false);
+          data = await Promise.race([early, kariUp.then(() => pause(5000))]);
+          if (data || signal.aborted) return data;
+        }
         showMediaMsg('Still looking. This can take up to a minute...', false);
         return Promise.any([searched(), early.then(found => found || Promise.reject(new Error('nothing quick')))]);
       }
@@ -2073,7 +2115,7 @@
 
       // The same moment of the film from another stream. If none of these plays, the one before comes back.
       function change(streams, undo) {
-        const others = streams.filter(s => s !== now).sort((a, b) => rankOf(a) - rankOf(b));
+        const others = streams.filter(s => s !== now).sort((a, b) => rankOf(a) - rankOf(b) || isFree(b) - isFree(a));
         const best = pickBySize(others, savedQuality());
         if (!best || !art) {
           undo?.();
@@ -2182,6 +2224,16 @@
           dead.add(url);
           quickAnswers.delete(query);
         },
+        isSmaller(height) { // than its playlist says
+          now.quality = `${height}p`;
+          now.real = height;
+          if (isFree(now)) {
+            const known = Object.entries({ ...realSizes(), [hostOf(now.directUrl)]: height }).slice(-20);
+            try { localStorage.setItem(SIZE_KEY, JSON.stringify(Object.fromEntries(known))); } catch {}
+          }
+          film.refresh?.();
+        },
+        realHeight: () => now?.real || 0,
         // A stream with several languages starts in the right one
         pickTrack(hls) {
           const list = hls.audioTracks || [];
@@ -2210,7 +2262,7 @@
           ];
         },
         qualityItems() {
-          const here = new Set([heightOf(now), ...(art?.hls?.levels || []).map(levelHeight)]);
+          const here = new Set([heightOf(now), ...(art?.hls?.levels || []).map(levelHeight).filter(h => !(h > now?.real))]);
           const list = fitting();
           const heights = [...new Set(list.map(heightOf))].filter(h => h > 0 && !here.has(h)).sort((a, b) => b - a);
           return [

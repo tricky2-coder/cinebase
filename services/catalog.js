@@ -328,7 +328,7 @@ async function getMediaStreams(query = {}) {
   const type = query.type === 'Series' || query.type === 'tv' ? 'Series' : 'Movie';
   const season = parseInt(query.season, 10) || 1;
   const episode = parseInt(query.episode, 10) || 1;
-  return providers.getMediaStreams({ title, year: str(query.year), tmdbId: str(query.tmdbId), type, season, episode, preferredQuality: str(query.quality) });
+  return providers.getMediaStreams({ title, year: str(query.year), tmdbId: str(query.tmdbId), type, season, episode, preferredQuality: str(query.quality), all: query.all === '1' });
 }
 
 // Anime direct sources (Anivexa servers). Throws status 400 on bad input.

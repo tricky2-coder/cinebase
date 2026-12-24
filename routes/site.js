@@ -99,7 +99,6 @@ async function animeHome() {
   return { hub: { ...hubData, hero }, schedule, todaySchedule: schedule?.days?.[schedule.todayIndex]?.items || [] };
 }
 router.get('/anime', async (req, res) => {
-  providerResolver.wakeUp();
   try {
     res.render('site/anime_home', {
       title: 'Anime',
@@ -112,7 +111,6 @@ router.get('/anime', async (req, res) => {
 
 // ANIME WEEKLY SCHEDULE — Re:ANIME /schedule zig-zag timeline inside CineBase's own header/theme
 router.get('/anime/schedule', async (req, res) => {
-  providerResolver.wakeUp();
   try {
     const schedRes = await anilist.weeklySchedule();
     res.render('site/anime_schedule', {
@@ -125,7 +123,6 @@ router.get('/anime/schedule', async (req, res) => {
 
 // ANIME BROWSE / SEARCH — Re:ANIME-styled faceted filter grid
 router.get(['/anime/browse', '/anime/search'], async (req, res) => {
-  providerResolver.wakeUp();
   return renderAnimeBrowse(req, res, {
     type: req.query.type === 'anime-movie' ? 'anime-movie' : 'anime',
     basePath: req.path

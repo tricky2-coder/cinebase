@@ -279,7 +279,6 @@ async function personal(profileId) {
 // Home: the slides, Top 10, services, this profile's own rows, and the rows below in order. Rows with
 // `items: null` were not ready in time: ask /rows for them when they come near the screen.
 router.get('/feed', ...forViewer, h(async (req, res) => {
-  providers.wakeUp();
   const who = await viewerOf(req);
   if (!tmdb.enabled()) {
     const [{ rows, hero, top10 }, mine] = await Promise.all([pages.localRows(null), personal(req.apiAuth.profileId)]);
@@ -346,7 +345,6 @@ router.get('/browse/:media/filters', mediaParam, ...forViewer, h(async (req, res
 // Anime: the hub, the week's schedule and the catalogue
 const animeLink = q => `/anime/browse?${q}`;
 router.get('/anime/home', ...forViewer, h(async (req, res) => {
-  providers.wakeUp();
   const { hub, todaySchedule } = await from('anilist', pages.animeHome());
   res.json({
     hero: hub.hero, top10: hub.trending?.day || [], today: todaySchedule, genres: anilist.GENRES,
@@ -421,7 +419,6 @@ router.use('/party', requireApiProfile, partyRoutes);
 // ================================================================ CATALOG
 
 router.get('/home', ...catalogCache(300, 600), h(async (req, res) => {
-  providers.wakeUp();
   const { hero, rows } = await catalog.getPublicHomeRows();
   res.json({ hero, rows: rows.filter(r => r.items.length) });
 }));

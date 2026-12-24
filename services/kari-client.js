@@ -13,7 +13,7 @@ const CACHE_TTL = 5 * 60 * 1000;
 const SKIP_TTL = 6 * 60 * 60 * 1000;
 const MAX_MATCHES = 3;
 const TIME_LIMIT = 23 * 1000; // for everything together: the apps give up after 25 seconds
-const QUICK_LIMIT = 12 * 1000;
+const QUICK_LIMIT = 18 * 1000; // a sleeping Kari needs 12 to 16 seconds to get up
 
 const streamCache = new Map();
 const skipCache = new Map();
@@ -32,11 +32,15 @@ function browserUrl() {
 }
 
 let lastWakeAt = 0;
-// Free hosts put Kari to sleep: ask for a sign of life while somebody is still choosing a title
+// Free hosts put Kari to sleep after 15 minutes without a question, and it needs 12 to 16 seconds to get up. So it is
+// asked for a sign of life while somebody is still choosing a title. The line has to be held until it answers: a
+// question that was given up after a second did not wake it. Vercel may stop working for a request once that is
+// answered, unless it is told what is still going on.
 function wakeUp() {
   if (!enabled() || Date.now() - lastWakeAt < 5 * 60 * 1000) return;
   lastWakeAt = Date.now();
-  fetchJson('/api/health', {}, 5000).catch(() => {});
+  const answer = fetchJson('/api/health', {}, 30000).catch(() => { lastWakeAt = Date.now() - 4 * 60 * 1000; }); // again in a minute
+  globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(answer);
 }
 
 function authHeaders() {
@@ -74,7 +78,8 @@ async function fetchJson(path, query = {}, timeoutMs = 12000) {
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    const message = `${path}: HTTP ${res.status}${data?.error ? ` (${typeof data.error === 'string' ? data.error : JSON.stringify(data.error)})` : ''}`;
+    const why = typeof data?.error === 'string' ? data.error : JSON.stringify(data?.error || '');
+    const message = `${path}: HTTP ${res.status} (${why.replace(/token=[\w.-]+/g, 'token=...').slice(0, 240)})`;
     throw [401, 429].includes(res.status) || (!oneSource && (res.status === 403 || res.status >= 500)) ? down(message) : new Error(message);
   }
   if (!data) throw down(`${path}: the answer is not JSON`);
@@ -148,6 +153,8 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
       url: proxied || s.url,
       directUrl: hasHeaders ? '' : (s.url || ''),
       hasReferer: hasHeaders,
+      // The same stream at its own host, with the headers that host wants to see. Apps can send them, a browser can't.
+      withHeaders: hasHeaders && /^https:/i.test(s.url || '') ? { url: s.url, headers: s.headers } : null,
       isM3U8,
       quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
       label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
@@ -197,24 +204,57 @@ function skipCacheKey({ mediaType, anilistId, tmdbId, title, season, episode }) 
   return `${mediaType}:${anilistId || tmdbId || title}:${season || 1}:${episode || 1}`;
 }
 
-// The start of each stream, all at once: which ones play, and what those without a mark are in. When the order is
-// settled already, it is enough to know that the best one plays: the others stay behind it, looked at or not.
-async function check(sources, language, out, settled) {
+// Which way does a stream play? A film is 2 to 5 GB, and the free host Kari runs on sends 5 GB a month before it is
+// switched off. So first straight from its own host, then the same with the headers Kari names, and only then through Kari.
+async function open(s, until) {
+  const wait = AbortSignal.timeout(Math.max(1, Math.min(4000, until - Date.now())));
+  const at = (url, headers) => look(url, wait, to => to.startsWith(`${baseUrl()}/`) || isSafeProxyUrl(to), headers);
+  // Through our own proxy only the player can tell what plays
+  const through = () => (/^https?:/i.test(s.url) ? at(s.url) : { plays: true, language: '', height: 0 });
+  if (!s.withHeaders) return { ...await through(), way: s.directUrl ? 'straight' : '' };
+  const { url, headers } = s.withHeaders;
+  const asIs = at(url), dressed = at(url, headers);
+  const own = asIs.then(async seen => (seen.plays ? { ...seen, way: 'straight' } : { ...await dressed, way: 'headers' }));
+  const early = await Promise.race([own, new Promise(resolve => setTimeout(resolve, 1200, null))]);
+  if (early?.plays) return early;
+  const kari = through();
+  if (early) return kari;
+  const playing = [own, kari].map(async seen => ((await seen).plays ? seen : Promise.reject(new Error('does not play'))));
+  return Promise.any(playing).catch(() => kari); // a slow host: whoever is first
+}
+
+// The start of each stream, all at once: which ones play and how, and what those without a mark are in. When the order
+// is settled already, it is enough to know that the best one plays, if possible without Kari: the others stay behind it.
+async function check(sources, language, out, until, settled) {
   const seen = [];
-  const allowed = url => url.startsWith(`${baseUrl()}/`) || isSafeProxyUrl(url);
+  let late, timer;
   await new Promise(resolve => {
     let left = sources.length;
-    if (!left) resolve();
+    const perhapsDone = () => {
+      const best = seen[sources.findIndex((_, n) => !seen[n] || seen[n].plays)];
+      if (!left || (settled && best?.plays && (best.way || late))) resolve();
+    };
+    timer = setTimeout(() => { late = true; perhapsDone(); }, 1500);
+    perhapsDone();
     sources.forEach(async (s, i) => {
-      seen[i] = /^https?:/i.test(s.url)
-        ? await look(s.url, AbortSignal.timeout(4000), allowed)
-        : { plays: true, language: '' }; // through our own proxy: only the player can tell
+      seen[i] = await open(s, until);
+      left--;
       if (!seen[i].plays) out.add(s.url);
-      const best = sources.findIndex((_, n) => !seen[n] || seen[n].plays);
-      if (!--left || (settled && seen[best]?.plays)) resolve();
+      perhapsDone();
     });
   });
-  const now = sources.map((s, i) => (s.languageRank === 2 && seen[i]?.language ? { ...s, languageRank: languageRank(seen[i], language) } : s));
+  clearTimeout(timer);
+  const now = sources.map((s, i) => {
+    const { plays, way, language: heard, height } = seen[i] || {};
+    return {
+      ...s,
+      ...(s.languageRank === 2 && heard && { languageRank: languageRank(seen[i], language) }),
+      ...(!parseQualityHeight(s.quality) && height > 0 && { quality: `${height}p` }),
+      ...(way === 'straight' && { directUrl: s.withHeaders?.url || s.directUrl, hasReferer: false }),
+      ...(plays && way !== 'headers' && { withHeaders: null }),
+      viaKari: Boolean(plays && !way)
+    };
+  });
   now.forEach(s => { if (s.languageRank > 2) out.add(s.url); });
   return now.filter(s => !out.has(s.url));
 }
@@ -225,19 +265,40 @@ async function check(sources, language, out, settled) {
  * Behind them come the ones that weren't looked at, for when the first ones stop.
  */
 async function quickStreams({ mode, tmdbId, season, episode, preferredQuality, language }) {
+  const start = Date.now(), until = start + TIME_LIMIT;
   const query = Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode })));
-  const data = await fetchJson('/api/stream', query, QUICK_LIMIT);
+  const ask = () => fetchJson('/api/stream', query, QUICK_LIMIT - (Date.now() - start));
+  // VidRift sometimes fails by chance, and then has the title a moment later
+  const data = await ask().catch(err => (err.serviceDown || Date.now() - start > 8000 ? Promise.reject(err) : ask()));
   const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
   const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
   const tier = s => languageTier(s, preferredQuality);
   const out = new Set(); // those that don't play, and those that turn out to be in another language
   const sure = all.filter(s => tier(s) < (languageCode(language) === 'en' ? 2 : 1)).slice(0, 4);
-  let sources = await check(sure, language, out, true);
-  if (!sources.length) sources = await check(all.filter(s => !sure.includes(s)).slice(0, 5), language, out);
+  let sources = await check(sure, language, out, until, true);
+  if (!sources.length) sources = await check(all.filter(s => !sure.includes(s)).slice(0, 5), language, out, until);
   if (!sources.length) return null;
-  sources.sort((a, b) => tier(a) - tier(b));
+  sources.sort((a, b) => tier(a) - tier(b) || a.viaKari - b.viaKari);
   const known = new Set(sources.map(s => s.url));
   return { ...found, sources: [...sources, ...all.filter(s => !known.has(s.url) && !out.has(s.url))] };
+}
+
+/**
+ * What all of Kari's sources have, for titles VidRift doesn't know. Kari waits for the slowest of them, so this takes
+ * half a minute or more: only for apps that ask for it (?all=1) and show something else meanwhile. Vercel ends every
+ * request after 60 seconds.
+ */
+async function allStreams({ mode, title, tmdbId, season, episode, preferredQuality, language }) {
+  const until = Date.now() + 56000;
+  const data = await fetchJson('/api/stream', {
+    id: tmdbId, mediaId: tmdbId, provider: 'movysx', mode, title, tmdbId, ...(mode === 'tv' && { season, episode })
+  }, 50000);
+  const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
+  const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
+  const sources = await check(all.slice(0, 20), language, new Set(), until);
+  if (!sources.length) return null;
+  const tier = s => languageTier(s, preferredQuality);
+  return { ...found, sources: sources.sort((a, b) => tier(a) - tier(b) || a.viaKari - b.viaKari) };
 }
 
 function keep(cacheKey, val) {
@@ -263,14 +324,15 @@ async function findStreams({
   episode = 1,
   audio = 'sub',
   preferredQuality = '',
-  language = ''
+  language = '',
+  all = false
 } = {}) {
   const base = baseUrl();
   if (!base || !title || health.isCoolingDown(KARI_ID)) return null;
 
   const isAnime = mode === 'anime';
   const isSeries = mode === 'tv' || mode === 'series' || isAnime;
-  const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season}:${episode}:${audio}:${preferredQuality}:${language}`;
+  const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season}:${episode}:${audio}:${preferredQuality}:${language}:${all}`;
   const hit = streamCache.get(cacheKey);
   if (hit && hit.exp > Date.now()) return hit.val;
 
@@ -327,6 +389,11 @@ async function findStreams({
     const streamData = await ask('/api/stream', streamQuery, isLast ? 20000 : 10000);
     const normalized = normalizeStreamPayload(streamData, { base, audio, isAnime, preferredQuality, language });
     if (!normalized) throw new Error('no playable HLS/MP4 sources');
+    if (isAnime) { // the order stays, but those that don't play go last: they may only be slow
+      const all = normalized.sources, out = new Set();
+      const good = await check(all.slice(0, 4), '', out, startAt + TIME_LIMIT);
+      normalized.sources = [...good, ...all.slice(4), ...all.filter(s => out.has(s.url))];
+    }
 
     keep(cacheKey, normalized);
 
@@ -346,17 +413,18 @@ async function findStreams({
     return normalized;
   };
 
-  // For films and shows there is only time for the quick way: everybody together needs longer than the apps wait.
-  // When it finds nothing it is better to say so at once, because then they open their web player.
+  // Films and shows are asked for the quick way: everybody together needs longer than somebody who pressed Play waits.
+  // When it finds nothing it is better to say so at once, because then the apps open their web player, and ask for all.
   if (!isAnime && /^\d+$/.test(tmdbId)) {
+    const how = all ? 'all sources' : 'quick';
     try {
-      const quick = await quickStreams({ mode, tmdbId, season, episode, preferredQuality, language });
+      const found = await (all ? allStreams : quickStreams)({ mode, title, tmdbId, season, episode, preferredQuality, language });
       health.recordSuccess(KARI_ID, Date.now() - startAt);
-      if (quick) keep(cacheKey, quick);
-      else console.error(`Kari error: nothing quick for "${title}" (${mode})`);
-      return quick;
+      if (found) keep(cacheKey, found);
+      else console.error(`Kari error: ${how}, nothing for "${title}" (${mode})`);
+      return found;
     } catch (err) {
-      console.error(`Kari error: quick, "${title}" (${mode}):`, err.message);
+      console.error(`Kari error: ${how}, "${title}" (${mode}):`, err.message);
       if (err.serviceDown) health.recordFailure(KARI_ID, err);
       return null;
     }

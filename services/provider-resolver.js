@@ -74,7 +74,8 @@ async function getMediaStreams(params) {
       season: params.season,
       episode: params.episode,
       preferredQuality: params.preferredQuality,
-      language: await languageOf(isSeries, params.tmdbId)
+      language: await languageOf(isSeries, params.tmdbId),
+      all: Boolean(params.all)
     });
     if (data && Array.isArray(data.sources) && data.sources.length) {
       return { ...data, via: 'kari-api' };

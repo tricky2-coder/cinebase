@@ -66,6 +66,7 @@ app.locals.icon = require('./services/icons');
 app.locals.watchHref = require('./services/vidsrc').watchHref;
 app.locals.animeServers = require('./services/anivexa').available();
 const kariClient = require('./services/kari-client');
+const providerResolver = require('./services/provider-resolver');
 
 // Safe default view locals on every incoming request
 app.use((req, res, next) => {
@@ -125,6 +126,15 @@ app.use(async (req, res, next) => {
       delete req.session.activeProfile;
     }
   }
+  next();
+});
+
+// Whoever is signed in, on the website or in an app, may press Play soon: a sleeping stream service needs 15 seconds or
+// more to get up, and falls asleep again after 15 minutes. While somebody watches, their player saves its place, so it
+// stays awake for the next film. At the sign-in page only for browsers that were here before, not for every robot.
+app.use((req, res, next) => {
+  const isBack = req.path === '/login' && /(?:^|;\s*)cb_tz=/.test(req.headers.cookie || '');
+  if (req.session.user || isBack || /^bearer\s/i.test(req.get('authorization') || '')) providerResolver.wakeUp();
   next();
 });
 

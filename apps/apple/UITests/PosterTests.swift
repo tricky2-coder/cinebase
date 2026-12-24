@@ -33,6 +33,8 @@ final class PosterTests: XCTestCase {
         name.tap(); name.typeText(env["CB_USER"] ?? "")
         password.tap(); password.typeText(env["CB_PASSWORD"] ?? "")
         app.buttons["signin"].tap()
+        // The bar with the saved passwords comes up at that moment, and sometimes it takes the tap
+        pause(2); let again = app.buttons["signin"]; if again.exists, again.isEnabled, again.isHittable { again.tap() }
         // iOS 26 offers to save the password, on top of everything else. On iOS 27 it never did so far; look() says no if it comes late
         let no = app.buttons["Not Now"].firstMatch
         let patience = if #available(iOS 27, *) { 2.0 } else { 12.0 }
@@ -188,7 +190,10 @@ final class PosterTests: XCTestCase {
     }
 
     func test5RowStopsAtACard() throws {
-        func untouched(_ all: [Seen], besides p: Seen) -> CGFloat? { posters(all).filter { !isRanked($0) && abs($0.frame.midY - p.frame.midY) > 50 }.map(\.frame.minX).min() }
+        // A cover that is not quite 2:3 is cropped, but says it is as wide as before. So not the first row that comes along
+        func untouched(_ all: [Seen], besides p: Seen) -> CGFloat? {
+            posters(all).filter { !isRanked($0) && abs($0.frame.midY - p.frame.midY) > 50 }.compactMap { row(of: $0, in: all).first?.frame.minX }.max()
+        }
         let first = try bring("a long row with another one next to it") { all in longRow(all).flatMap { untouched(all, besides: $0) == nil ? nil : $0 } }
         let all = still(), cards = row(of: first, in: all), margin = try XCTUnwrap(untouched(all, besides: first), "no second row to compare with")
         XCTAssertGreaterThan(cards.count, 2, "too few posters in the row")

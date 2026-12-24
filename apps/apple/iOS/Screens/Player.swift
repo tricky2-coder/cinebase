@@ -85,7 +85,7 @@ struct PlayerBody: View {
             }
             Spacer()
             if case .web = model.phase {
-                if model.isReadyInApp { Button("App player is ready") { model.useApp() }.buttonStyle(MainButton()).transition(.opacity) }
+                if model.isReadyInApp || model.isSwitching { Button(model.isSwitching ? "One moment…" : "App player is ready") { model.useApp() }.buttonStyle(MainButton()).fixedSize().disabled(model.isSwitching).transition(.opacity) }
                 if let n = model.next { RoundButton(icon: "forward.end.fill", label: "Next episode", size: 42) { model.play(n.s, n.e) } }
                 servers
             }

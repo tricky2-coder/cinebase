@@ -45,6 +45,9 @@ final class PlayerModel {
     private(set) var asksAll = false
     /// The web player runs, and by now the app's own could take over
     private(set) var isReadyInApp = false
+    /// Somebody tapped that. The jump to the same moment takes 3 to 12 seconds
+    var isSwitching: Bool { switching != nil }
+    private var switching: UUID?
     let player = AVPlayer()
     @ObservationIgnored private(set) lazy var party = Party(self)
 
@@ -70,9 +73,9 @@ final class PlayerModel {
     @ObservationIgnored private var fromAll = false
     /// Asking all sources while the web player runs
     @ObservationIgnored private var further: Task<Void, Never>?
-    /// Links last about two hours. For a long film new ones are fetched in time, so that nobody has to wait for them
+    /// Links last one to three hours. New ones are fetched every 50 minutes, so that nobody has to wait for them
     @ObservationIgnored private var spare: Ahead.Answer?
-    @ObservationIgnored private var renewed = false
+    @ObservationIgnored private var renewedAt = Date.distantPast
     @ObservationIgnored private var looking: Task<Void, Never>?
     @ObservationIgnored private var runs = true
     @ObservationIgnored private var stuck: (since: Date, loaded: Double)?
@@ -168,7 +171,7 @@ final class PlayerModel {
     /// inApp: somebody asked for the app's own player
     private func find(from start: Double, inApp: Bool = false, again: Bool = false) async {
         phase = .finding
-        further?.cancel(); isReadyInApp = false; asksAll = false; fromAll = false; spare = nil; renewed = false
+        further?.cancel(); isReadyInApp = false; switching = nil; asksAll = false; foundAt = .distantPast; fromAll = false; spare = nil; renewedAt = .distantPast
         mending = nil; stuck = nil; breaks = (-100, 0); runs = true; askedForNext = false; link = nil; links = []; group = nil; tracks = []; heard = nil
         position = start; duration = 0; lastSaved = -100; line = nil; skip = nil; markers = []; skipped = []; cues = nil; subtitle = nil; subtitles = []; episodeName = nil
         if page?.isSeries == true { Task { await nameEpisode() } }
@@ -307,7 +310,9 @@ final class PlayerModel {
         guard let o = option ?? webOption ?? webOptions.first, let url = o.url(season: season, episode: episode, at: position) else { return false }
         work?.cancel(); mending = nil
         player.pause()
-        if !isReadyInApp { player.replaceCurrentItem(with: nil) } // or it would have to load once more
+        // Behind a web player the app's own may be loading, or be ready
+        if case .web = phase {} else { player.replaceCurrentItem(with: nil) }
+        switching = nil
         webOption = o
         party.cannotFollow()
         phase = .web(url)
@@ -315,11 +320,23 @@ final class PlayerModel {
     }
     /// Asked for on purpose, whatever the setting says
     func useApp() {
-        webOption = nil; save(force: true); work?.cancel()
-        let at = position, isLoaded = isReadyInApp && player.currentItem?.status == .readyToPlay
+        if isSwitching { return }
+        save(force: true); work?.cancel()
+        // After a long time in the web player the link has probably run out
+        let at = position, isLoaded = isReadyInApp && player.currentItem?.status == .readyToPlay && Date.now.timeIntervalSince(foundAt) < 3600
         isReadyInApp = false
-        // The web player goes on until ours is at the same moment
-        work = Task { if isLoaded { _ = await begin(again: false) } else { await find(from: at, inApp: true) } }
+        guard isLoaded else { webOption = nil; work = Task { await find(from: at, inApp: true) }; return }
+        let me = UUID(); switching = me
+        // The web player goes on until ours has the same moment loaded
+        let run = Task {
+            await player.seek(to: CMTime(seconds: at, preferredTimescale: 600))
+            while player.currentItem?.isPlaybackLikelyToKeepUp == false, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+            if !Task.isCancelled, await begin(again: false) { webOption = nil }
+            if switching == me { switching = nil }
+        }
+        work = run
+        // A link that has died never gets there: then the web player just goes on
+        Task { try? await Task.sleep(for: .seconds(20)); if switching == me { run.cancel(); switching = nil } }
     }
 
     /// The web player tells where it is. `season` and `episode` change when the viewer moves on inside it.
@@ -327,7 +344,10 @@ final class PlayerModel {
         guard case .web = phase, let page else { return }
         if page.isSeries, let e, e > 0 {
             let to = page.season(ofEpisode: e, given: s.flatMap { $0 > 0 ? $0 : nil } ?? season)
-            if e != episode || to != season { further?.cancel(); isReadyInApp = false; player.replaceCurrentItem(with: nil); save(force: true); season = to; episode = e; position = 0; lastSaved = -100; Task { await nameEpisode() }; return }
+            if e != episode || to != season {
+                // Vidy's own "next" button takes "progress=3000" along to the next episode
+                if let o = webOption, o.startParam == "progress", case .web(let now) = phase, now != o.url(season: season, episode: episode, at: 0), let u = o.url(season: to, episode: e, at: 0) { phase = .web(u) }
+                further?.cancel(); work?.cancel(); isReadyInApp = false; switching = nil; player.replaceCurrentItem(with: nil); save(force: true); season = to; episode = e; position = 0; lastSaved = -100; Task { await nameEpisode() }; return }
         }
         if let length, length > 0 { duration = length }
         if let time, time.isFinite, time > 0 { position = time; save() }
@@ -405,7 +425,7 @@ final class PlayerModel {
         guard item.status == .readyToPlay else { return }
         runs = player.timeControlStatus != .paused
         if !runs, player.currentTime().seconds.isFinite { position = player.currentTime().seconds }
-        if !renewed, Date.now.timeIntervalSince(foundAt) > 5400, duration - position > 300, let page { renewed = true; renew(page) }
+        if Date.now.timeIntervalSince(max(foundAt, renewedAt)) > 3000, duration - position > 300, let page { renewedAt = .now; renew(page) }
         guard player.timeControlStatus == .waitingToPlayAtSpecifiedRate else { stuck = nil; return }
         let loaded = item.loadedTimeRanges.reduce(0) { $0 + $1.timeRangeValue.duration.seconds }
         if let s = stuck, abs(s.loaded - loaded) < 0.1 {
@@ -429,13 +449,13 @@ final class PlayerModel {
         work?.cancel()
         work = Task {
             var why: Error?
-            let first = old ? await newLinks(dead, &why) : others
+            let kept = spare != nil, first = old ? await newLinks(dead, &why) : others
             if Task.isCancelled { return }
             // Without an answer we are probably offline ourselves, and it may have come back to life meanwhile
             if stuck, first.isEmpty || player.timeControlStatus == .playing { if mending == me { mending = nil }; return }
             if await openOne(of: first.prefix(4), until: .now + 25, again: true) { return }
             if Task.isCancelled { return }
-            let second = old ? others : await newLinks(dead, &why)
+            let second = old && !kept ? others : await newLinks(dead, &why)
             if await openOne(of: second.prefix(4), until: .now + 25, again: true) { return }
             if !Task.isCancelled { fallBack(why) }
         }
@@ -443,7 +463,7 @@ final class PlayerModel {
 
     /// The one that stopped comes last
     private func newLinks(_ dead: Link?, _ why: inout Error?) async -> [Link] {
-        if let s = spare, s.at.timeIntervalSinceNow > -5400 { spare = nil; renewed = false; use(s) }
+        if let s = spare, s.at.timeIntervalSinceNow > -3600 { spare = nil; use(s) }
         else { do { try await streams(again: true) } catch { why = error; return [] } }
         return links.filter { $0 != dead } + links.filter { $0 == dead }
     }

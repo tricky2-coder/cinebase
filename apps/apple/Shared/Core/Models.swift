@@ -280,7 +280,12 @@ struct PlayerOption: Decodable, Hashable, Identifiable, Sendable {
     func url(season: Int, episode: Int, at position: Double) -> URL? {
         guard var s = template?.replacingOccurrences(of: "{s}", with: String(season)).replacingOccurrences(of: "{e}", with: String(episode)) else { return nil }
         while let c = s.last, c == "&" || c == "?" { s.removeLast() }
-        if let startParam, position > 5 { s += (s.contains("?") ? "&" : "?") + "\(startParam)=\(Int(position))" }
+        if let startParam, position > 5 {
+            // Vidy's address says "progress=0" already, and with two of them Vidy starts from the beginning
+            let start = "\(startParam)=\(Int(position))"
+            if let old = s.range(of: "(?<=[?&])\(startParam)=[^&]*", options: .regularExpression) { s.replaceSubrange(old, with: start) }
+            else { s += (s.contains("?") ? "&" : "?") + start }
+        }
         return URL(string: s).flatMap { $0.scheme == "https" ? $0 : nil }
     }
 }

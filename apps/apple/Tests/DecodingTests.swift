@@ -40,6 +40,7 @@ final class DecodingTests: XCTestCase {
         let t: TitlePage = try read("title_tv")
         let u = try XCTUnwrap(t.players.first { !$0.isDirect }?.url(season: 2, episode: 3, at: 1200)).absoluteString
         XCTAssertTrue(u.contains("/tv/1399/2/3"), u); XCTAssertTrue(u.contains("progress=1200"), u); XCTAssertFalse(u.contains("{"), u)
+        XCTAssertEqual(u.components(separatedBy: "progress=").count, 2, "said twice, the web player starts from the beginning: \(u)")
     }
     func testState() throws {
         let s: TitleState = try read("state")

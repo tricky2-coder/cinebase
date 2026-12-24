@@ -43,7 +43,11 @@ The website's server asks Kari for one quick source instead of fourteen (`handof
 - **Asked before Play is pressed** (`Shared/Player/Ahead.swift`): one second after a title's page has opened, it asks for the links of the film or episode that Play would start. The player asks for the next episode two and a half minutes before the end. Whoever presses Play while the answer is on its way waits for that answer; nothing is asked twice. Never more than two such questions at a time.
 - **The film's own language** (`Sound`, `chooseSound`): a link can hold a dozen languages. The system would take the iPad's own or the link's first, and Squid Game would start in English. Kari's links only name their languages (`NAME="Hindi"`), without the code the system goes by, so the name counts as well.
 - **Sound and Quality** in the player's menu. The system's own sound menu calls all of those languages "Unknown". A language chosen there or here is remembered for that title.
-- **Links that stop** (`recover`): they last about two hours. A dead link is replaced at the same moment of the film, with new links when the old ones are older than ten minutes. A paused film stays paused. A film that stands still for 25 seconds without anything arriving counts as dead too, unless the device is offline.
+- **Straight from the host** (`Source.own`, `Link.headers`): some hosts only answer when they see a Referer. A browser can't send one of its choice, the app can. So nothing has to pass through Kari any more, whose free host sends only 5 GB a month (section 4a of the website's `handoff.md`). This is also how anime plays, in Japanese and English.
+- **Titles the quick source doesn't know** (`further`): the web player opens at once, as before. Behind it the app asks all fourteen sources, which takes half a minute, and loads the first link that works. Then **App player is ready** appears, and a tap goes on at the same moment, about 3 seconds later. Whoever has chosen the app's player in the settings, or sits in a watch party, waits for that answer instead. A title that nobody has is not asked for again for 90 seconds.
+- **No clips:** a few hosts have one minute standing in for a film. A link shorter than two minutes is skipped, unless the title itself is that short.
+- **What was watched last is ready:** Home asks for the links of the first title in Continue Watching.
+- **Links that stop** (`recover`): they last one to three hours, depending on the host. New ones are fetched every 50 minutes and kept aside, so nobody has to wait for them. A dead link is replaced at the same moment of the film, with new links when the old ones are older than ten minutes. A paused film stays paused. A film that stands still for 25 seconds without anything arriving counts as dead too, unless the device is offline.
 - **Nothing is tried for ever:** 25 seconds for finding a link that starts, three replacements at the same place, then the web player.
 
 How long after Play the picture moves, on the real iPad with the real Kari (one try each, the page had been open for 3 seconds):
@@ -59,7 +63,11 @@ How long after Play the picture moves, on the real iPad with the real Kari (one 
 | Interstellar | 4.0 |
 | Squid Game (Korean, 1080p) | 4.5 |
 | Avengers: Infinity War, Game of Thrones S1 E3, 3 Idiots, all without waiting on the page | 3.8, 5.2, 3.0 |
-| The Godfather | Kari's quick source has no working link: the web player opens at once |
+| The Godfather | Kari's quick source had no link the app could play: the web player opened at once. Now it plays, see below. |
+
+Later that night, straight from the hosts, on the same iPad and without waiting on the page first: The Godfather 5.6 seconds (English out of 12 languages), The Matrix 5.5, Avatar 4.2, Money Heist 4.0, One Piece and Demon Slayer 6.0 each (Japanese, English can be chosen), all but Money Heist in 1080p. Charade (1963), which the quick source doesn't know: web player after 2.7 seconds, App player is ready after 39, 4 seconds from the tap to the same moment. Of 50 popular titles 49 had a quick link, and none of them needed Kari to pass on the video.
+
+**A whole film on the real iPad** (Night of the Living Dead, 1968, in the public domain): 1 hour 36 minutes and 42 seconds in one go, straight from its host in 1080p. The picture never stood still, no frame was dropped in 96 measurements a minute apart, sound was on throughout, the app used 43 MB of memory and the iPad stayed cool. The iPad's volume was at 0 %, so nobody has listened to it; the sound of the same film was measured at nine places, and it is there everywhere, in stereo.
 
 The quick source is live on cinebase-ui since 24 December 2026 (`3862e08`), and the app uses that website. `main` (cinebase-tau) does not have it: there a film takes as long as Kari needs for all fourteen sources, up to 23 seconds.
 
@@ -130,6 +138,11 @@ The quick source is live on cinebase-ui since 24 December 2026 (`3862e08`), and 
 | iPhone on its side: the player's own button would have covered the volume | iPhone test | Below it |
 | iPad: a black band cut hard across the artwork after scrolling. With Reduce Transparency switched on, iPadOS draws it solid | Pictures from the real iPad | A fade of our own there; the system's soft edge otherwise |
 | "Movies on" was at the left edge, its "Netflix" at the right | Pictures from the real iPad | One heading, as on the website |
+| The web player started from the beginning instead of where you were, and then overwrote the saved place. Vidy's address says `progress=0` already, and the app added a second one | A second look at the code, then in a browser | The number is replaced. Has its own test. |
+| A film server that was still waking up counted as "has nothing" for 90 seconds, also when somebody pressed Play in the meantime | A second look, tried with a slow stand-in | Only a quick no is remembered |
+| After "App player is ready" nothing seemed to happen for 3 to 12 seconds, and a dead link replaced the running web player with a standing picture | A second look, with real and with dead links | The button says "One moment…", the web player goes on until the same moment is loaded, and stays if that doesn't work |
+| Links on their way while somebody went on to the next episode could later start the old one | A second look | They are thrown away |
+| The test for rows that stop at a card failed, depending on the day: today's anime covers are not quite 2:3, and the cropped rest counted | iPhone test, also GitHub's iPad test | The test compares with the right edge now |
 | Settings: four colours in a row and one alone below | Pictures from the real iPad | Five in a row; on an iPhone three and two |
 | The player showed a black screen and "Use the web player" for the second until a film starts | Trying it | The film's artwork, darker. The button comes after six seconds. |
 | Tests played their sample film out loud, also on the headphones of a real iPad | Picture of the player's volume | The player is silent in tests |
@@ -197,15 +210,25 @@ This is how punctually the app hands its pictures over; the graphics chip was no
 | Links that expire, links that hang, a paused film, another quality, another language for the next episode | Passed in the iPad simulator, with a stand-in for Kari. These tests are not part of the project. |
 | Apple TV | Not built and not tested |
 
+### Results (night of 24 December 2026, after films came straight from their hosts)
+
+| | Result |
+| --- | --- |
+| The same iPad Pro, with a separate test app | All 18 screen and poster tests, and the 32 tests without screens that an iPad can run, passed |
+| iPad Pro 11" (M5) simulator | All 18 screen and poster tests and all 32 tests without screens passed, six of them only after the test robot had learned to tap "Sign in" a second time |
+| iPhone 18 Pro simulator | All 10 screen tests, all 6 poster tests and all 32 tests without screens passed, before the last fixes in the player |
+| A link that dies in mid-film, with fresh ones in reserve | The film stood still for 1.2 seconds, in the iPad simulator |
+| The switch from the web player, a dead link, a second tap, the next episode meanwhile | Passed in an iPhone simulator, with a stand-in for Kari. These tests are not part of the project. |
+
 Scrolling Home on the real iPad, debug build, with the test robot: 98 of 3291 frames late before these changes, 101 of 3299 after.
 
 ## Next
 
-On the real iPad: a whole film with sound, picture in picture, AirPlay.
+On the real iPad: listen to a film, picture in picture, AirPlay. AirPlay with streams that need headers was never tried.
 
 ## What is not proven, and limits
 
-- **One real device so far**, the iPad above. Real films were only played there for their first seconds. An iPhone was only tried in simulators.
+- **One real device so far**, the iPad above. An iPhone was only tried in simulators.
 - Real streams on Apple TV were not tried; the tests play a sample film. Apple TV only plays direct streams, because it has no web view.
 - The app draws its own subtitles, so they are missing in picture in picture and over AirPlay.
 - An invite link opens the website. It opens the app only as `cinebase://` or when the code is pasted, because links that open an app need a paid Apple developer account.

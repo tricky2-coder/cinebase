@@ -126,6 +126,7 @@ SwiftUI, iOS/iPadOS/tvOS 18 or newer. Priority: iPad first, then iPhone; Apple T
 - **Tests:** for the app code of 24 December 2026, on iOS 27.3 simulators all 48 iPad tests passed, and on the iPhone 37 of 47 (the other ten, decoding and the watch party's own test, were not run there). All 11 screen tests also passed on a real iPad. `ScreenTests` walks through the screens, `PosterTests` covers what a poster can do. They run against `ci/server.sh`, which needs no keys.
 - **GitHub Actions** tests on iOS 26. Jobs that find no free Mac are cancelled after 15 minutes and turn the run red; read which job failed before looking for a bug. iPhone and iPad last got a Mac there for `9453739`.
 - **How a film starts** (24 December 2026; LOG, "How a film starts and keeps going"): the title's page asks for the links before Play is pressed (`Shared/Player/Ahead.swift`), the film starts in its own language, dead links are replaced at the same moment, and the player's menu has Sound and Quality. On the real iPad with the real Kari: 1.5 to 5 seconds. **That needs the server's quick source** from `all-ui-fixes` (commits `aba222b`, `3862e08`). It is live on cinebase-ui, which the app uses, since 24 December 2026. `main` and this branch's own server code do not have it.
+- **Titles without a quick link:** the web player opens at once, and behind it the app asks all of Kari's sources (`?all=1`, half a minute) and loads a link. Then "App player is ready" appears. Streams whose host wants a Referer play straight from that host too (`withHeaders`), anime included. Both need the server code of `all-ui-fixes` from the night of 24 December 2026; with an older server the app behaves as before.
 - **Look at changes with Reduce Transparency on as well.** The test iPad has it on: iPadOS then draws solid bands where simulators show soft edges.
 - **Rows are built in steps** (`Turns`, `InTurns` in `iOS/UI/Cards.swift`): still pictures first, then two posters per frame. On an iPad Pro 11-inch (2nd generation) 1 to 4 of about 300 frames were late at 120 Hz; before, 7 to 44.
 - **Lists keep their place** (`Grid.start` in `Shared/Core/Session.swift`): a page that reappears must not load again, or the scroll position is lost.
@@ -134,7 +135,7 @@ SwiftUI, iOS/iPadOS/tvOS 18 or newer. Priority: iPad first, then iPhone; Apple T
 ---
 
 ## 7. Known Problems on the Live Site
-- **Solved on cinebase-ui: Anime Servers 2 to 11 and Artplayer failed.** `ANIVEXA_URL` and `STREAM_API_URL` are not missing: Kari replaces them. The website's Kari code had faults, fixed in `a7ff59a` on `all-ui-fixes` (section 4a of the `handoff.md` there). The owner has since played a title on cinebase-ui with Artplayer. **Not tried yet: the same in this app.** It needs no new build for that.
+- **Solved on cinebase-ui: Anime Servers 2 to 11 and Artplayer failed.** `ANIVEXA_URL` and `STREAM_API_URL` are not missing: Kari replaces them. The website's Kari code had faults, fixed in `a7ff59a` on `all-ui-fixes` (section 4a of the `handoff.md` there). The owner has since played a title on cinebase-ui with Artplayer. The same works in this app since then.
 - **`vidsrc.cc` is down** (error 522). It is in `DEFAULT_DOMAINS` in `services/vidsrc.js` and in `.env.example`.
 - **2Embed may refuse to play** inside the sandbox the site puts around players. From reading its page, not tested.
 
@@ -143,6 +144,6 @@ SwiftUI, iOS/iPadOS/tvOS 18 or newer. Priority: iPad first, then iPhone; Apple T
 ## 8. Next Steps
 1. **Real iPad:** listen to a film with sound for a while, also over AirPlay and in picture in picture. Every screen, the player and its menu were tested there on 24 December 2026, with a sample film; real films only for their first seconds.
 2. **iOS 26:** test the newest app code on iPhone and iPad.
-3. **Kari in the app:** play a film and an anime episode, now that the server is fixed. The app itself needs no access to Vercel. If nothing plays, look for "Kari error" in the Vercel logs; a teammate has access.
+3. **If films stop playing in the app:** look for "Kari error" in the Vercel logs (a teammate has access), and at `/api/providers/health` signed in as an admin. Kari's free host sends 5 GB a month and is switched off after that: section 4a of the website's `handoff.md`.
 4. **Merge `all-ui-fixes` into this branch** when wanted, and run both the API checks and the app's tests afterwards.
 5. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.

@@ -27,6 +27,7 @@ final class Ahead {
         if !again, has(q), let a = answers[q] { return a }
         if !again, let t = nothing[q], t.timeIntervalSinceNow > -90 { throw Self.none }
         if let running = asking[q] { return try await running.value }
+        let from = Date.now
         let task = Task { [load] in
             let s = try await load(q)
             if s.sources.isEmpty { throw Self.none }
@@ -41,7 +42,8 @@ final class Ahead {
             answers[q] = a; nothing[q] = nil
             return a
         } catch {
-            if asking[q] == task, (error as? APIError)?.kind == .server { nothing[q] = .now }
+            // A film server that was asleep also says no, but late, and a moment afterwards it has the film
+            if asking[q] == task, (error as? APIError)?.kind == .server, q.patience > 25 || Date.now.timeIntervalSince(from) < 12 { nothing[q] = .now }
             throw error
         }
     }

@@ -40,6 +40,8 @@ final class ScreenTests: XCTestCase {
         password.tap(); password.typeText(env["CB_PASSWORD"] ?? "")
         pause(1) // the keyboard still pushes the button up
         app.buttons["signin"].tap()
+        // The bar with the saved passwords comes up at that moment, and sometimes it takes the tap
+        pause(2); let again = app.buttons["signin"]; if again.exists, again.isEnabled, again.isHittable { again.tap() }
         if app.buttons["Not Now"].firstMatch.waitForExistence(timeout: 12) { skipOffer() }
     }
     /// iOS offers to save the password, on top of everything else

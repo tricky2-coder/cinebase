@@ -4,6 +4,7 @@
 // Configured via KARI_API_URL (and optional KARI_API_KEY).
 
 const health = require('./provider-health');
+const kariData = require('./kari-data');
 const { rankSources, parseQualityHeight } = require('./stream-ranker');
 const { isSafeProxyUrl } = require('./hls-proxy');
 const { languageCode, languageRank, quickQuery, look } = require('../public/js/stream-language');
@@ -210,7 +211,11 @@ async function open(s, until) {
   const wait = AbortSignal.timeout(Math.max(1, Math.min(4000, until - Date.now())));
   const at = (url, headers) => look(url, wait, to => to.startsWith(`${baseUrl()}/`) || isSafeProxyUrl(to), headers);
   // Through our own proxy only the player can tell what plays
-  const through = () => (/^https?:/i.test(s.url) ? at(s.url) : { plays: true, language: '', height: 0 });
+  const through = async () => {
+    if (!/^https?:/i.test(s.url)) return { plays: true, language: '', height: 0 };
+    if (s.withHeaders && await kariData.mode() === 'none') return { plays: false, language: '', height: 0 };
+    return at(s.url);
+  };
   if (!s.withHeaders) return { ...await through(), way: s.directUrl ? 'straight' : '' };
   const { url, headers } = s.withHeaders;
   const asIs = at(url), dressed = at(url, headers);

@@ -9,6 +9,7 @@ const anilist = require('../services/anilist');
 const mediaStreams = require('../services/media-streams');
 const jellyfin = require('../services/jellyfin');
 const providerResolver = require('../services/provider-resolver');
+const kariData = require('../services/kari-data');
 const party = require('../services/party');
 const { createProxyHandler } = require('../services/hls-proxy');
 
@@ -453,6 +454,12 @@ router.get('/api/skip', async (req, res) => {
   }
 });
 
+// A player tells how much video it got through Kari
+router.post('/api/kari/data', async (req, res) => {
+  await kariData.add(req.body?.mb).catch(e => console.error('Kari data:', e.message));
+  res.status(204).end();
+});
+
 // Admin-only provider health & circuit-breaker diagnostics
 router.get('/api/providers/health', async (req, res) => {
   if (!req.session?.user || req.session.user.role !== 'admin') {
@@ -732,7 +739,7 @@ router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y']
       start: asked ? { ...asked, ...(same && { t: progress.t, d: progress.d }) } : progress
     });
   }
-  res.render('site/watch', { title: `Watch ${t.item.title}`, item: t.item, player, back: path });
+  res.render('site/watch', { title: `Watch ${t.item.title}`, item: t.item, player, back: path, kariVideo: await kariData.mode() });
 });
 
 // Seasons of a series (JSON), for picking an episode in "Add title"

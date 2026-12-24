@@ -5,6 +5,7 @@
 
 const health = require('./provider-health');
 const kariClient = require('./kari-client');
+const kariData = require('./kari-data');
 const mediaStreams = require('./media-streams');
 const anivexa = require('./anivexa');
 const skipMarkers = require('./skip-markers');
@@ -174,6 +175,7 @@ async function getProviderHealth() {
   return {
     kariConfigured: kariClient.enabled(),
     kari,
+    kariVideo: { mbThisMonth: await kariData.used().catch(() => null), limitMb: kariData.LIMIT_MB, mode: await kariData.mode() },
     sidecarConfigured: Boolean(sidecarUrl()),
     sidecar,
     providers: local

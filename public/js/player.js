@@ -323,6 +323,11 @@
             ...(film && HURRY)
           });
           let plays = false, refused = 0;
+          hls.on(window.Hls.Events.FRAG_LOADED, (_, { frag }) => { if (throughKari(frag.url)) countKari(frag.stats?.total); });
+          // Usually up to 60 MB are loaded ahead, however short somebody looks. Through Kari only the next half minute is.
+          hls.on(window.Hls.Events.MANIFEST_LOADING, (_, { url }) => {
+            hls.config.maxBufferSize = throughKari(url) ? 0 : window.Hls.DefaultConfig.maxBufferSize;
+          });
           hls.on(window.Hls.Events.FRAG_BUFFERED, () => {
             refused = 0;
             if (plays) return;
@@ -356,9 +361,13 @@
             try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
             const isAutoPref = saved.trim().toLowerCase() === 'auto';
             const targetH = parseQualityHeight(saved) || 1080;
+            const saves = kariVideo === 'small' && !parseQualityHeight(saved) && throughKari(candidateUrls[attemptIdx]);
 
             let bestIdx = -1;
-            if (!isAutoPref) {
+            if (saves) { // the largest that is not larger than 720p
+              const all = levels.map((lvl, idx) => ({ idx, h: levelHeight(lvl), bw: Number(lvl.bitrate) || 0 })).sort((a, b) => b.h - a.h || a.bw - b.bw);
+              bestIdx = (all.find(x => x.h > 0 && x.h <= 720) || all.at(-1)).idx;
+            } else if (!isAutoPref) {
               // Exact saved height -> closest >= 720 (preferring 1080 then 720) -> highest height/bitrate (never default to 360p)
               const indexed = levels.map((lvl, idx) => ({
                 idx,
@@ -536,7 +545,7 @@
       const pushUrls = s => {
         if (!s) return;
         if (s.directUrl && !s.hasReferer) urls.push(s.directUrl);
-        if (s.url) urls.push(s.url);
+        if (s.url && !(kariVideo === 'none' && throughKari(s.url))) urls.push(s.url);
         if (s.directUrl && s.hasReferer) urls.push(s.directUrl);
       };
       pushUrls(primary);
@@ -1655,6 +1664,22 @@
     }
 
     const KARI_API_URL = (player.dataset.kariUrl || '').trim().replace(/\/+$/, '');
+    // Video through Kari costs Kari's data, and there are only 5 GB a month: see services/kari-data.js
+    const kariVideo = player.dataset.kariVideo || 'full';
+    const throughKari = address => /^https?:\/\/[^/]+\/api\/proxy\?/.test(address || '');
+    const isBlocked = s => kariVideo === 'none' && !isFree(s) && !s.straight && throughKari(s.url);
+    const NOT_PLAYING = "This server isn't playing right now. Please try another server.";
+    const USED_UP = 'The film server has used up its data for this month. Please try another server.';
+    const notPlaying = err => (err?.message === USED_UP ? USED_UP : NOT_PLAYING);
+    let kariBytes = 0;
+    const tellKari = least => {
+      const mb = Math.floor(kariBytes / 1e6);
+      if (mb < least) return;
+      kariBytes -= mb * 1e6;
+      navigator.sendBeacon?.('/api/kari/data', new Blob([JSON.stringify({ mb })], { type: 'application/json' }));
+    };
+    const countKari = bytes => { kariBytes += Number(bytes) || 0; tellKari(20); };
+    addEventListener('pagehide', () => tellKari(1));
     const kariDirectCache = new Map();
 
     function absolutizeKariProxy(proxyUrl, base) {
@@ -1906,7 +1931,6 @@
 
     const within = ms => { const limit = new AbortController(); setTimeout(() => limit.abort(), ms); return limit.signal; };
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const NOT_PLAYING = "This server isn't playing right now. Please try another server.";
     const heightOf = s => parseQualityHeight(s?.quality);
     // Some hosts promise 1080p and send 720p. Once one of them was caught, its next promise counts for as much.
     const SIZE_KEY = 'cinebase.realSizes';
@@ -1960,7 +1984,7 @@
       let startAt = 0;               // the second to go on from
       let art = null;
 
-      const alive = s => s.isM3U8 && !dead.has(s.url);
+      const alive = s => s.isM3U8 && !dead.has(s.url) && !isBlocked(s);
       const add = sources => { const known = new Set(links.map(s => s.url)); links = [...links, ...sources.filter(s => !known.has(s.url))]; };
       const say = text => { if (art && !signal.aborted) art.notice.show = text; };
 
@@ -2037,11 +2061,11 @@
       }
 
       function start(data, at = resumeAt()) {
-        const sources = data.sources.filter(s => !dead.has(s.url));
+        const sources = data.sources.filter(s => !dead.has(s.url) && !isBlocked(s));
         if (!sources.length) {
           quickAnswers.delete(query);
           data.failed?.();
-          throw new Error('No direct stream available');
+          throw new Error(data.sources.some(isBlocked) ? USED_UP : 'No direct stream available');
         }
         if (typeof window.Artplayer === 'undefined') throw new Error('Artplayer failed to load');
 
@@ -2084,10 +2108,10 @@
             if (!complete) showMediaMsg('Still looking. This can take up to a minute...', false);
             const more = await searched();
             if (!signal.aborted) start(more, startAt);
-          } catch {
+          } catch (err) {
             if (signal.aborted) return;
             answer?.failed?.();
-            showMediaMsg(NOT_PLAYING, true);
+            showMediaMsg(notPlaying(err), true);
           }
         };
 
@@ -2328,7 +2352,7 @@
       } catch (err) {
         if (signal.aborted) return;
         destroyMediaArtplayer();
-        showMediaMsg(NOT_PLAYING, true);
+        showMediaMsg(notPlaying(err), true);
       }
     }
 
@@ -2506,9 +2530,9 @@
       if (animeMount) animeMount.replaceChildren();
     }
 
-    function fallbackToVidy() {
+    function fallbackToVidy(err) {
       destroyArtplayer();
-      showAnimeMsg("This server isn't playing right now. Please try another server.", true);
+      showAnimeMsg(notPlaying(err), true);
     }
 
     async function loadAnimeEpisode(epNum) {
@@ -2566,6 +2590,9 @@
           throw new Error(data?.error || 'No stream sources available for this episode.');
         }
 
+        await straighten(data.sources);
+        if (animeAbort.signal.aborted) return;
+
         if (animeServerSel && Array.isArray(data.providers)) {
           const keepAuto = animeProvider === 'auto';
           animeServerSel.replaceChildren();
@@ -2594,7 +2621,8 @@
           animeServerSel.value = keepAuto ? 'auto' : (data.provider || 'auto');
         }
 
-        const sources = data.sources;
+        const sources = data.sources.filter(s => !isBlocked(s));
+        if (!sources.length) throw new Error(USED_UP);
         const primary = pickPreferredSource(sources);
         const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
         const defaultSub = subtitles.find(s => s.default) || subtitles[0] || null;
@@ -2664,7 +2692,7 @@
         });
       } catch (err) {
         if (err && err.name === 'AbortError') return;
-        fallbackToVidy(err?.message || 'Anivexa unavailable');
+        fallbackToVidy(err);
       }
     }
 

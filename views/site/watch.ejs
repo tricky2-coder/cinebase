@@ -39,7 +39,7 @@
     <% } %>
   </header>
   <div class="w-stage">
-    <div class="player"<% if (player) { %> id="player" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>"<% } %><% } %>>
+    <div class="player"<% if (player) { %> id="player" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>" data-kari-video="<%= kariVideo %>"<% } %><% } %>>
       <% if (player) { %>
       <div class="anime-artplayer" id="<%= player.cfg.anime ? 'anime' : 'media' %>-artplayer" hidden></div>
       <div class="anime-player-msg" id="<%= player.cfg.anime ? 'anime' : 'media' %>-player-msg" hidden></div>

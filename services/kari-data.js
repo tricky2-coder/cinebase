@@ -32,7 +32,7 @@ async function add(mb) {
 async function mode() {
   if (!LIMIT_MB) return 'full';
   try {
-    const mb = await used();
+    const mb = await Promise.race([used(), new Promise((_, no) => setTimeout(no, 1500, new Error('no answer')).unref())]);
     return mb > LIMIT_MB * 0.85 ? 'none' : mb > LIMIT_MB * 0.45 ? 'small' : 'full';
   } catch { return 'full'; }
 }

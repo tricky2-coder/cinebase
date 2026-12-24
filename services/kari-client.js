@@ -89,12 +89,13 @@ async function fetchJson(path, query = {}, timeoutMs = 12000) {
 
 // Being sure of the language is worth 720p instead of 1080p, but not a bad picture. Who asked for a small one gets that.
 // "Auto" doesn't go first either: most of Kari's marked ones no longer exist (404, seen on 24 December 2026).
-function languageTier(source, preferredQuality) {
-  const height = parseQualityHeight(source.quality);
-  const asked = parseQualityHeight(preferredQuality);
-  const fits = asked > 0 && asked < 720 ? height === asked : height >= 720;
-  return source.languageRank < 2 && !fits ? 2 : source.languageRank;
+function fits(source, preferredQuality) {
+  const height = parseQualityHeight(source.quality), asked = parseQualityHeight(preferredQuality);
+  return asked > 0 && asked < 720 ? height === asked : height >= 720;
 }
+const languageTier = (source, preferredQuality) => (source.languageRank < 2 && !fits(source, preferredQuality) ? 2 : source.languageRank);
+// Of equally good ones first what plays without Kari, then what plays through it, last what nobody has looked at
+const byWorth = q => (a, b) => languageTier(a, q) - languageTier(b, q) || fits(b, q) - fits(a, q) || a.cost - b.cost;
 
 // The results worth trying, best first. Same rules as kariMatches in public/js/player.js.
 function searchMatches(results, { tmdbId, anilistId, title, year }) {
@@ -215,12 +216,12 @@ async function open(s, until) {
   // Through our own proxy only the player can tell what plays
   const through = async () => {
     if (!/^https?:/i.test(s.url)) return { plays: true, language: '', height: 0 };
-    if (s.withHeaders && await kariData.mode() === 'none') return { plays: false, language: '', height: 0 };
+    if (await kariData.mode() === 'none') return { plays: false, language: '', height: 0 };
     return at(s.url);
   };
-  if (!s.withHeaders) return { ...await through(), way: s.directUrl ? 'straight' : '' };
-  const { url, headers } = s.withHeaders;
-  const asIs = at(url), dressed = at(url, headers);
+  const { url, headers } = s.withHeaders || { url: s.directUrl };
+  if (!/^https:/i.test(url)) return through();
+  const asIs = at(url), dressed = headers ? at(url, headers) : asIs;
   const own = asIs.then(async seen => (seen.plays ? { ...seen, way: 'straight' } : { ...await dressed, way: 'headers' }));
   const early = await Promise.race([own, new Promise(resolve => setTimeout(resolve, 1200, null))]);
   if (early?.plays) return early;
@@ -259,7 +260,8 @@ async function check(sources, language, out, until, settled) {
       ...(!parseQualityHeight(s.quality) && height > 0 && { quality: `${height}p` }),
       ...(way === 'straight' && { directUrl: s.withHeaders?.url || s.directUrl, hasReferer: false }),
       ...(plays && way !== 'headers' && { withHeaders: null }),
-      viaKari: Boolean(plays && !way)
+      ...(plays && !way && { directUrl: '', hasReferer: true }),
+      cost: !plays ? 2 : way ? 0 : 1
     };
   });
   now.forEach(s => { if (s.languageRank > 2) out.add(s.url); });
@@ -285,9 +287,9 @@ async function quickStreams({ mode, tmdbId, season, episode, preferredQuality, l
   let sources = await check(sure, language, out, until, true);
   if (!sources.length) sources = await check(all.filter(s => !sure.includes(s)).slice(0, 5), language, out, until);
   if (!sources.length) return null;
-  sources.sort((a, b) => tier(a) - tier(b) || a.viaKari - b.viaKari);
+  sources.sort(byWorth(preferredQuality));
   const known = new Set(sources.map(s => s.url));
-  return { ...found, sources: [...sources, ...all.filter(s => !known.has(s.url) && !out.has(s.url))] };
+  return { ...found, sources: await withoutKari([...sources, ...all.filter(s => !known.has(s.url) && !out.has(s.url))]) };
 }
 
 /**
@@ -304,8 +306,13 @@ async function allStreams({ mode, title, tmdbId, season, episode, preferredQuali
   const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
   const sources = await check(all.slice(0, 20), language, new Set(), until);
   if (!sources.length) return null;
-  const tier = s => languageTier(s, preferredQuality);
-  return { ...found, sources: sources.sort((a, b) => tier(a) - tier(b) || a.viaKari - b.viaKari) };
+  return { ...found, sources: await withoutKari(sources.sort(byWorth(preferredQuality))) };
+}
+
+// When Kari's data for the month is used up, its addresses must not reach the apps either: they would play them
+async function withoutKari(sources) {
+  if (await kariData.mode() !== 'none') return sources;
+  return sources.map(s => (s.url.startsWith(`${baseUrl()}/`) ? { ...s, url: s.directUrl || s.withHeaders?.url || '' } : s)).filter(s => s.url);
 }
 
 function keep(cacheKey, val) {
@@ -396,11 +403,13 @@ async function findStreams({
     const streamData = await ask('/api/stream', streamQuery, isLast ? 20000 : 10000);
     const normalized = normalizeStreamPayload(streamData, { base, audio, isAnime, preferredQuality, language });
     if (!normalized) throw new Error('no playable HLS/MP4 sources');
-    if (isAnime) { // the order stays, but those that don't play go last: they may only be slow
+    if (isAnime && startAt + TIME_LIMIT - Date.now() > 2000) { // the order stays, but those that don't play go last: they may only be slow
       const all = normalized.sources, out = new Set();
       const good = await check(all.slice(0, 4), '', out, startAt + TIME_LIMIT);
       normalized.sources = [...good, ...all.slice(4), ...all.filter(s => out.has(s.url))];
     }
+    normalized.sources = await withoutKari(normalized.sources);
+    if (!normalized.sources.length) throw new Error('only through Kari, and its data for this month is used up');
 
     keep(cacheKey, normalized);
 

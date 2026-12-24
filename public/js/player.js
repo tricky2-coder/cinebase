@@ -247,7 +247,7 @@
     let mediaAbort = null;
 
     // A wide film of 1920 x 800 is "1080p" like any other, and so is one of 2538 x 1080
-    const levelHeight = level => window.cbStreams.pictureHeight(level);
+    const levelHeight = level => window.cbStreams.usualHeight(Number(level?.width) || 0, Number(level?.height) || 0);
 
     function parseQualityHeight(label) {
       const str = String(label || '').toLowerCase();
@@ -275,7 +275,9 @@
       const best = Math.min(...all.map(s => languageTier(s, saved)));
       const equal = all.filter(s => languageTier(s, saved) === best);
       // Of equally good ones first those that don't need Kari: see straighten. Unless only the others have the chosen size.
-      const free = equal.filter(isFree), asked = parseQualityHeight(saved);
+      const asked = parseQualityHeight(saved), sizeOf = s => parseQualityHeight(s.quality);
+      const enough = Math.min(720, Math.max(...equal.map(sizeOf))); // nobody gets a bad picture to spare Kari
+      const free = equal.filter(s => isFree(s) && sizeOf(s) >= enough);
       const has = list => !asked || list.some(s => parseQualityHeight(s.quality) === asked);
       return pickBySize(free.length && (has(free) || !has(equal)) ? free : equal, saved);
     }
@@ -338,12 +340,18 @@
           };
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
           hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => film?.pickTrack(hls));
-          // Some hosts promise 1080p and send 720p. A moment after a change the picture shows what it really is.
+          // Some hosts promise 1080p and send 720p. A size that was picked is reported at once, but only seen from the next
+          // piece on: so the picture is judged when a second piece of the same size plays.
+          let piece = null;
           if (film) {
-            hls.on(window.Hls.Events.LEVEL_SWITCHED, (_, { level }) => setTimeout(() => {
-              const real = levelHeight({ width: video.videoWidth, height: video.videoHeight });
-              if (real && hls.levels?.[level] && hls.currentLevel === level && levelHeight(hls.levels[level]) > real) film.isSmaller(real);
-            }, 4000));
+            hls.on(window.Hls.Events.FRAG_CHANGED, (_, { frag }) => {
+              const second = piece?.level === frag.level && piece.sn !== frag.sn;
+              piece = frag;
+              if (second) setTimeout(() => {
+                const real = levelHeight({ width: video.videoWidth, height: video.videoHeight });
+                if (real && piece === frag && levelHeight(hls.levels?.[frag.level]) > real) film.isSmaller(real);
+              }, 1000);
+            });
           }
 
           hls.on(window.Hls.Events.MANIFEST_PARSED, (_, parsed) => {
@@ -359,7 +367,8 @@
 
             let bestIdx = -1;
             if (kariVideo === 'small' && !parseQualityHeight(saved) && throughKari(candidateUrls[attemptIdx])) {
-              bestIdx = smallLevel(levels);
+              if (isAutoPref) hls.autoLevelCapping = smallLevel(levels); // a slow line goes on choosing less by itself
+              else bestIdx = smallLevel(levels);
             } else if (!isAutoPref) {
               // Exact saved height -> closest >= 720 (preferring 1080 then 720) -> highest height/bitrate (never default to 360p)
               const indexed = levels.map((lvl, idx) => ({
@@ -459,7 +468,10 @@
             await countKari(frag.stats?.total);
             if (kariVideo === before || art.hls !== hls || art.isDestroy || !throughKari(candidateUrls[attemptIdx])) return;
             if (kariVideo === 'none') goOn(new Error(USED_UP));
-            else if (kariVideo === 'small' && !parseQualityHeight(savedQuality())) hls.loadLevel = smallLevel(hls.levels);
+            else if (kariVideo === 'small' && !parseQualityHeight(savedQuality())) {
+              if (hls.autoLevelEnabled) hls.autoLevelCapping = smallLevel(hls.levels);
+              else hls.loadLevel = smallLevel(hls.levels);
+            }
           });
 
           hls.loadSource(m3u8Url);
@@ -1593,7 +1605,8 @@
           });
           const button = artPlayerEl.querySelector('.art-control-cb-quality');
           const show = () => { if (button) button.textContent = getCurrentQualityLabel(); };
-          ['video:canplay', 'video:playing', 'video:resize', 'video:progress'].forEach(event => art.on(event, show));
+          ['video:canplay', 'video:playing', 'video:progress'].forEach(event => art.on(event, show));
+          art.video.addEventListener('resize', show); // Artplayer doesn't pass this one on
         }
 
         const onGearClick = ev => {
@@ -1968,7 +1981,7 @@
         Object.assign(s, { directUrl: address, hasReferer: false });
         learn(s, seen);
       });
-      await Promise.race([Promise.all(all), pause(1500)]);
+      await Promise.race([Promise.all(all), pause(kariVideo === 'none' ? 4000 : 1500)]);
     }
     const savedQuality = () => { try { return localStorage.getItem(QUALITY_KEY) || ''; } catch { return ''; } };
     const remember = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {} };
@@ -2053,6 +2066,7 @@
       // Many of these links are dead, so the best few are looked at before one of them is started
       async function searched() {
         const data = await search();
+        if (kariVideo === 'none') await straighten(data.sources); // only those that play without Kari count now
         const rest = data.sources.filter(alive), best = [];
         while (rest.length && best.length < 6) best.push(...rest.splice(rest.indexOf(pickPreferredSource(rest)), 1));
         await inspect(best);
@@ -2090,6 +2104,7 @@
 
         const primary = pickPreferredSource(sources);
         candidateUrls.splice(0, Infinity, ...buildCandidateUrls(sources, primary));
+        if (!candidateUrls.length) throw new Error(USED_UP); // or the player would take primary.url, through Kari
         const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
         now = primary;
         startAt = at || 0;
@@ -2193,7 +2208,7 @@
           better.splice(better.indexOf(best), 1);
           const news = unsure() ? languageName(own && reaches(best, own) ? own : 'en') : `${heightOf(best)}p`;
           await inspect([best]);
-          if (dead.has(best.url)) continue;
+          if (!alive(best)) continue;
           if (free() && change([best])) say(`Now in ${news}`);
           return;
         }
@@ -2207,25 +2222,30 @@
         return (list.length && trackLanguage(list[art.hls.audioTrack] || {})) || languagesOf(now?.marks)[0] || '';
       };
 
-      function chooseLanguage(code) {
+      async function chooseLanguage(code) {
         const before = chosenLanguage();
         chosen = true;
         remember(AUDIO_KEY, code);
         const track = tracks().find(t => trackLanguage(t) === code);
         if (track) { art.hls.audioTrack = track.id; return; }
-        if (change(links.filter(s => alive(s) && reaches(s, code)), () => remember(AUDIO_KEY, before))) say(`Changing to ${languageName(code)}...`);
+        say(`Changing to ${languageName(code)}...`);
+        await straighten(links.filter(s => alive(s) && reaches(s, code)));
+        if (!signal.aborted && chosenLanguage() === code) change(links.filter(s => alive(s) && reaches(s, code)), () => remember(AUDIO_KEY, before));
       }
 
       // Another size in the language that is heard. Streams that don't say what they are in come second.
       const sameLanguage = s => { const code = heard(); return code ? reaches(s, code) : rankOf(s) <= rankOf(now); };
       const fitting = () => links.filter(s => alive(s) && (sameLanguage(s) || !languagesOf(s.marks).length));
 
-      function chooseHeight(height) {
+      async function chooseHeight(height) {
         const before = savedQuality();
         chosen = true;
         remember(QUALITY_KEY, `${height}p`);
         const list = fitting().filter(s => heightOf(s) === height);
-        if (change(list.some(sameLanguage) ? list.filter(sameLanguage) : list, () => remember(QUALITY_KEY, before))) say(`Changing to ${height}p...`);
+        say(`Changing to ${height}p...`);
+        await straighten(list);
+        const ready = list.filter(alive);
+        if (!signal.aborted && savedQuality() === `${height}p`) change(ready.some(sameLanguage) ? ready.filter(sameLanguage) : ready, () => remember(QUALITY_KEY, before));
       }
 
       const moreItem = what => (complete ? [] : [{
@@ -2554,7 +2574,7 @@
     async function loadAnimeEpisode(epNum) {
       if (!isAnimePlayer) return;
       if (animeAbort) animeAbort.abort();
-      animeAbort = new AbortController();
+      const { signal } = animeAbort = new AbortController();
       destroyArtplayer(); // or it would go on saving its place, as the place in the next episode
       const mf = mainIframe();
       if (mf) {
@@ -2607,7 +2627,7 @@
         }
 
         await straighten(data.sources);
-        if (animeAbort.signal.aborted) return;
+        if (signal.aborted) return;
 
         if (animeServerSel && Array.isArray(data.providers)) {
           const keepAuto = animeProvider === 'auto';

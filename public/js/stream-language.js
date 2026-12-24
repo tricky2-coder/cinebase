@@ -82,15 +82,13 @@
   const isVideo = bytes => (bytes[0] === 0x47 && bytes[188] === 0x47)
     || /^(ftyp|styp|moov|moof|sidx|emsg|prft|free)$/.test(String.fromCharCode(...bytes.subarray(4, 8)));
 
-  // The size as people call it. A cinema-wide picture has fewer lines: 1920x816 is 1080p, 858x364 is 480p.
-  function pictureHeight(size) {
-    const height = Number(size?.height) || 0;
-    const usual = lines => [2160, 1440, 1080, 720, 480, 360, 240].find(h => Math.abs(lines - h) <= h * 0.03);
-    return Math.max(usual(height) || 0, usual((Number(size?.width) || 0) * 9 / 16) || 0) || height;
-  }
+  // The usual size a picture comes nearest to, by its height or by its width: 1920x800 and 2538x1080 are 1080p, 858x364 is 480p
+  const usualHeight = (width, height) => [height, width * 9 / 16]
+    .flatMap(lines => [2160, 1440, 1080, 720, 480, 360, 240].map(h => [Math.abs(lines - h) / h, h]))
+    .filter(([off]) => off <= 0.03).sort((a, b) => a[0] - b[0])[0]?.[1] || height;
 
   // Is all that this playlist has shorter than two minutes?
-  const isClip = text => /^#EXT-X-ENDLIST/m.test(text)
+  const isClip = text => /^#EXT-X-ENDLIST/m.test(text) && /^#EXTINF:[\d.]/m.test(text)
     && [...text.matchAll(/^#EXTINF:([\d.]+)/gm)].reduce((sum, m) => sum + Number(m[1]), 0) < 120;
 
   // Looks at the start of a stream. Its playlists open more often than the video they lead to.
@@ -136,14 +134,14 @@
         if (!text) return bytes.length && (encrypted || isVideo(bytes)) ? { plays: true, language: soundLanguage(bytes), height } : no;
         if (!next || (done && isClip(text))) return no;
         encrypted = /#EXT-X-KEY:(?!METHOD=NONE)/.test(text);
-        height = Math.max(height, ...[...text.matchAll(/^#EXT-X-STREAM-INF:.*RESOLUTION=(\d+)x(\d+)/gm)].map(m => pictureHeight({ width: m[1], height: m[2] })));
+        height = Math.max(height, ...[...text.matchAll(/^#EXT-X-STREAM-INF:.*RESOLUTION=(\d+)x(\d+)/gm)].map(m => usualHeight(+m[1], +m[2])));
         url = new URL(next, res.url || url).href;
       }
     } catch {}
     return no;
   }
 
-  const api = { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, pictureHeight, look };
+  const api = { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

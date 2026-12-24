@@ -1,6 +1,6 @@
 # CineBase – Project & Engineering Handoff
 
-> **Status on 24 December 2026:** `all-ui-fixes` has the newest website, including the Kari fix (`a7ff59a`). `main` and `redirect-fix` are at `c81b9b5` and don't have that fix yet. The app branches are kept separate on purpose.
+> **Status on 24 December 2026:** `all-ui-fixes` has the newest website, including the Kari fix (`a7ff59a`), the fast start (`3862e08`) and films straight from their host (section 4a). `main` and `redirect-fix` are at `c81b9b5` and don't have that fix yet. The app branches are kept separate on purpose.
 >
 > **Workflow:** Website changes go to `all-ui-fixes`. When the owner asks for a release, fast-forward/merge `all-ui-fixes` into `main` and `redirect-fix` and push all three.
 
@@ -21,8 +21,9 @@ The iPhone/iPad and Android phone apps talk to cinebase-ui unless told otherwise
 
 ### Open
 1. **Release the Kari fix to `main`?** The owner has not decided. It merges without conflicts. `KARI_API_URL` must then also be on for **Production** in Vercel.
-2. **Try Kari where nobody has yet:** an anime episode on cinebase-ui with Artplayer (Auto), and a film in the iPad and Android apps.
-3. Everything else is in section 6.
+2. **Move Kari to a host that never sleeps and sends more than 5 GB a month.** Whoever runs it has to do that; section 4a says why and where to.
+3. **Try Kari where nobody has yet:** a film in the Android app.
+4. Everything else is in section 6.
 
 ### What the owner wants
 - Show updates on the hosted site, not on localhost.
@@ -148,7 +149,7 @@ Kari is a separate service that is not in this repository.
   - 5 GB of outgoing data a month. After that Render switches Kari off until the next month, or charges $0.15 per GB if there is a card. An episode of anime in 1080p has 850 MB, in 480p 140 MB; the answers with the links are tiny.
   - So the players report what they got through Kari, and `services/kari-data.js` adds it up for the month (`app_settings`, `kari_mb_2026-12`). From 45 % such video comes in 720p or less, unless the viewer has chosen a size. At 85 % it stops: a film goes on with a stream from its own host if there is one, otherwise the viewer is told why. Both also happen in the middle of a film. Streams straight from their own host never stop. The count is in `/api/providers/health`. `KARI_DATA_LIMIT_MB` changes the limit, `0` switches this off.
   - It sleeps after 15 minutes without a question and needs 12 to 16 seconds to get up. Every request of somebody who is signed in wakes it, at most every 5 minutes (`wakeUp`, called in `server.js`), so it is usually up before anybody presses Play. The call has to stay open until Kari answers: one that was given up after a second did not wake it. If it is still asleep, the player says so.
-  - **Better:** a host that never sleeps and sends more. Oracle Cloud's "Always Free" server sends 10 TB a month (https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm). Whoever runs Kari would have to move it; here only `KARI_API_URL` changes, and `KARI_DATA_LIMIT_MB=0`.
+  - **Better:** a host that never sleeps and sends more. Whoever runs Kari would have to move it; here only `KARI_API_URL` changes, and `KARI_DATA_LIMIT_MB=0`. Oracle Cloud's "Always Free" server sends 10 TB a month, but Oracle may take back one that is nearly idle for a week, and Kari often is (https://docs.oracle.com/en-us/iaas/Content/FreeTier/resourceref.htm). Render's paid plans don't sleep either.
 - **Two ways in:** the browser asks Kari itself (`fetchKariDirect` in `player.js`, up to 70 s, up to 3 matches). If that fails, or if there is a key, the server asks (`/api/media/watch`, `/api/anime/watch/:id/:ep`, for the apps `/api/v1/streams/*`; 23 s in total, because the iPhone/iPad app gives up after 25 s). With a key the website has no "Find more" either.
 - **The rules for choosing a result exist twice** and have to stay the same: `searchMatches` in `kari-client.js` and `kariMatches` in `player.js`. A result with another TMDB or AniList number is never used, and a missing episode is never replaced by another one.
 - **Language of a film or show:** first streams in the title's own language (from TMDB), then English, then those nobody knows, last those in another language. The rules are in `public/js/stream-language.js`, used by the player and by the server.
@@ -162,7 +163,10 @@ Kari is a separate service that is not in this repository.
 - **Fixed in `a7ff59a`:** wrong titles could play; the anime servers 2 to 11 failed without Kari being asked; two unknown titles in a row paused Kari for every title; Retry kept opening the same broken stream; streams that need a Referer did not play.
 - **Looking for a fault:** `Kari error` in the Vercel logs, `Kari:` in the browser's console, and `/api/providers/health` signed in as an admin (`kariConfigured`, `kari`).
 - **Refused streams:** hls.js asks for a refused piece of video again and again, for a minute. Before a film plays, the player now goes on with the next stream at the first refusal (`broken` in `player.js`).
-- **Tested** against a small stand-in for Kari (not in the repository): films, shows and anime, wrong key, unknown titles, broken streams, changing language and quality, the next episode. With the real Kari on 24 December 2026: 45 of 50 popular films and shows in nine languages had a checked stream after 2 to 8 seconds, half of them within 3.5; not The Godfather, The Matrix, Avatar and single episodes of The Simpsons and Friends. In the player, films started 2.6 to 5.7 seconds after opening the page, in the iPad app (simulator) 4 to 7 seconds after Play. The others take 35 to 40 seconds on the website; the apps open their web player.
+- **Tested** against a small stand-in for Kari (not in the repository): films, shows and anime, wrong key, unknown titles, broken streams, changing language and quality, the next episode, watch parties, a sleeping Kari, and the limits of its data in the middle of a film. With the real Kari in the night of 24 December 2026, 50 popular films and shows in nine languages:
+  - 48 have a checked stream after 1.6 to 8 seconds, half of them within 3.3, The Godfather, The Matrix and Avatar among them. In the iPad app all of these play without Kari's data.
+  - The other two, single episodes of The Simpsons and Friends, are not in VidRift. All sources together have them after 36 seconds.
+  - On the website films started 1.6 to 6.1 seconds after opening the page. Eight of eleven came straight from their host in 720p; The Godfather, The Matrix and Squid Game came through Kari in 1080p, because only those streams say their language.
 
 ---
 

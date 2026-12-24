@@ -82,6 +82,13 @@
   const isVideo = bytes => (bytes[0] === 0x47 && bytes[188] === 0x47)
     || /^(ftyp|styp|moov|moof|sidx|emsg|prft|free)$/.test(String.fromCharCode(...bytes.subarray(4, 8)));
 
+  // The size as people call it. A cinema-wide picture has fewer lines: 1920x816 is 1080p, 858x364 is 480p.
+  function pictureHeight(size) {
+    const height = Number(size?.height) || 0;
+    const usual = lines => [2160, 1440, 1080, 720, 480, 360, 240].find(h => Math.abs(lines - h) <= h * 0.03);
+    return Math.max(usual(height) || 0, usual((Number(size?.width) || 0) * 9 / 16) || 0) || height;
+  }
+
   // Is all that this playlist has shorter than two minutes?
   const isClip = text => /^#EXT-X-ENDLIST/m.test(text)
     && [...text.matchAll(/^#EXTINF:([\d.]+)/gm)].reduce((sum, m) => sum + Number(m[1]), 0) < 120;
@@ -129,14 +136,14 @@
         if (!text) return bytes.length && (encrypted || isVideo(bytes)) ? { plays: true, language: soundLanguage(bytes), height } : no;
         if (!next || (done && isClip(text))) return no;
         encrypted = /#EXT-X-KEY:(?!METHOD=NONE)/.test(text);
-        height = Math.max(height, ...[...text.matchAll(/^#EXT-X-STREAM-INF:.*RESOLUTION=\d+x(\d+)/gm)].map(m => Number(m[1])));
+        height = Math.max(height, ...[...text.matchAll(/^#EXT-X-STREAM-INF:.*RESOLUTION=(\d+)x(\d+)/gm)].map(m => pictureHeight({ width: m[1], height: m[2] })));
         url = new URL(next, res.url || url).href;
       }
     } catch {}
     return no;
   }
 
-  const api = { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, look };
+  const api = { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, pictureHeight, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

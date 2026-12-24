@@ -247,11 +247,7 @@
     let mediaAbort = null;
 
     // A wide film of 1920 x 800 is "1080p" like any other, and so is one of 2538 x 1080
-    function levelHeight(level) {
-      const height = Number(level?.height) || 0;
-      const usual = lines => [2160, 1440, 1080, 720, 480, 360, 240].find(h => Math.abs(lines - h) <= h * 0.03);
-      return Math.max(usual(height) || 0, usual((Number(level?.width) || 0) * 9 / 16) || 0) || height; // 858x364 is 480p
-    }
+    const levelHeight = level => window.cbStreams.pictureHeight(level);
 
     function parseQualityHeight(label) {
       const str = String(label || '').toLowerCase();

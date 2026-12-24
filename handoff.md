@@ -129,7 +129,7 @@ SwiftUI, iOS/iPadOS/tvOS 18 or newer. Priority: iPad first, then iPhone; Apple T
 - **Look at changes with Reduce Transparency on as well.** The test iPad has it on: iPadOS then draws solid bands where simulators show soft edges.
 - **Rows are built in steps** (`Turns`, `InTurns` in `iOS/UI/Cards.swift`): still pictures first, then two posters per frame. On an iPad Pro 11-inch (2nd generation) 1 to 4 of about 300 frames were late at 120 Hz; before, 7 to 44.
 - **Lists keep their place** (`Grid.start` in `Shared/Core/Session.swift`): a page that reappears must not load again, or the scroll position is lost.
-- **Download for friends:** branch `ipad-download` holds an unsigned `CineBase-ipad.ipa`, built from `bcc2753`. It has to be replaced by hand after app changes.
+- **Download for friends:** branch `ipad-download` holds an unsigned `CineBase-ipad.ipa`, built from `551830b`. It has to be replaced by hand after app changes.
 
 ---
 

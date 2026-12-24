@@ -119,6 +119,7 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
   const rawSources = Array.isArray(data?.sources) ? data.sources : [];
   const rawSubs = Array.isArray(data?.subtitles) ? data.subtitles : [];
   const collectedSubs = [];
+  const files = new Set(); // the same file comes with an address through Kari and, for each source, without
 
   const pushSub = (sub) => {
     if (!sub) return;
@@ -126,7 +127,8 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
     const url = proxied || sub.url;
     if (!url) return;
     const lang = sub.label || sub.lang || 'English';
-    if (!collectedSubs.some(s => s.url === url)) {
+    if (!files.has(sub.url || url)) {
+      files.add(sub.url || url);
       collectedSubs.push({
         url,
         lang,

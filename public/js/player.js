@@ -1734,11 +1734,12 @@
 
     // Kari's answer in the shape the player wants
     function kariLinks(streamData, isAnime) {
-      const subtitles = [];
+      const subtitles = [], files = new Set(); // the same file comes through Kari and, for each source, without
       const pushSub = (sub) => {
         if (!sub) return;
         const u = absolutizeKariProxy(sub.proxyUrl, KARI_API_URL) || sub.url;
-        if (!u || subtitles.some(x => x.url === u)) return;
+        if (!u || files.has(sub.url || u)) return;
+        files.add(sub.url || u);
         const lang = sub.label || sub.lang || 'English';
         subtitles.push({ url: u, lang, default: Boolean(sub.default || /eng/i.test(lang)) });
       };

@@ -1,8 +1,39 @@
 # CineBase – Project & Engineering Handoff
 
-> **Branch Status:** `main`, `all-ui-fixes`, and `redirect-fix` are fully merged and synchronized on `origin` (deployments run from `main`). Separate native app branches (`tv-and-android-app` at `0309ba1`, `ios-ipad-and-apple-tv` at `47c1c91`) are intentionally kept separate and untouched during web merges.
+> **Status on 24 December 2026:** `all-ui-fixes` has the newest website, including the Kari fix (`a7ff59a`). `main` and `redirect-fix` are at `c81b9b5` and don't have that fix yet. The app branches are kept separate on purpose.
 >
-> **Workflow Note:** Always push changes made on `all-ui-fixes`. When releasing, fast-forward/merge `all-ui-fixes` into `main` and `redirect-fix` and push all three.
+> **Workflow:** Website changes go to `all-ui-fixes`. When the owner asks for a release, fast-forward/merge `all-ui-fixes` into `main` and `redirect-fix` and push all three.
+
+---
+
+## 0. Start Here
+
+### Where things stand
+| Part | Branch | State |
+| --- | --- | --- |
+| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | Live with the Kari fix. The owner played a title there with Artplayer. |
+| Website, released | `main` → https://cinebase-tau.vercel.app | Still the older Kari code: checked on 24 December. |
+| iPhone, iPad, Apple TV | `ios-ipad-and-apple-tv` | Paused until the owner asks. Will be built by hand on a Mac. Read sections 6 to 8 of that branch's `handoff.md` and its `apps/apple/LOG.md`. |
+| Android phone | `android-app` | First version and a second round of fixes are done. Continue only when the owner asks. Read `apps/android/LOG.md` there. |
+| Android TV | `tv-and-android-app` | Has its own `handoff.md` and `plan.md`. Not merged with `android-app`, on purpose. |
+
+The iPhone/iPad and Android phone apps talk to cinebase-ui unless told otherwise. Their server code is therefore the one on **`all-ui-fixes`**. The copies of `routes/` and `services/` on the app branches are older and not what the apps get.
+
+### Open
+1. **Release the Kari fix to `main`?** The owner has not decided. It merges without conflicts. `KARI_API_URL` must then also be on for **Production** in Vercel.
+2. **Try Kari where nobody has yet:** an anime episode on cinebase-ui with Artplayer (Auto), and a film in the iPad and Android apps.
+3. Everything else is in section 6.
+
+### What the owner wants
+- Show updates on the hosted site, not on localhost.
+- Ask before building when something about the look is unclear.
+- The look follows the Apple TV app first and cinejoy.pk second. Don't copy their logos or artwork.
+- Title pages have no player; the player has its own page.
+- The pop-up while hovering is only for Continue Watching.
+- Discover shows ready-made lists and people's own lists.
+- The "My CineBase" row, link and page were removed on request. The titles stay in the database.
+- An admin switches Christmas mode on for everybody; each viewer can turn the effects off.
+- Vercel belongs to a teammate. For variables or logs, ask for that person; never write addresses or keys into this public repository.
 
 ---
 
@@ -27,8 +58,10 @@
 | `TMDB_API_KEY` | Enables TMDB home rows, discover, search, trailers, cast & `/person/:id` |
 | `OMDB_API_KEY` | Used by `scripts/import-omdb.js` |
 | `PLEX_URL` / `PLEX_TOKEN` | Optional Plex server integration + `/media/plex-art` proxy |
-| `STREAM_API_URL` | Comma-separated Stremio-compatible addons (e.g. NuvioStreamsAddon, WebStreamr) used by `services/media-streams.js` |
-| `ANIVEXA_URL` / `ANIME_API_URL` | Anime HLS API instances (`services/anivexa.js`) |
+| `KARI_API_URL` | **The stream source in use.** Address of the hosted Kari API for films, shows and anime (`services/kari-client.js`). In Vercel it has to be on for Preview (cinebase-ui) and Production (cinebase-tau) |
+| `KARI_API_KEY` | Only if Kari asks for a key. With a key the browser no longer calls Kari itself, only the server does |
+| `STREAM_API_URL` | Optional, not needed with Kari. Comma-separated Stremio-compatible addons used by `services/media-streams.js` |
+| `ANIVEXA_URL` / `ANIME_API_URL` | Optional, not needed with Kari. Anime HLS APIs (`services/anivexa.js`). Anime servers 2 to 11 are only offered with `ANIVEXA_URL` |
 | `VIDSRC_DOMAINS` / `VIDSRC_SANDBOX` / `VIDY` | Fallback iframe player mirrors (`services/vidsrc.js`) |
 
 ---
@@ -78,8 +111,25 @@
 - **External API Services:**
   - `services/tmdb.js`: Cached TMDB calls + `personPage(id)` (excludes talk/reality/self from Known For, computes Frequent Collaborators & Collections, marks `upcoming`).
   - `services/anilist.js`: GraphQL client with `cached()` + `staleCache` fallback + in-flight dedupe + `429` `Retry-After` backoff; `staffPage(id)` batches collaborator `Media` lookups into **1** aliased GraphQL query and normalizes multi-line Markdown bio links.
+  - `services/provider-resolver.js`: Decides who is asked for a direct stream: Kari, then the optional sidecar (`PROVIDER_SERVICE_URL`), then the built-in services below. The website and `/api/v1/streams/*` both use it.
+  - `services/kari-client.js`: Asks the hosted Kari API, see section 4a.
   - `services/media-streams.js`: Races configured `STREAM_API_URL` Stremio addons via `Promise.any` + aborts losers + 5-min TTL cache & in-flight dedupe.
   - `services/anivexa.js`: Races `ANIME_API_URL` + top 4 Anivexa servers via `Promise.any` + 5-min TTL cache & in-flight dedupe + `wakeUp()`.
+
+### 4a. Direct streams through Kari
+Kari is a separate service that is not in this repository.
+
+- **Its API, as CineBase uses it:**
+  - `GET /api/search?q=&mode=movies|tv|anime` → `results[]` with `id`, `provider`, `title`, `year`, `tmdbId`, `anilistId`
+  - `GET /api/episodes?id=&provider=&mode=…` → `episodes[]` with `id`, `season`, `episode`
+  - `GET /api/stream?id=&mediaId=&provider=&mode=…` → `sources[]`, `subtitles[]`, `skipTimes[]`
+  - `GET /api/health`
+- **Two ways in:** the browser asks Kari itself (`fetchKariDirect` in `player.js`, up to 45 s, up to 3 matches). If that fails, or if there is a key, the server asks (`/api/media/watch`, `/api/anime/watch/:id/:ep`, for the apps `/api/v1/streams/*`; 23 s in total, because the iPhone/iPad app gives up after 25 s).
+- **The rules for choosing a result exist twice** and have to stay the same: `searchMatches` in `kari-client.js` and `kariMatches` in `player.js`. A result with another TMDB or AniList number is never used, and a missing episode is never replaced by another one.
+- **Only a real outage pauses Kari.** A title it doesn't have, or one source that fails, must not count as one (`serviceDown`).
+- **Fixed in `a7ff59a`:** wrong titles could play; the anime servers 2 to 11 failed without Kari being asked; two unknown titles in a row paused Kari for every title; Retry kept opening the same broken stream; streams that need a Referer did not play.
+- **Looking for a fault:** `Kari error` in the Vercel logs, `Kari:` in the browser's console, and `/api/providers/health` signed in as an admin (`kariConfigured`, `kari`).
+- **Tested** against a small stand-in for Kari (not in the repository): films, shows and anime, wrong key, unknown titles, broken streams. With the real Kari only the owner's try on cinebase-ui.
 
 ---
 
@@ -133,6 +183,9 @@
 ---
 
 ## 6. Next Steps
+First the open points in section 0.
+
 1. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.
 2. **Native Apps & Backend Verification:** Run `scripts/verify-api-v1.js` alongside `scripts/verify-prod.js` when evolving the Apple/Android clients (`ios-ipad-and-apple-tv`, `tv-and-android-app`) against `routes/api-v1.js`.
-3. **Optional Future Polish:** Check live `cinebase-ui.vercel.app` `/login` in Backdrop mode with mixed catalogues and confirm admin `/logout` UX; add server-side persistence for `cb_login_layout` / `cb_login_gradient` only if cross-device sync is ever wanted.
+3. **`vidsrc.cc` was down** (error 522, seen on 23 December 2026). It is in `DEFAULT_DOMAINS` in `services/vidsrc.js` and in `.env.example`.
+4. **Optional Future Polish:** Check live `cinebase-ui.vercel.app` `/login` in Backdrop mode with mixed catalogues and confirm admin `/logout` UX; add server-side persistence for `cb_login_layout` / `cb_login_gradient` only if cross-device sync is ever wanted.

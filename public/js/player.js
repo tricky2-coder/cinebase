@@ -304,6 +304,7 @@
     const HURRY = { manifestLoadPolicy: hurry(10000), playlistLoadPolicy: hurry(10000), fragLoadPolicy: hurry(120000) };
     function createHlsM3u8Handler(candidateUrls, onFatalError, film) {
       return function playM3u8(video, m3u8Url, art) {
+        if (art.isDestroy) return; // one second after an error Artplayer loads again, even when it is gone
         film?.trying(m3u8Url);
         if (window.Hls && window.Hls.isSupported()) {
           if (art.hls) art.hls.destroy();
@@ -414,6 +415,11 @@
           });
 
           hls.on(window.Hls.Events.ERROR, (_, errData) => {
+            if (film && errData?.fatal && /^subtitle/.test(errData.details)) { // the film plays without them
+              hls.subtitleTrack = -1;
+              hls.startLoad();
+              return;
+            }
             if (!errData || !broken(errData)) return;
             film?.failed(candidateUrls[attemptIdx]);
             attemptIdx++;
@@ -422,6 +428,7 @@
               refused = 0;
               if (film) Object.assign(hls.config, HURRY);
               film?.trying(candidateUrls[attemptIdx]);
+              if (film) tellParty('load'); // going on elsewhere is no jump of this viewer's
               hls.loadSource(candidateUrls[attemptIdx]);
               return;
             }
@@ -633,10 +640,11 @@
       });
       art.on('video:error', () => { if (onError) onError(); });
       art.on('ready', () => {
-        if (resumeTime && resumeTime > 0) art.currentTime = resumeTime;
+        if (resumeTime && resumeTime > 0 && !(film && art.currentTime > 1)) art.currentTime = resumeTime; // a film starts there
         tellParty('ready', art.currentTime, art.duration);
         if (onReadyExtra) onReadyExtra();
       });
+      if (film) art.on('video:seeking', () => film.at(art.currentTime));
       art.on('video:timeupdate', () => {
         if (art.video?.readyState < 2) return; // changing to another stream: it says 0 for a moment
         const currentTime = Number(art.currentTime);
@@ -1362,6 +1370,7 @@
         };
 
         const renderSubMenu = (title, items) => {
+          if (film) film.refresh = null;
           panel.replaceChildren();
           const head = document.createElement('div');
           head.className = 'cb-set-subhead';
@@ -1380,13 +1389,15 @@
         };
         // A menu that is drawn again when a search has found more
         const openMenu = (title, items) => {
-          const draw = () => renderSubMenu(title, items());
-          if (film) film.refresh = draw;
+          const draw = () => {
+            renderSubMenu(title, items());
+            if (film) film.refresh = draw;
+          };
           draw();
         };
 
         const openQuality = () => openMenu('Quality', () => {
-          const items = [{ label: 'Auto', active: !art.hls || art.hls.currentLevel === -1, pick: () => { if (art.hls) { art.hls.currentLevel = -1; art.hls.nextLevel = -1; } try { localStorage.setItem(QUALITY_KEY, 'auto'); } catch {} } }];
+          const items = [{ label: 'Auto', active: !art.hls || art.hls.currentLevel === -1, pick: () => { film?.touched(); if (art.hls) { art.hls.currentLevel = -1; art.hls.nextLevel = -1; } try { localStorage.setItem(QUALITY_KEY, 'auto'); } catch {} } }];
           if (art.hls?.levels?.length) {
             const lvls = art.hls.levels.map((l, idx) => ({ idx, h: idx === art.hls.currentLevel ? sizeOf(l) : levelHeight(l) })).sort((a, b) => b.h - a.h);
             for (const l of lvls) {
@@ -1394,6 +1405,7 @@
                 label: l.h ? `${l.h}p` : `Level ${l.idx + 1}`,
                 active: art.hls.currentLevel === l.idx,
                 pick: () => {
+                  film?.touched();
                   art.hls.currentLevel = l.idx;
                   art.hls.nextLevel = l.idx;
                   if (l.h) try { localStorage.setItem(QUALITY_KEY, `${l.h}p`); } catch {}
@@ -1584,9 +1596,17 @@
       }
     }
 
+    // One second after an error Artplayer loads again, even when it is gone: then there would be sound without a picture
+    function destroyForGood(art) {
+      const { option, video } = art;
+      try { art.destroy(false); } catch {}
+      option.url = '';
+      video?.pause();
+    }
+
     function destroyMediaArtplayer() {
       if (mediaArtInstance) {
-        try { mediaArtInstance.destroy(false); } catch {}
+        destroyForGood(mediaArtInstance);
         mediaArtInstance = null;
       }
       if (mediaMount) mediaMount.replaceChildren();
@@ -1663,6 +1683,7 @@
     const kariTried = new Set(); // streams that did not play on this page: "Retry" goes on with the next one
     const KARI_TRIES = 3;
     const KARI_WAIT = 70 * 1000; // a sleeping server needs up to a minute; after this ours asks as well
+    const KARI_WAIT_ANIME = 45 * 1000; // for anime ours can still find something
 
     // Wake up Render-hosted kari-api early so cold starts happen before the user picks Artplayer
     if (KARI_API_URL) {
@@ -1726,12 +1747,13 @@
       if (!KARI_API_URL || !wanted.title) return null;
       const limit = new AbortController();
       const stop = () => limit.abort();
-      const timer = setTimeout(stop, KARI_WAIT);
+      const wait = wanted.mode === 'anime' ? KARI_WAIT_ANIME : KARI_WAIT;
+      const timer = setTimeout(stop, wait);
       signal.addEventListener('abort', stop);
       try {
         return await askKari({ ...wanted, signal: limit.signal });
       } catch (err) {
-        if (err?.name === 'AbortError' && !signal.aborted) throw new Error(`Kari: no answer after ${KARI_WAIT / 1000} s`);
+        if (err?.name === 'AbortError' && !signal.aborted) throw new Error(`Kari: no answer after ${wait / 1000} s`);
         throw err;
       } finally {
         clearTimeout(timer);
@@ -1898,6 +1920,7 @@
       let back = null;               // where to return to when a chosen one doesn't play: { stream, undo }
       let chosen = false;            // the viewer picked a language or a size
       let improving = false;
+      let speed = 1;
       let startAt = 0;               // the second to go on from
       let art = null;
 
@@ -1907,12 +1930,15 @@
 
       // Looks at the start of a few streams at once: do they play, and what are those in that don't say it?
       async function inspect(streams) {
+        let waiting = true; // a slow stream is not a dead one
         const all = streams.map(async s => {
           const seen = await look(s.url, within(4000));
+          if (!waiting) return;
           if (!seen.plays) dead.add(s.url);
           else if (seen.language && s.marks && !languagesOf(s.marks).length) s.marks.language = seen.language;
         });
         await Promise.race([Promise.all(all), pause(3000)]);
+        waiting = false;
         return streams.filter(alive);
       }
 
@@ -1970,7 +1996,11 @@
 
       function start(data, at = resumeAt()) {
         const sources = data.sources.filter(s => !dead.has(s.url));
-        if (!sources.length) throw new Error('No direct stream available');
+        if (!sources.length) {
+          quickAnswers.delete(query);
+          data.failed?.();
+          throw new Error('No direct stream available');
+        }
         if (typeof window.Artplayer === 'undefined') throw new Error('Artplayer failed to load');
 
         destroyMediaArtplayer();
@@ -1989,6 +2019,8 @@
           over = true;
           film.failed(now.url);
           destroyMediaArtplayer();
+          art = null;
+          tellParty('load'); // going on elsewhere is no jump of this viewer's
           try {
             if (back && !dead.has(back.stream.url)) {
               const { stream, undo } = back;
@@ -2027,6 +2059,10 @@
           onFatalError: gaveUp,
           film
         }));
+        // Every new stream begins with the default speed: make that the one that was chosen
+        const { video } = art;
+        video.playbackRate = video.defaultPlaybackRate = speed;
+        art.on('video:ratechange', () => { if (video.readyState > 1) speed = video.defaultPlaybackRate = video.playbackRate; });
         attachArtCommonEvents(art, at, {
           initialSkipTimes: Array.isArray(data.skipTimes) ? data.skipTimes : [],
           qualityLabel: primary?.quality || '',
@@ -2060,7 +2096,7 @@
         const asked = parseQualityHeight(savedQuality());
         const unsure = () => rankOf(now) > 1;
         const small = () => heightOf(now) > 0 && heightOf(now) < (asked || 720);
-        const free = () => !chosen && !partyPlayer.inParty && !signal.aborted && (unsure() || small());
+        const free = () => art && !chosen && !partyPlayer.inParty && !signal.aborted && (unsure() || small());
         if (improving || complete || !free()) return;
         improving = true;
         try { await search(); } catch { return; }
@@ -2069,6 +2105,8 @@
           && heightOf(s) >= Math.min(asked || 720, 720) && heightOf(s) <= Math.max(asked, 1080)
           && (unsure() || (rankOf(s) <= rankOf(now) && heightOf(s) > heightOf(now))));
         while (better.length && free()) {
+          if (art.video.paused) await new Promise(resolve => art.once('video:play', resolve)); // changing starts the film
+          if (!free()) return;
           const best = pickPreferredSource(better);
           better.splice(better.indexOf(best), 1);
           const news = unsure() ? languageName(own && reaches(best, own) ? own : 'en') : `${heightOf(best)}p`;
@@ -2125,6 +2163,7 @@
         first, start,
         refresh: null, // draws the open menu again
         useServer(data) { links = data.sources; complete = true; },
+        touched() { chosen = true; },
 
         // --- from the player
         startAt: () => startAt,
@@ -2148,7 +2187,9 @@
           const list = hls.audioTracks || [];
           if (list.length < 2) return;
           const own = chosenLanguage() || languageCode(cfg.language);
-          const track = list.find(t => trackLanguage(t) === own) || list.find(t => trackLanguage(t) === 'en');
+          // The default one of that language, if there is one: another can be the description for the blind
+          const inThis = code => { const all = list.filter(t => trackLanguage(t) === code); return all.find(t => t.default) || all[0]; };
+          const track = inThis(own) || inThis('en');
           if (track && track.id !== hls.audioTrack) hls.audioTrack = track.id;
         },
 
@@ -2190,6 +2231,7 @@
       if (mediaAbort) mediaAbort.abort();
       mediaAbort = new AbortController();
       const { signal } = mediaAbort;
+      destroyMediaArtplayer(); // or it would go on saving its place, as the place in the next episode
       const mf = mainIframe();
       if (mf) {
         mf.hidden = true;
@@ -2406,7 +2448,7 @@
 
     function destroyArtplayer() {
       if (artInstance) {
-        try { artInstance.destroy(false); } catch {}
+        destroyForGood(artInstance);
         artInstance = null;
       }
       if (animeMount) animeMount.replaceChildren();
@@ -2421,6 +2463,7 @@
       if (!isAnimePlayer) return;
       if (animeAbort) animeAbort.abort();
       animeAbort = new AbortController();
+      destroyArtplayer(); // or it would go on saving its place, as the place in the next episode
       const mf = mainIframe();
       if (mf) {
         mf.hidden = true;

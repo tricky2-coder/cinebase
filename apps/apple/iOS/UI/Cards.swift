@@ -126,10 +126,9 @@ struct CardMenu: View {
     }
 }
 
-struct RowHeader<Trailing: View>: View {
+struct RowHeader: View {
     let title: String
     var route: Route?
-    @ViewBuilder var trailing: Trailing
     @Environment(\.sizes) private var sizes
 
     var body: some View {
@@ -145,14 +144,10 @@ struct RowHeader<Trailing: View>: View {
                 Text(title).font(sizes.isWide ? .title2.weight(.bold) : .title3.weight(.bold)).lineLimit(1)
             }
             Spacer(minLength: 0)
-            trailing
         }
         .padding(.horizontal, sizes.margin)
         .accessibilityAddTraits(.isHeader)
     }
-}
-extension RowHeader where Trailing == EmptyView {
-    init(title: String, route: Route? = nil) { self.init(title: title, route: route) { EmptyView() } }
 }
 
 /// Cards next to each other that stop at a card's edge

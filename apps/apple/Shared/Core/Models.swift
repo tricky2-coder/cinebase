@@ -386,10 +386,13 @@ struct Markers: Decodable, Sendable {
 struct Streams: Decodable, Sendable {
     struct Source: Decodable, Hashable, Sendable {
         let url: String, direct: String?, needsProxy: Bool, label: String
+        /// "1080p", or nil when nobody said
+        let quality: String?
         init(from decoder: Decoder) throws {
             let f = try Fields(decoder)
             url = f.text("url") ?? ""; direct = f.text("directUrl"); needsProxy = f.flag("hasReferer")
             label = f.text("label") ?? f.text("quality") ?? "Auto"
+            quality = f.text("quality").flatMap { $0.range(of: #"^\d{3,4}p$"#, options: .regularExpression) == nil ? nil : $0 }
             guard !url.isEmpty else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "No address")) }
         }
     }

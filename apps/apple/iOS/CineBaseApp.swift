@@ -40,11 +40,21 @@ struct CineBaseApp: App {
 /// iPhones browse upright; the player may turn. iPads turn as they like.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     @MainActor static var isPlaying = false {
-        didSet {
-            guard oldValue != isPlaying, UIDevice.current.userInterfaceIdiom == .phone else { return }
-            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-                scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        didSet { if oldValue != isPlaying, UIDevice.current.userInterfaceIdiom == .phone { turn() } }
+    }
+    @MainActor private static var turning: Task<Void, Never>?
+    /// While the player still slides in, the system asks the page behind it and refuses. So we ask until the player is in front
+    @MainActor private static func turn() {
+        turning?.cancel()
+        turning = Task {
+            for _ in 0..<10 {
+                guard let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first, scene.effectiveGeometry.interfaceOrientation.isLandscape != isPlaying else { return }
+                var top = scene.keyWindow?.rootViewController
+                top?.setNeedsUpdateOfSupportedInterfaceOrientations()
+                while let next = top?.presentedViewController { next.setNeedsUpdateOfSupportedInterfaceOrientations(); top = next }
                 scene.requestGeometryUpdate(.iOS(interfaceOrientations: isPlaying ? .landscape : .portrait)) { _ in }
+                try? await Task.sleep(for: .milliseconds(250))
+                if Task.isCancelled { return }
             }
         }
     }

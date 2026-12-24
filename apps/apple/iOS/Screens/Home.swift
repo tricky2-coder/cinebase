@@ -94,15 +94,29 @@ struct FeedRow: View {
             else if !items.isEmpty {
                 let option = model.current(row)
                 VStack(alignment: .leading, spacing: 10) {
-                    RowHeader(title: option == nil ? row.title : row.prefix ?? row.title, route: (option?.href ?? row.link).flatMap { Route(href: $0) }) {
-                        if row.options.count > 1, let option { picker(option) }
-                    }
+                    let route = (option?.href ?? row.link).flatMap { Route(href: $0) }
+                    if row.options.count > 1, let option { heading(row.prefix ?? row.title, option, route) }
+                    else { RowHeader(title: option == nil ? row.title : row.prefix ?? row.title, route: route) }
                     Posters(items: items, place: row.key)
                 }
             }
         } else {
             GhostRow()
         }
+    }
+
+    /// "Movies on Netflix": the choice is part of the heading, as on the website
+    private func heading(_ text: String, _ now: Row.Option, _ route: Route?) -> some View {
+        HStack(spacing: 2) {
+            Text(text).font(sizes.isWide ? .title2.weight(.bold) : .title3.weight(.bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+            picker(now).padding(.leading, 8)
+            if let route {
+                NavigationLink(value: route) { Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(Color.dim).frame(width: 34, height: 34).contentShape(.rect) }
+                    .buttonStyle(PressStyle()).hoverEffect(.highlight).accessibilityLabel("All of \(text) \(now.label)")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, sizes.margin)
     }
 
     private func picker(_ now: Row.Option) -> some View {
@@ -257,17 +271,26 @@ struct GhostHero: View {
 
 extension View {
     /// Page content behind the clock and the buttons stays readable once it scrolls under them
-    func topShade(_ on: Bool) -> some View {
-        overlay(alignment: .top) {
-            LinearGradient(colors: [.black.opacity(0.72), .clear], startPoint: .top, endPoint: .bottom).frame(height: 120).ignoresSafeArea()
+    func topShade(_ on: Bool) -> some View { modifier(TopShade(on: on)) }
+}
+
+struct TopShade: ViewModifier {
+    let on: Bool
+    @Environment(\.theme) private var theme
+    /// With this setting the system puts a solid band there, cut off in the middle of the artwork. Ours is as dark, but it fades out
+    @Environment(\.accessibilityReduceTransparency) private var solid
+
+    func body(content: Content) -> some View {
+        edge(content.overlay(alignment: .top) {
+            LinearGradient(stops: solid ? [.init(color: theme.background, location: 0), .init(color: theme.background.opacity(0.94), location: 0.5), .init(color: .clear, location: 1)]
+                           : [.init(color: .black.opacity(0.72), location: 0), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: solid ? 130 : 120).ignoresSafeArea()
                 .opacity(on ? 1 : 0).animation(.easeOut(duration: 0.2), value: on).allowsHitTesting(false)
-        }
-        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .barEffect(on)
+        }.toolbarBackgroundVisibility(.hidden, for: .navigationBar))
     }
     /// iOS 27 draws its own dark strip with a hard edge below the bar, also over artwork that nobody has scrolled yet
-    @ViewBuilder private func barEffect(_ on: Bool) -> some View {
-        if #available(iOS 27, *) { scrollEdgeEffectHidden(!on, for: .top) } else { self }
+    @ViewBuilder private func edge(_ page: some View) -> some View {
+        if #available(iOS 27, *) { page.scrollEdgeEffectHidden(!on || solid, for: .top).scrollEdgeEffectStyle(.soft, for: .top) } else { page }
     }
 }
 

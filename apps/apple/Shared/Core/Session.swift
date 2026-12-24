@@ -64,7 +64,7 @@ final class Session {
 
     func enter(_ s: SignIn) async {
         await api.take(s)
-        api.dropCache(); Shelf.clear()
+        api.dropCache(); Shelf.clear(); Ahead.shared.forget()
         store.removeObject(forKey: "profile")
         problem = nil
         await refresh()
@@ -78,7 +78,7 @@ final class Session {
 
     private func leave() {
         store.removeObject(forKey: "profile")
-        Shelf.clear()
+        Shelf.clear(); Ahead.shared.forget()
         Task { await api.forget() }
         user = nil; profiles = []; active = nil; saved = []; unread = 0
         stage = .signedOut
@@ -90,7 +90,7 @@ final class Session {
     func choose(_ p: Profile, pin: String? = nil) async throws {
         let s: SignIn = try await api.ask("POST", "profiles/\(p.id)/switch", ["pin": JSON(pin)])
         await api.take(s)
-        api.dropCache(); Shelf.clear()
+        api.dropCache(); Shelf.clear(); Ahead.shared.forget()
         active = p
         saved = []
         await refresh()

@@ -7,6 +7,8 @@ struct APIError: LocalizedError, Equatable {
     var pinRequired = false
     var wrongPin = false
     var status = 0
+    /// This device has no connection at all
+    var noNetwork = false
     var errorDescription: String? { message }
 
     static let signedOut = APIError(kind: .signedOut, message: "Please sign in again.")
@@ -145,7 +147,7 @@ final class API: @unchecked Sendable {
         catch let e as URLError {
             if e.code == .cancelled { throw CancellationError() }
             let offline = [.notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff].contains(e.code)
-            throw APIError(kind: .offline, message: offline ? "You’re offline. Check your connection and try again." : "CineBase can’t be reached right now. Please try again.")
+            throw APIError(kind: .offline, message: offline ? "You’re offline. Check your connection and try again." : "CineBase can’t be reached right now. Please try again.", noNetwork: offline)
         }
     }
 

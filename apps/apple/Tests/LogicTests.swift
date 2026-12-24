@@ -139,5 +139,61 @@ final class LogicTests: XCTestCase {
         let s = try JSONDecoder().decode(PartyState.self, from: Data(#"{"rev":3,"s":1,"e":4,"pos":81.5,"playing":true,"waiting":false,"act":"seek","by":"x","name":"Sam","host":"Sam","mine":false,"people":[{"id":"x","name":"Sam","avatar":"","follow":true,"ready":true}]}"#.utf8))
         XCTAssertEqual(s.rev, 3); XCTAssertEqual(s.episode, 4); XCTAssertEqual(s.pos, 81.5); XCTAssertFalse(s.waiting); XCTAssertEqual(s.people.first?.isReady, true)
     }
+    // MARK: Streams asked for early
+
+    private func streams(_ names: String...) throws -> Streams {
+        try JSONDecoder().decode(Streams.self, from: Data(#"{"sources":[\#(names.map { #"{"url":"/x/\#($0)","quality":"\#($0)"}"# }.joined(separator: ","))]}"#.utf8))
+    }
+    /// Counts how often the server was asked
+    private actor Server {
+        var times = 0, answers: [Streams]
+        init(_ a: [Streams]) { answers = a }
+        func answer() async throws -> Streams { times += 1; let n = min(times, answers.count) - 1; try await Task.sleep(for: .milliseconds(60)); return answers[n] }
+    }
+    @MainActor func testStreamsAreAskedForOnce() async throws {
+        let server = Server([try streams("1080p"), try streams("720p")]), ahead = Ahead { _ in try await server.answer() }, film = Ahead.Question(path: "streams/media", query: ["tmdbId": "1"])
+        // The page asked, and Play is pressed while the answer is on its way
+        ahead.prepare(film); try await Task.sleep(for: .milliseconds(20))
+        let first = try await ahead.ask(film); var asked = await server.times
+        XCTAssertEqual(first.streams.sources.first?.quality, "1080p"); XCTAssertEqual(asked, 1)
+        _ = try await ahead.ask(film); asked = await server.times; XCTAssertEqual(asked, 1, "the answer was not kept")
+        // The links stopped working
+        let later = try await ahead.ask(film, again: true); XCTAssertEqual(later.streams.sources.first?.quality, "720p")
+        let kept = try await ahead.ask(film); asked = await server.times; XCTAssertEqual(kept.streams.sources.first?.quality, "720p"); XCTAssertEqual(asked, 2)
+        ahead.forget(); _ = try await ahead.ask(film); asked = await server.times; XCTAssertEqual(asked, 3, "somebody else is watching now")
+    }
+    @MainActor func testNoStreamsIsNotKept() async throws {
+        let server = Server([try streams(), try streams("720p")]), ahead = Ahead { _ in try await server.answer() }, film = Ahead.Question(path: "streams/media", query: [:])
+        do { _ = try await ahead.ask(film); XCTFail("nothing to play is an error") } catch {}
+        let a = try await ahead.ask(film); XCTAssertEqual(a.streams.sources.count, 1)
+    }
+    func testQualities() throws {
+        let s = try streams("1080p", "Auto", "720p"); XCTAssertEqual(s.sources.map(\.quality), ["1080p", nil, "720p"])
+    }
+    func testLanguages() {
+        for (name, code) in [("Hindi", "hi"), ("hi", "hi"), ("English", "en"), ("Korean", "ko"), ("te", "te"), ("Spanish", "es"), ("Filipino (Tagalog)", "fil"), ("Portuguese (Brazil)", "pt"), ("eng", "en"), ("hin", "hi")] { XCTAssertEqual(Sound.code(name), code, name) }
+        for name in ["", " ", "und", "Main", "Unknown", "Track 1"] { XCTAssertNil(Sound.code(name), name) }
+        XCTAssertNil(Sound.code(nil))
+        let store = UserDefaults(suiteName: "sound-test")!; store.removePersistentDomain(forName: "sound-test")
+        Sound.choose("hi", for: "/tv/1399", store); Sound.choose("en", for: "/tv/139", store); Sound.choose("ta", for: "/tv/1399", store)
+        XCTAssertEqual(Sound.chosen("/tv/1399", store), "ta"); XCTAssertEqual(Sound.chosen("/tv/139", store), "en"); XCTAssertNil(Sound.chosen("/tv/1", store))
+        for i in 0..<300 { Sound.choose("en", for: "/m/\(i)", store) }
+        XCTAssertEqual(store.stringArray(forKey: "sound")?.count, 200)
+    }
+    /// Also when the rotation is locked: a film would be a narrow strip otherwise
+    @MainActor func testAnIPhoneTurnsForAFilm() async throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("iPhone only") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        XCTAssertTrue(scene.effectiveGeometry.interfaceOrientation.isPortrait)
+        AppDelegate.isPlaying = true; try await Task.sleep(for: .seconds(1.5)); XCTAssertTrue(scene.effectiveGeometry.interfaceOrientation.isLandscape)
+        AppDelegate.isPlaying = false; try await Task.sleep(for: .seconds(1.5)); XCTAssertTrue(scene.effectiveGeometry.interfaceOrientation.isPortrait)
+    }
+    func testWherePlayGoesOn() throws {
+        func page(_ seasons: String, _ href: String) throws -> TitlePage { try JSONDecoder().decode(TitlePage.self, from: Data(#"{"href":"\#(href)","mediaType":"tv","item":{"title":"X","type":"Series","tmdb_id":"7","release_year":"2011"},"seasons":\#(seasons)}"#.utf8)) }
+        func at(_ s: Int, _ e: Int) throws -> TitleState.Progress { try JSONDecoder().decode(TitleState.Progress.self, from: Data(#"{"s":\#(s),"e":\#(e),"t":60,"d":600}"#.utf8)) }
+        let show = try page(#"[{"n":0,"name":"Specials","episodes":3},{"n":1,"name":"Season 1","episodes":8}]"#, "/tv/7")
+        XCTAssertTrue(show.place(nil) == (1, 1)); XCTAssertTrue(show.place(try at(2, 5)) == (2, 5))
+        let q = show.streams(2, 5, dub: false); XCTAssertEqual(q.path, "streams/media"); XCTAssertEqual(q.query, ["title": "X", "type": "Series", "year": "2011", "tmdbId": "7", "season": "2", "episode": "5"])
+    }
     func testPlainText() { XCTAssertEqual(PersonPage.plain("<p>One &amp; two</p><ul><li>Three</li></ul>"), "One & two\n\n• Three") }
 }

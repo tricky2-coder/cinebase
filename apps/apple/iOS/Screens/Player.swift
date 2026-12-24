@@ -34,23 +34,28 @@ struct PlayerBody: View {
     let model: PlayerModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
-    @Environment(Preferences.self) private var preferences
+    @Environment(\.verticalSizeClass) private var height
     @State private var buttons = PlayerButtons()
+    @State private var hasNotch = false
 
     var body: some View {
         ZStack {
             switch model.phase {
-            case .finding: finding
+            case .finding: FindingView(model: model)
             case .app: AppPlayer(model: model, buttons: buttons).ignoresSafeArea()
             case .web(let url): WebPlayer(url: url) { model.webReported(event: $0.event, time: $0.time, length: $0.length, season: $0.season, episode: $0.episode) }.id(url).ignoresSafeArea()
             case .failed(let why): failed(why)
             }
             if model.phase == .app, let line = model.line { SubtitleLine(text: line) }
+            if model.isMending { Label { Text("One moment…") } icon: { ProgressView().tint(.white) }.font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glass(Capsule()).allowsHitTesting(false).transition(.opacity) }
             if isApp { options }
             PartyNotice(party: model.party)
             if model.party.showsInvite, let link = model.party.link { InviteCard(party: model.party, link: link) }
             VStack { bar; Spacer(); bottom }.padding(.horizontal, 18).padding(.vertical, 12)
         }
+        .animation(.easeOut(duration: 0.2), value: model.isMending)
+        // The page's own messages are behind the player
+        .overlay(alignment: .bottom) { ToastView() }
         .statusBarHidden()
         .accessibilityElement(children: .contain).accessibilityIdentifier("player")
     }
@@ -63,8 +68,10 @@ struct PlayerBody: View {
             .frame(width: 44, height: 44)
             .opacity(buttons.shown ? 1 : 0).animation(.easeOut(duration: 0.2), value: buttons.shown)
             .allowsHitTesting(buttons.shown).accessibilityHidden(!buttons.shown)
-            .padding(.trailing, 21).padding(.top, UIDevice.current.userInterfaceIdiom == .pad ? 86 : 59)
+            // An iPhone on its side has no room above the buttons, and the camera's side keeps them away from the edge already
+            .padding(.trailing, height == .compact && hasNotch ? 1 : 21).padding(.top, UIDevice.current.userInterfaceIdiom == .pad ? 86 : height == .compact ? 80 : 59)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.trailing > 20 } action: { hasNotch = $0 }
             .onAppear { buttons.isPlaying = { [weak model = model] in model?.player.timeControlStatus == .playing }; buttons.menu(open: false); buttons.follow() }
             .onDisappear { buttons.stop() }
     }
@@ -106,14 +113,6 @@ struct PlayerBody: View {
         .animation(.easeOut(duration: 0.2), value: model.skip)
     }
 
-    private var finding: some View {
-        VStack(spacing: 18) {
-            ProgressView().controlSize(.large)
-            VStack(spacing: 4) { Text(model.title.isEmpty ? "Getting ready…" : model.title).font(.headline); Text(model.subtitleLine ?? "Looking for the best stream").font(.subheadline).foregroundStyle(Color.muted) }.multilineTextAlignment(.center)
-            if !model.webOptions.isEmpty, preferences.player != .app { Button("Use the web player") { model.useWeb() }.buttonStyle(MainButton(filled: false)) }
-        }.padding(30)
-    }
-
     private func failed(_ why: String) -> some View {
         VStack(spacing: 14) {
             Image(systemName: "play.slash").font(.system(size: 42, weight: .light)).foregroundStyle(Color.dim)
@@ -125,6 +124,37 @@ struct PlayerBody: View {
             }.padding(.top, 6)
         }.padding(30)
     }
+}
+
+/// Until the film starts: its own artwork, darker, instead of a black screen
+struct FindingView: View {
+    let model: PlayerModel
+    @State private var takesLong = false
+    @Environment(Preferences.self) private var preferences
+
+    var body: some View {
+        let card = model.page?.card
+        ZStack {
+            GeometryReader { g in
+                Picture(url: g.size.width > g.size.height ? card?.backdrop ?? card?.poster : card?.poster ?? card?.backdrop, width: g.size.width, height: g.size.height)
+                    .overlay { Color.black.opacity(0.68) }.opacity(card == nil ? 0 : 1)
+            }
+            .ignoresSafeArea().accessibilityHidden(true)
+            VStack(spacing: 18) {
+                ProgressView().controlSize(.large).tint(.white)
+                VStack(spacing: 4) {
+                    Text(model.title.isEmpty ? "Getting ready…" : model.title).font(.title3.weight(.semibold))
+                    Text(model.subtitleLine ?? "Looking for the best stream").font(.subheadline).foregroundStyle(Color.muted)
+                }.multilineTextAlignment(.center)
+                // Most films start within seconds: until then this would only flash by. Its place is kept, so that nothing moves
+                Button("Use the web player") { model.useWeb() }.buttonStyle(MainButton(filled: false))
+                    .opacity(offersWeb ? 1 : 0).allowsHitTesting(offersWeb).accessibilityHidden(!offersWeb)
+            }.padding(30)
+        }
+        .animation(.easeOut(duration: 0.3), value: offersWeb)
+        .task(id: "\(model.season) \(model.episode)") { takesLong = false; try? await Task.sleep(for: .seconds(6)); if !Task.isCancelled { takesLong = true } }
+    }
+    private var offersWeb: Bool { takesLong && !model.webOptions.isEmpty && preferences.player != .app }
 }
 
 /// Who paused, who joined, whom everybody waits for
@@ -286,6 +316,13 @@ struct OptionsButton: UIViewRepresentable {
         if !m.subtitles.isEmpty {
             let off = UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }
             out.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: [off] + m.subtitles.map { s in UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) } }))
+        }
+        if m.tracks.count > 1 {
+            let now = m.track?.option
+            out.append(UIMenu(title: "Sound", image: UIImage(systemName: "waveform"), children: m.tracks.map { t in UIAction(title: t.name, state: t.option == now ? .on : .off) { _ in m.choose(t) } }))
+        }
+        if m.qualities.count > 1 {
+            out.append(UIMenu(title: "Quality", image: UIImage(systemName: "sparkles.tv"), children: m.qualities.map { q in UIAction(title: q, state: q == m.link?.quality ? .on : .off) { _ in m.change(to: q) } }))
         }
         if m.party.isOn {
             let who = UIAction(title: m.party.people.map(\.name).formatted(), attributes: .disabled) { _ in }

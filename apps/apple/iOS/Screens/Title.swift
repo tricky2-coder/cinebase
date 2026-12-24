@@ -14,6 +14,7 @@ struct TitleView: View {
     @Environment(\.theme) private var theme
     @Environment(Session.self) private var session
     @Environment(Navigator.self) private var nav
+    @Environment(Preferences.self) private var preferences
 
     init(card: Card) {
         self.card = card
@@ -50,11 +51,20 @@ struct TitleView: View {
             async let a: Void = page.load()
             async let b: Void = loadState()
             _ = await (a, b)
+            // Whoever stays here a moment is likely to press Play. Then the film starts at once
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { getReady() }
         }
         .task { if !isOpen { try? await Task.sleep(for: .milliseconds(550)); isOpen = true } }
         .onChange(of: session.changes) { Task { await loadState() } }
         .fullScreenCover(item: $trailer) { TrailerView(video: $0) }
         .accessibilityIdentifier("title")
+    }
+
+    private func getReady() {
+        guard preferences.player != .web, let p = page.value else { return }
+        let at = p.place(progress)
+        Ahead.shared.prepare(p.streams(at.season, at.episode, dub: preferences.dub))
     }
 
     private func loadState() async {

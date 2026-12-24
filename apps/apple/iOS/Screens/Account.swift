@@ -264,14 +264,15 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Colours") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 12)], spacing: 12) {
+                    // Five in one row on an iPad, and none of them alone in a second one on a phone
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 10)], spacing: 12) {
                         ForEach(Theme.allCases) { t in
                             Button { withAnimation(.easeInOut(duration: 0.25)) { p.theme = t } } label: {
                                 VStack(spacing: 7) {
                                     RoundedRectangle(cornerRadius: 12).fill(t.background).frame(height: 54)
                                         .overlay { HStack(spacing: 6) { Circle().fill(t.accent).frame(width: 18, height: 18); Capsule().fill(t.surface).frame(width: 32, height: 12) } }
                                         .overlay { RoundedRectangle(cornerRadius: 12).stroke(p.theme == t ? t.accent : Color.line, lineWidth: p.theme == t ? 2.5 : 1) }
-                                    Text(t.name).font(.caption).foregroundStyle(p.theme == t ? .white : Color.muted)
+                                    Text(t.name).font(.caption).foregroundStyle(p.theme == t ? .white : Color.muted).lineLimit(1).minimumScaleFactor(0.8)
                                 }
                             }.buttonStyle(PressStyle()).accessibilityAddTraits(p.theme == t ? .isSelected : [])
                         }

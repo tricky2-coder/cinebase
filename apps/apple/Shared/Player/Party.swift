@@ -153,7 +153,7 @@ final class Party {
         guard let into = code, let state, let model else { return nil }
         let sent = act, from = Date.now
         var follows = false, ready = false
-        switch model.phase { case .finding: follows = true; case .app: follows = true; ready = true; default: break }
+        switch model.phase { case .finding: follows = true; case .app: follows = true; ready = !model.isMending; default: break }
         var body: [String: JSON] = ["id": .text(id), "follow": .bool(follows), "ready": ready ? .number(Double(state.rev)) : .null]
         if let a = sent {
             let moved = a.playing && a.kind != .episode ? from.timeIntervalSince(a.at) : 0
@@ -203,7 +203,7 @@ final class Party {
     // MARK: The player
 
     private func follow() {
-        guard let state, let model, model.phase == .app, model.place == (state.season, state.episode) else { return }
+        guard let state, let model, model.phase == .app, !model.isMending, model.place == (state.season, state.episode) else { return }
         let want = state.playing && !state.waiting, t = target, at = model.player.currentTime().seconds
         if abs(at - t) > 1, model.duration == 0 || t < model.duration - 1 { move(to: t) }
         if want != (model.player.rate != 0) { if want { model.player.play() } else { model.player.pause() } }
@@ -217,7 +217,7 @@ final class Party {
 
     /// Four times a second: did the viewer do something, or did the video fall behind?
     private func look() {
-        guard let state, let model, model.phase == .app, model.player.currentItem?.status == .readyToPlay else { seenAt = nil; return }
+        guard let state, let model, model.phase == .app, !model.isMending, model.player.currentItem?.status == .readyToPlay else { seenAt = nil; return }
         let now = Date.now, at = model.player.currentTime().seconds, on = model.player.rate != 0
         defer { seenAt = now; seenPos = at }
         guard settled, !state.waiting, let before = seenAt else { follow(); return }

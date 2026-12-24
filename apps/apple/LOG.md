@@ -11,6 +11,8 @@ Kept while building. Newest facts are at the bottom of each part.
 | Home | Full-screen artwork: swipe between titles, title logo, Play / + / i, dots. |
 | Sections | Home, Movies, Shows, Anime, Search. My List, lists, calendar and settings are behind the profile picture. |
 
+On 24 December 2026: polish the iPad app freely, and films should start within 10 seconds.
+
 ## What differs from plan.md, and why
 
 `plan.md` was written for Android TV. Its iOS part is one line: "SwiftUI + AVPlayer on the same server routes". That is what this is, with these changes:
@@ -34,6 +36,33 @@ Kept while building. Newest facts are at the bottom of each part.
 - Rows are made when they come near the screen, and pictures that scrolled away stop loading.
 - Snow is drawn by Core Animation, not by the app's own code.
 
+## How a film starts and keeps going (24 December 2026)
+
+The website's server asks Kari for one quick source instead of fourteen (`handoff.md` on `all-ui-fixes`, section 4a). The app adds:
+
+- **Asked before Play is pressed** (`Shared/Player/Ahead.swift`): one second after a title's page has opened, it asks for the links of the film or episode that Play would start. The player asks for the next episode two and a half minutes before the end. Whoever presses Play while the answer is on its way waits for that answer; nothing is asked twice. Never more than two such questions at a time.
+- **The film's own language** (`Sound`, `chooseSound`): a link can hold a dozen languages. The system would take the iPad's own or the link's first, and Squid Game would start in English. Kari's links only name their languages (`NAME="Hindi"`), without the code the system goes by, so the name counts as well.
+- **Sound and Quality** in the player's menu. The system's own sound menu calls all of those languages "Unknown". A language chosen there or here is remembered for that title.
+- **Links that stop** (`recover`): they last about two hours. A dead link is replaced at the same moment of the film, with new links when the old ones are older than ten minutes. A paused film stays paused. A film that stands still for 25 seconds without anything arriving counts as dead too, unless the device is offline.
+- **Nothing is tried for ever:** 25 seconds for finding a link that starts, three replacements at the same place, then the web player.
+
+How long after Play the picture moves, on the real iPad with the real Kari (one try each, the page had been open for 3 seconds):
+
+| Film | Seconds |
+| --- | --- |
+| Money Heist (Spanish) | 1.5 |
+| Dune | 2.2 |
+| Parasite (Korean) | 2.6 |
+| Game of Thrones | 2.7 |
+| 3 Idiots (Hindi) | 3.3 |
+| Jawan (Hindi) | 3.7 |
+| Interstellar | 4.0 |
+| Squid Game (Korean, 1080p) | 4.5 |
+| Avengers: Infinity War, Game of Thrones S1 E3, 3 Idiots, all without waiting on the page | 3.8, 5.2, 3.0 |
+| The Godfather | Kari's quick source has no working link: the web player opens at once |
+
+The website that is live on cinebase-ui does not have the quick source yet (commits `aba222b` and `3862e08`, not published). With it as it is, a film takes as long as Kari needs for all fourteen sources, up to 23 seconds; asking early takes a part of that away.
+
 ## What it can do
 
 | Website | App |
@@ -44,7 +73,7 @@ Kept while building. Newest facts are at the bottom of each part.
 | My List, own and ready-made lists, following people, notifications | Yes. On Apple TV lists can be opened, not edited, and following is left to the phone. |
 | Calendar and anime schedule | Yes |
 | Profiles, Kids, PIN, colours, Christmas snow with the admin's switch | Yes |
-| Player with resume, skip intro, next episode, subtitles | Yes, in the system's own player: also picture in picture, AirPlay and the lock screen |
+| Player with resume, skip intro, next episode, subtitles, language and quality | Yes, in the system's own player: also picture in picture, AirPlay and the lock screen |
 | Other players (servers) | iPhone and iPad, inside the app. Apple TV has no web view, so it only plays direct streams. |
 | Watch Party | Yes, together with people on the website. The app's own player is needed: other sites' players cannot be told what to do. |
 | Admin pages | No, they stay on the website |
@@ -92,6 +121,18 @@ Kept while building. Newest facts are at the bottom of each part.
 | iOS 27, iPhone: the search field was hidden until the page was pulled down | First run on iOS 27 | It is always there. iOS 26 is untouched. |
 | The player's own button could be there without the system's buttons, and the other way round, after its menu had been open | Using the player by hand | It follows the system's buttons, which can be seen to fade, instead of a clock. Has its own test. |
 | iPhone tests on iOS 27: the small bar at the bottom has no names while scrolling, so "Home" was not found | iPhone test | The test scrolls up a little first |
+| A link that ran out in the middle of a film: only the other old links were tried, then the web player opened | Reading the code | New links at the same moment of the film. Tried with links that expire, links that hang, and a paused film. |
+| "Try again" got the same links for five minutes, also when none of them worked | Reading the code | It really asks again |
+| Films with several languages started in the iPad's language, and the sound menu said "Unknown" for each | A real film from Kari | See above |
+| Without a connection the app opened an empty web player | Reading the code | It should say that you are offline. Not tried: a simulator is only offline when the whole Mac is. |
+| A message about something that failed in the player, like a watch party that could not start, stayed hidden behind it | Reading the code | The player shows it too |
+| iPhone: a film stayed upright, as a narrow strip, unless the phone was turned with the rotation lock off | Old and new screenshots | The system refused to turn while the player was still sliding in. The app now asks until the player is in front. Has its own test; not tried with the rotation lock on, simulators have none. |
+| iPhone on its side: the player's own button would have covered the volume | iPhone test | Below it |
+| iPad: a black band cut hard across the artwork after scrolling. With Reduce Transparency switched on, iPadOS draws it solid | Pictures from the real iPad | A fade of our own there; the system's soft edge otherwise |
+| "Movies on" was at the left edge, its "Netflix" at the right | Pictures from the real iPad | One heading, as on the website |
+| Settings: four colours in a row and one alone below | Pictures from the real iPad | Five in a row; on an iPhone three and two |
+| The player showed a black screen and "Use the web player" for the second until a film starts | Trying it | The film's artwork, darker. The button comes after six seconds. |
+| Tests played their sample film out loud, also on the headphones of a real iPad | Picture of the player's volume | The player is silent in tests |
 
 ## How it is tested
 
@@ -146,13 +187,25 @@ iPad Pro 11-inch (2nd generation, 120 Hz) with iPadOS 27.2.1, signed in to the r
 
 This is how punctually the app hands its pictures over; the graphics chip was not measured on its own. Signing in, Home and its pictures work there, without crashes.
 
+### Results (24 December 2026)
+
+| | Result |
+| --- | --- |
+| The same iPad Pro, with a separate test app | All 11 screen tests passed; after the last changes to the top edge again the ones for Home and titles, and the 20 tests of the app's logic that an iPad can run |
+| iPad Pro 11" (M5) simulator | All 11 screen tests, all 7 poster tests and all 30 tests without screens passed |
+| iPhone 18 Pro simulator | All 10 screen tests, all 6 poster tests and all 21 tests of the app's logic passed |
+| Links that expire, links that hang, a paused film, another quality, another language for the next episode | Passed in the iPad simulator, with a stand-in for Kari. These tests are not part of the project. |
+| Apple TV | Not built and not tested |
+
+Scrolling Home on the real iPad, debug build, with the test robot: 98 of 3291 frames late before these changes, 101 of 3299 after.
+
 ## Next
 
-On the real iPad: a film with sound, the player's menu, turning it, going back from a title far down in Movies.
+On the real iPad: a whole film with sound, picture in picture, AirPlay.
 
 ## What is not proven, and limits
 
-- **One real device so far**, the iPad above, and there only signing in and scrolling Home. Films, the player and an iPhone were only tried in simulators.
+- **One real device so far**, the iPad above. Real films were only played there for their first seconds. An iPhone was only tried in simulators.
 - Real streams on Apple TV were not tried; the tests play a sample film. Apple TV only plays direct streams, because it has no web view.
 - The app draws its own subtitles, so they are missing in picture in picture and over AirPlay.
 - An invite link opens the website. It opens the app only as `cinebase://` or when the code is pasted, because links that open an app need a paid Apple developer account.

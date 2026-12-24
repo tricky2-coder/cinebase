@@ -38,6 +38,7 @@ final class ScreenTests: XCTestCase {
         name.tap(); name.typeText(env["CB_USER"] ?? "")
         let password = app.secureTextFields["password"]
         password.tap(); password.typeText(env["CB_PASSWORD"] ?? "")
+        pause(1) // the keyboard still pushes the button up
         app.buttons["signin"].tap()
         if app.buttons["Not Now"].firstMatch.waitForExistence(timeout: 12) { skipOffer() }
     }
@@ -186,6 +187,7 @@ final class ScreenTests: XCTestCase {
 
     func test7Player() {
         scroll(); play(); pause(12); shot("19-player")
+        if !isPad { XCTAssertGreaterThan(app.frame.width, app.frame.height, "an iPhone turns for a film") }
         print("CB-NOTE while the film runs: \(app.buttons["options"].firstMatch.value ?? "no button")")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); pause(1); shot("20-player-controls")
         XCTAssertTrue(tapInPlayer(["options"]) { app.buttons["Start a watch party"].firstMatch.waitForExistence(timeout: 4) }, "the menu for subtitles and more did not open"); shot("26-player-options")

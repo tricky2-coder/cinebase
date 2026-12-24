@@ -111,6 +111,8 @@ const STREAM_PROVIDERS = PROVIDERS.filter(p => /^\d+$/.test(p.id));
 const raw = (media, id) => cached(`full:${media}:${id}`, 6 * HOUR, () =>
   call(`/${media === 'tv' ? 'tv' : 'movie'}/${id}`, { append_to_response: `credits,videos,watch/providers,external_ids,recommendations,${media === 'tv' ? 'content_ratings' : 'release_dates'}` }));
 
+const originalLanguage = async (media, id) => (await raw(media, id)).original_language || '';
+
 // Full details mapped to CineBase's title fields
 function mapDetails(media, d) {
   const isTv = media === 'tv';
@@ -708,4 +710,4 @@ async function personPage(id) {
   };
 }
 
-module.exports = { enabled, animeArt, collection, film, companyId, keywordId, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, STREAM_PROVIDERS, THEMES, genreList, trending, trendingToday, trendingOf, popular, topRated, discover, searchAll, recommendations, themeOf, themeFilter, themeTiles, moviesBetween, showsOn, titlePage, personPage, season, logo, attachLogos };
+module.exports = { enabled, animeArt, collection, film, companyId, keywordId, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, STREAM_PROVIDERS, THEMES, genreList, trending, trendingToday, trendingOf, popular, topRated, discover, searchAll, recommendations, themeOf, themeFilter, themeTiles, moviesBetween, showsOn, titlePage, originalLanguage, personPage, season, logo, attachLogos };

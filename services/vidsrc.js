@@ -169,6 +169,7 @@ function player(item, { seasons = null, tvId = null, initialEpisodes = null } = 
       anime: false,
       title: item.title || '',
       year: item.release_year || '',
+      language: item.language || '',
       tmdbId: item.tmdb_id || null,
       tvId: tvId || item.tmdb_id || null,
       key: String(tvId || item.tmdb_id || item.imdb_id),

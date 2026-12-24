@@ -8,6 +8,7 @@ const kariClient = require('./kari-client');
 const mediaStreams = require('./media-streams');
 const anivexa = require('./anivexa');
 const skipMarkers = require('./skip-markers');
+const tmdb = require('./tmdb');
 
 const SIDECAR_ID = 'go-sidecar';
 const ONLY_KARI = 'Kari gave no stream (see "Kari error"), and no other stream service is set up';
@@ -53,6 +54,15 @@ function wakeUp() {
   anivexa.wakeUp();
 }
 
+// The language a title was made in, or '' when that isn't known quickly: finding a stream matters more
+async function languageOf(isSeries, tmdbId) {
+  if (!/^\d+$/.test(tmdbId) || !tmdb.enabled()) return '';
+  let timer;
+  const tooLong = new Promise(resolve => { timer = setTimeout(resolve, 1500, ''); });
+  const language = tmdb.originalLanguage(isSeries ? 'tv' : 'movie', tmdbId).catch(() => '');
+  return Promise.race([language, tooLong]).finally(() => clearTimeout(timer));
+}
+
 async function getMediaStreams(params) {
   if (kariClient.enabled()) {
     const isSeries = params.type === 'Series' || params.type === 'tv';
@@ -63,7 +73,8 @@ async function getMediaStreams(params) {
       tmdbId: params.tmdbId,
       season: params.season,
       episode: params.episode,
-      preferredQuality: params.preferredQuality
+      preferredQuality: params.preferredQuality,
+      language: await languageOf(isSeries, params.tmdbId)
     });
     if (data && Array.isArray(data.sources) && data.sources.length) {
       return { ...data, via: 'kari-api' };

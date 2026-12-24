@@ -1,0 +1,135 @@
+// What language is a stream in, and does it play? One set of rules for the player (window.cbStreams) and for the
+// server (services/kari-client.js requires this file).
+(root => {
+  const CODES = 'ar bg bn ca cs da de el en es et fa fi fr gu he hi hr hu id it ja kn ko lt lv ml mr ms nl no pa pl pt ro ru sk sl sr sv ta te th tr uk ur vi zh'.split(' ');
+  const BY_NAME = new Map([['mandarin', 'zh'], ['cantonese', 'zh'], ['cn', 'zh'], ['bengali', 'bn'], ['farsi', 'fa']]);
+  let languageName = code => code.toUpperCase();
+  try {
+    const names = new Intl.DisplayNames(['en'], { type: 'language' });
+    CODES.forEach(c => BY_NAME.set(names.of(c).toLowerCase(), c));
+    languageName = code => names.of(code);
+  } catch {}
+
+  // "Hindi", "hi", "hin" and "hi-IN" are all "hi". Anything that is no language ("Default", "Original") is "".
+  function languageCode(text) {
+    const word = String(text || '').toLowerCase().replace(/\(.*?\)/g, '').trim();
+    if (BY_NAME.has(word)) return BY_NAME.get(word);
+    if (!/^[a-z]{2,3}([-_][a-z0-9]+)*$/.test(word)) return '';
+    let code = '';
+    try { code = Intl.getCanonicalLocales(word.split(/[-_]/)[0])[0]; } catch {}
+    return CODES.includes(code) ? code : '';
+  }
+
+  // Kari marks languages in several ways, and most streams not at all. `marks` has its fields: preferredAudio (with
+  // several languages, the one it starts in), language ("hi"), audioLabel ("French · Korean"), audio.languages.
+  const wordsOf = marks => [
+    ...(Array.isArray(marks?.audio?.languages) ? marks.audio.languages : []),
+    marks?.language,
+    ...String(marks?.audioLabel || '').split(/[·,/|+&]/)
+  ];
+  // Every language it has, the one it starts in first
+  const languagesOf = marks => [...new Set([marks?.preferredAudio, ...wordsOf(marks)].map(languageCode).filter(Boolean))];
+  // "Original" is the title's own language or English: these files are tagged as English inside, whatever the title
+  const isOriginal = marks => wordsOf(marks).some(word => /^\s*original\s*$/i.test(word || ''));
+
+  // 0: surely the title's own language, 1: English, 2: nobody knows, 3: another language
+  function languageRank(marks, ownLanguage) {
+    const starts = languageCode(marks?.preferredAudio);
+    const list = starts ? [starts] : languagesOf(marks);
+    if (!list.length) return isOriginal(marks) ? 1 : 2;
+    const own = languageCode(ownLanguage);
+    if (list.every(c => c === own)) return 0;
+    if (list.every(c => c === 'en')) return 1;
+    if (!ownLanguage) return 2; // it may well be the right one
+    return list.some(c => c === own || c === 'en') ? 2 : 3;
+  }
+
+  // Kari waits for all of its 14 sources: 20 to 50 seconds. VidRift alone answers in 1 to 3, and says what language most
+  // streams are in. It is the only one that reads a title's number as text, so with a number that is only good as text
+  // ("155?") Kari leaves the others out. An episode is written the same way: "1399/3/9?".
+  function quickQuery({ mode, tmdbId, season, episode }) {
+    const id = mode === 'tv' ? `${tmdbId}/${season}/${episode}?` : `${tmdbId}?`;
+    return new URLSearchParams({ id, mediaId: id, provider: 'vidrift', mode, ...(mode === 'tv' && { season, episode }) }).toString();
+  }
+
+  // The language of the first sound track in a piece of video (an MPEG transport stream): that is the one that is heard
+  function soundLanguage(bytes) {
+    let table = -1; // the packets with the list of tracks
+    for (let at = 0; at + 188 <= bytes.length && bytes[at] === 0x47; at += 188) {
+      const pid = (bytes[at + 1] & 31) << 8 | bytes[at + 2];
+      if (!(bytes[at + 1] & 64) || (pid !== 0 && pid !== table)) continue;
+      let i = at + 4 + (bytes[at + 3] & 32 ? 1 + bytes[at + 4] : 0);
+      i += 1 + bytes[i];
+      if (pid === 0) { table = (bytes[i + 10] & 31) << 8 | bytes[i + 11]; continue; }
+      const end = Math.min(at + 188, i + 3 + ((bytes[i + 1] & 15) << 8 | bytes[i + 2]) - 4);
+      for (let track = i + 12 + ((bytes[i + 10] & 15) << 8 | bytes[i + 11]); track < end;) {
+        const size = (bytes[track + 3] & 15) << 8 | bytes[track + 4];
+        if ([3, 4, 15, 17, 129, 135].includes(bytes[track])) {
+          for (let d = track + 5; d < track + 5 + size; d += 2 + bytes[d + 1]) {
+            if (bytes[d] === 10) return languageCode(String.fromCharCode(bytes[d + 2], bytes[d + 3], bytes[d + 4]));
+          }
+          return '';
+        }
+        track += 5 + size;
+      }
+      return '';
+    }
+    return '';
+  }
+
+  // Does this piece start with video (MPEG transport stream or MP4)? A few streams hide behind the first bytes of a
+  // picture. They seem to play, but some of their pieces can't be read, and then the film stops.
+  const isVideo = bytes => (bytes[0] === 0x47 && bytes[188] === 0x47)
+    || /^(ftyp|styp|moov|moof|sidx|emsg|prft|free)$/.test(String.fromCharCode(...bytes.subarray(4, 8)));
+
+  // Looks at the start of a stream. Its playlists open more often than the video they lead to.
+  // allowed: where the server may go. A playlist can name any address, and any address can send it on to another.
+  async function look(url, signal, allowed) {
+    const no = { plays: false, language: '' };
+    let encrypted = false;
+    try {
+      for (let step = 0; step < 6; step++) {
+        if (allowed && !allowed(url)) return no;
+        const res = await fetch(url, { signal, redirect: allowed ? 'manual' : 'follow' });
+        if (allowed && res.status >= 300 && res.status < 400) {
+          res.body?.cancel().catch(() => {});
+          const next = res.headers.get('location');
+          if (!next) return no;
+          url = new URL(next, url).href;
+          continue;
+        }
+        if (!res.ok) { res.body?.cancel().catch(() => {}); return no; }
+
+        // Of a playlist only the beginning is needed, up to the first address in it; of the video a small piece
+        const reader = res.body.getReader();
+        let bytes = new Uint8Array(0), text = '', next = '', done = false;
+        while (!done && !next && bytes.length < (text ? 1000000 : 50000)) {
+          const part = await reader.read();
+          done = part.done;
+          if (!done) {
+            const both = new Uint8Array(bytes.length + part.value.length);
+            both.set(bytes);
+            both.set(part.value, bytes.length);
+            bytes = both;
+          }
+          if (String.fromCharCode(...bytes.subarray(0, 7)) !== '#EXTM3U') continue;
+          text = new TextDecoder().decode(bytes);
+          const lines = text.split('\n');
+          if (!done) lines.pop(); // perhaps only half of it is here
+          next = lines.map(line => line.trim()).find(line => line && !line.startsWith('#')) || '';
+        }
+        reader.cancel().catch(() => {});
+
+        if (!text) return bytes.length && (encrypted || isVideo(bytes)) ? { plays: true, language: soundLanguage(bytes) } : no;
+        if (!next) return no;
+        encrypted = /#EXT-X-KEY:(?!METHOD=NONE)/.test(text);
+        url = new URL(next, res.url || url).href;
+      }
+    } catch {}
+    return no;
+  }
+
+  const api = { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, look };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.cbStreams = api;
+})(this);

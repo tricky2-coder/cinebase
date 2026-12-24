@@ -246,6 +246,13 @@
     let mediaArtInstance = null;
     let mediaAbort = null;
 
+    // A wide film of 1920 x 800 is "1080p" like any other, and so is one of 2538 x 1080
+    function levelHeight(level) {
+      const height = Number(level?.height) || 0;
+      const usual = lines => [2160, 1440, 1080, 720, 480, 360, 240].find(h => Math.abs(lines - h) <= h * 0.03);
+      return usual(height) || usual((Number(level?.width) || 0) * 9 / 16) || height;
+    }
+
     function parseQualityHeight(label) {
       const str = String(label || '').toLowerCase();
       if (str.includes('4k') || str.includes('2160')) return 2160;
@@ -255,10 +262,25 @@
       return m ? Number(m[1]) : 0;
     }
 
-    function pickPreferredSource(sources) {
-      if (!Array.isArray(sources) || !sources.length) return null;
+    // Being sure of the language is worth 720p instead of 1080p, but not a bad picture. Who asked for a small one gets that.
+    // Only HLS: when anything else fails, the player can't go on with the next stream.
+    function languageTier(source, saved) {
+      const rank = rankOf(source);
+      const height = parseQualityHeight(source.quality);
+      const asked = parseQualityHeight(saved);
+      const fits = asked > 0 && asked < 720 ? height === asked : height >= 720;
+      return rank < 2 && !(fits && source.isM3U8) ? 2 : rank;
+    }
+
+    function pickPreferredSource(all) {
+      if (!Array.isArray(all) || !all.length) return null;
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
+      const best = Math.min(...all.map(s => languageTier(s, saved)));
+      return pickBySize(all.filter(s => languageTier(s, saved) === best), saved);
+    }
+
+    function pickBySize(sources, saved) {
       const savedHeight = parseQualityHeight(saved);
       if (savedHeight > 0) {
         const exact = sources.find(s => parseQualityHeight(s.quality) === savedHeight);
@@ -275,8 +297,14 @@
       return ranked[0] || sources[0];
     }
 
-    function createHlsM3u8Handler(candidateUrls, onFatalError) {
+    // film: see openFilm. Anime has none.
+    // A stream that refuses a part or doesn't answer is asked again and again, for a minute. Before a film plays there
+    // is no patience: the next stream is tried at once. Afterwards a short break in the connection must not end it.
+    const hurry = ms => ({ default: { maxTimeToFirstByteMs: 6000, maxLoadTimeMs: ms, timeoutRetry: null, errorRetry: null } });
+    const HURRY = { manifestLoadPolicy: hurry(10000), playlistLoadPolicy: hurry(10000), fragLoadPolicy: hurry(120000) };
+    function createHlsM3u8Handler(candidateUrls, onFatalError, film) {
       return function playM3u8(video, m3u8Url, art) {
+        film?.trying(m3u8Url);
         if (window.Hls && window.Hls.isSupported()) {
           if (art.hls) art.hls.destroy();
           const hls = new window.Hls({
@@ -285,14 +313,30 @@
             autoStartLoad: false,
             abrEwmaDefaultEstimate: 10000000, // Start HD (10 Mbps estimate) instead of low-bitrate 360p
             abrMaxWithRealBitrate: true,
-            startLevel: -1
+            startLevel: -1,
+            ...(film && HURRY)
           });
+          let plays = false, refused = 0;
+          hls.on(window.Hls.Events.FRAG_BUFFERED, () => {
+            refused = 0;
+            if (plays) return;
+            plays = true;
+            if (film) for (const key of Object.keys(HURRY)) hls.config[key] = window.Hls.DefaultConfig[key];
+          });
+          const broken = data => {
+            if (data.fatal) return true;
+            if (!film || !/^(?!subtitle).*(Load(Error|TimeOut)|fragParsingError)$/.test(data.details)) return false;
+            if (plays && !(data.response?.code >= 400 && data.response.code < 500)) return false;
+            refused++;
+            return refused > (plays ? 2 : 0);
+          };
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
+          hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => film?.pickTrack(hls));
 
           hls.on(window.Hls.Events.MANIFEST_PARSED, (_, parsed) => {
             const levels = Array.isArray(parsed?.levels) ? parsed.levels : hls.levels || [];
             if (!levels.length) {
-              hls.startLoad();
+              hls.startLoad(film?.startAt() || -1);
               return;
             }
             let saved = '';
@@ -305,7 +349,7 @@
               // Exact saved height -> closest >= 720 (preferring 1080 then 720) -> highest height/bitrate (never default to 360p)
               const indexed = levels.map((lvl, idx) => ({
                 idx,
-                h: Number(lvl.height) || parseQualityHeight(lvl.name) || 0,
+                h: levelHeight(lvl) || parseQualityHeight(lvl.name) || 0,
                 bw: Number(lvl.bitrate) || 0
               }));
               const exact = indexed.find(x => x.h === targetH);
@@ -329,12 +373,12 @@
               hls.nextLevel = bestIdx;
               hls.loadLevel = bestIdx;
             }
-            hls.startLoad();
+            hls.startLoad(film?.startAt() || -1);
 
             if (levels.length > 1 && art.setting && typeof art.setting.update === 'function') {
               const items = levels
                 .map((lvl, idx) => {
-                  const h = Number(lvl.height) || 0;
+                  const h = levelHeight(lvl);
                   const bw = Number(lvl.bitrate) || 0;
                   const label = h ? `${h}p` : (bw ? `${Math.round(bw / 1000)}k` : `Level ${idx + 1}`);
                   return { idx, h, bw, html: label, default: bestIdx === idx };
@@ -370,9 +414,14 @@
           });
 
           hls.on(window.Hls.Events.ERROR, (_, errData) => {
-            if (!errData?.fatal) return;
+            if (!errData || !broken(errData)) return;
+            film?.failed(candidateUrls[attemptIdx]);
             attemptIdx++;
             if (attemptIdx < candidateUrls.length) {
+              plays = false;
+              refused = 0;
+              if (film) Object.assign(hls.config, HURRY);
+              film?.trying(candidateUrls[attemptIdx]);
               hls.loadSource(candidateUrls[attemptIdx]);
               return;
             }
@@ -472,7 +521,11 @@
         if (s.directUrl && s.hasReferer) urls.push(s.directUrl);
       };
       pushUrls(primary);
-      sources.forEach(s => { if (s !== primary) pushUrls(s); });
+      let saved = '';
+      try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
+      sources.filter(s => s !== primary)
+        .sort((a, b) => languageTier(a, saved) - languageTier(b, saved))
+        .forEach(pushUrls);
       return urls;
     }
 
@@ -534,7 +587,7 @@
       ];
     }
 
-    function buildArtBaseOptions({ container, primary, sources, startUrl, candidateUrls, defaultSub, onFatalError, extra }) {
+    function buildArtBaseOptions({ container, primary, sources, startUrl, candidateUrls, defaultSub, onFatalError, film, extra }) {
       const isCompact = window.innerWidth <= 560;
       const opts = {
         container,
@@ -553,9 +606,9 @@
         contextmenu: [], // Hide consumer-unfriendly ArtPlayer 5.4.0 / Video Info menu
         playsInline: true,
         controls: [...createArtSeekControls(), createArtWrapperFullscreenControl()],
-        quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
+        quality: !film && sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
         customType: {
-          m3u8: createHlsM3u8Handler(candidateUrls, onFatalError)
+          m3u8: createHlsM3u8Handler(candidateUrls, onFatalError, film)
         },
         ...extra
       };
@@ -570,7 +623,7 @@
       return opts;
     }
 
-    function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '' } = {}) {
+    function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film } = {}) {
       for (const [name, event] of [['play', 'play'], ['pause', 'pause'], ['seeked', 'seeked'], ['timeupdate', 'time'], ['ended', 'ended']]) {
         art.on(`video:${name}`, () => tellParty(event, art.currentTime, art.duration));
       }
@@ -585,11 +638,14 @@
         if (onReadyExtra) onReadyExtra();
       });
       art.on('video:timeupdate', () => {
+        if (art.video?.readyState < 2) return; // changing to another stream: it says 0 for a moment
         const currentTime = Number(art.currentTime);
         const duration = Number(art.duration);
         if (!Number.isFinite(currentTime)) return;
+        film?.at(currentTime);
         const isNearEnd = Number.isFinite(duration) && duration > 60 && (currentTime >= duration - 90 || currentTime / duration >= 0.90);
         if (isNearEnd) {
+          if (cfg.isSeries && autoNext) window._cinebasePrepareNext?.();
           try { localStorage.removeItem(posKey(state.s, state.e)); } catch {}
           lastSaved = 0;
           syncHistoryToServer(duration || currentTime, duration);
@@ -1209,6 +1265,7 @@
 
         const closePanel = () => {
           panelOpen = false;
+          if (film) film.refresh = null;
           panel.classList.remove('open');
           artPlayerEl.classList.remove('art-setting-show');
           if (art.playing) scheduleAutoHide(CONTROL_HIDE_MS);
@@ -1228,12 +1285,14 @@
           return opt?.textContent?.replace(' ★', '') || 'Auto';
         };
 
+        // Not every playlist says how large its picture is; then the picture itself does
+        const sizeOf = level => levelHeight(level) || (film ? levelHeight({ width: art.video.videoWidth, height: art.video.videoHeight }) : 0);
         const getCurrentQualityLabel = () => {
           if (art.hls && art.hls.levels?.length) {
             const idx = art.hls.currentLevel;
             if (idx === -1) return 'Auto';
             const lvl = art.hls.levels[idx];
-            if (lvl?.height) return `${lvl.height}p`;
+            if (sizeOf(lvl)) return `${sizeOf(lvl)}p`;
           }
           try {
             const saved = localStorage.getItem(QUALITY_KEY);
@@ -1249,7 +1308,7 @@
 
         const getCurrentAudioLabel = () => {
           if (cfg.anime) return animeAudio === 'dub' ? 'Dub' : 'Sub';
-          return 'Default';
+          return film ? film.audioLabel() : 'Default';
         };
 
         const mkRow = (label, rightText, onClick, iconSvg = '', active = false) => {
@@ -1316,11 +1375,37 @@
           head.append(back, ht);
           panel.append(head);
           for (const item of items) {
-            panel.append(mkRow(item.label, item.active ? '✓' : '', () => { item.pick(); renderMain(); }, '', item.active));
+            panel.append(mkRow(item.label, item.active ? '✓' : item.note || '', () => { if (item.pick() !== false) renderMain(); }, '', item.active));
           }
         };
+        // A menu that is drawn again when a search has found more
+        const openMenu = (title, items) => {
+          const draw = () => renderSubMenu(title, items());
+          if (film) film.refresh = draw;
+          draw();
+        };
+
+        const openQuality = () => openMenu('Quality', () => {
+          const items = [{ label: 'Auto', active: !art.hls || art.hls.currentLevel === -1, pick: () => { if (art.hls) { art.hls.currentLevel = -1; art.hls.nextLevel = -1; } try { localStorage.setItem(QUALITY_KEY, 'auto'); } catch {} } }];
+          if (art.hls?.levels?.length) {
+            const lvls = art.hls.levels.map((l, idx) => ({ idx, h: idx === art.hls.currentLevel ? sizeOf(l) : levelHeight(l) })).sort((a, b) => b.h - a.h);
+            for (const l of lvls) {
+              items.push({
+                label: l.h ? `${l.h}p` : `Level ${l.idx + 1}`,
+                active: art.hls.currentLevel === l.idx,
+                pick: () => {
+                  art.hls.currentLevel = l.idx;
+                  art.hls.nextLevel = l.idx;
+                  if (l.h) try { localStorage.setItem(QUALITY_KEY, `${l.h}p`); } catch {}
+                }
+              });
+            }
+          }
+          return [...items, ...(film ? film.qualityItems() : [])];
+        });
 
         const renderMain = () => {
+          if (film) film.refresh = renderMain;
           panel.replaceChildren();
           const grid = document.createElement('div');
           grid.className = 'cb-set-grid';
@@ -1353,24 +1438,7 @@
           const ICO_AUDIO = '<svg viewBox="0 0 24 24"><path d="M14 4v10.2a3.5 3.5 0 1 1-1.8-3.06V6h5.8V4H14z"/></svg>';
 
           grid.append(
-            mkCard('Quality', getCurrentQualityLabel(), () => {
-              const items = [{ label: 'Auto', active: !art.hls || art.hls.currentLevel === -1, pick: () => { if (art.hls) { art.hls.currentLevel = -1; art.hls.nextLevel = -1; } try { localStorage.setItem(QUALITY_KEY, 'auto'); } catch {} } }];
-              if (art.hls?.levels?.length) {
-                const lvls = art.hls.levels.map((l, idx) => ({ idx, h: l.height || 0 })).sort((a, b) => b.h - a.h);
-                for (const l of lvls) {
-                  items.push({
-                    label: l.h ? `${l.h}p` : `Level ${l.idx + 1}`,
-                    active: art.hls.currentLevel === l.idx,
-                    pick: () => {
-                      art.hls.currentLevel = l.idx;
-                      art.hls.nextLevel = l.idx;
-                      if (l.h) try { localStorage.setItem(QUALITY_KEY, `${l.h}p`); } catch {}
-                    }
-                  });
-                }
-              }
-              renderSubMenu('Quality', items);
-            }, ICO_HD),
+            mkCard('Quality', getCurrentQualityLabel(), openQuality, ICO_HD),
             mkCard('Server', getCurrentServerLabel(), () => {
               const sel = cfg.anime ? document.getElementById('anime-server') : document.getElementById('p-mirror');
               if (!sel) return;
@@ -1393,6 +1461,7 @@
               ]);
             }, ICO_CC_MINI),
             mkCard('Audio', getCurrentAudioLabel(), () => {
+              if (film) openMenu('Audio', () => film.audioItems());
               if (!cfg.anime) return;
               const items = [
                 { label: 'Sub (Original)', active: animeAudio !== 'dub', pick: () => { closePanel(); document.querySelector('#anime-audio [data-audio="sub"]')?.click(); } },
@@ -1473,6 +1542,17 @@
           );
         };
 
+        // The size in the bar opens the same menu. Anime has Artplayer's own list there.
+        if (film) {
+          art.controls.add({
+            name: 'cb-quality', position: 'right', index: 10, html: '', tooltip: 'Quality',
+            click: () => { if (panelOpen) closePanel(); else { openPanel(); openQuality(); } }
+          });
+          const button = artPlayerEl.querySelector('.art-control-cb-quality');
+          const show = () => { if (button) button.textContent = getCurrentQualityLabel(); };
+          ['video:canplay', 'video:playing', 'video:resize', 'video:progress'].forEach(event => art.on(event, show));
+        }
+
         const onGearClick = ev => {
           if (!ev.target.closest?.('.art-control-setting')) return;
           ev.preventDefault();
@@ -1482,7 +1562,7 @@
         };
         const onOutsideClick = ev => {
           if (!panelOpen) return;
-          if (!panel.contains(ev.target) && !ev.target.closest?.('.art-control-setting')) {
+          if (!panel.contains(ev.target) && !ev.target.closest?.('.art-control-setting, .art-control-cb-quality')) {
             closePanel();
           }
         };
@@ -1565,9 +1645,24 @@
       const best = rated.filter(x => x.s > 0);
       return (best.length ? best : rated.slice(0, 1)).map(x => x.r);
     }
+    const { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
+    const AUDIO_KEY = `cinebase.audio.${cfg.key}`; // the language chosen for this title, if any
+    const chosenLanguage = () => { try { return localStorage.getItem(AUDIO_KEY) || ''; } catch { return ''; } };
+    // Can a stream be played in this language? With several, only if they are tracks: then Kari says which one it starts in.
+    const reaches = (s, code) => {
+      const list = languagesOf(s.marks);
+      return list.includes(code) && (list.length === 1 || Boolean(languageCode(s.marks.preferredAudio)));
+    };
+    // 0: the language that is wanted, 1: English, 2: nobody knows, 3: another language
+    const rankOf = s => {
+      if (!s.marks) return s.languageRank ?? 2;
+      const own = languageCode(chosenLanguage() || cfg.language);
+      return own && reaches(s, own) ? 0 : reaches(s, 'en') ? 1 : languageRank(s.marks, own);
+    };
+
     const kariTried = new Set(); // streams that did not play on this page: "Retry" goes on with the next one
     const KARI_TRIES = 3;
-    const KARI_WAIT = 45 * 1000; // a sleeping server needs up to a minute; after this ours asks as well
+    const KARI_WAIT = 70 * 1000; // a sleeping server needs up to a minute; after this ours asks as well
 
     // Wake up Render-hosted kari-api early so cold starts happen before the user picks Artplayer
     if (KARI_API_URL) {
@@ -1578,6 +1673,50 @@
           fetch(`${KARI_API_URL}/api/health`, { mode: 'no-cors', cache: 'no-store' }).catch(() => {});
         }
       } catch {}
+    }
+
+    // Kari's answer in the shape the player wants
+    function kariLinks(streamData, isAnime) {
+      const subtitles = [];
+      const pushSub = (sub) => {
+        if (!sub) return;
+        const u = absolutizeKariProxy(sub.proxyUrl, KARI_API_URL) || sub.url;
+        if (!u || subtitles.some(x => x.url === u)) return;
+        const lang = sub.label || sub.lang || 'English';
+        subtitles.push({ url: u, lang, default: Boolean(sub.default || /eng/i.test(lang)) });
+      };
+      (Array.isArray(streamData?.subtitles) ? streamData.subtitles : []).forEach(pushSub);
+
+      const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
+      const sources = rawSources
+        .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
+        .map(s => {
+          const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
+          const referer = s.headers?.Referer || s.headers?.referer || '';
+          // Without a proxy of Kari's own, a stream that wants a Referer has to go through the website's
+          const proxied = absolutizeKariProxy(s.proxyUrl, KARI_API_URL)
+            || (referer ? `/api/anime/proxy?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(referer)}` : '');
+          if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
+          return {
+            url: proxied || s.url,
+            directUrl: hasHeaders ? '' : (s.url || ''),
+            hasReferer: hasHeaders,
+            isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
+            quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
+            label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
+            // anime has its own choice: sub or dub
+            marks: isAnime ? null : { preferredAudio: s.preferredAudio, language: s.language, audioLabel: s.audioLabel, audio: s.audio }
+          };
+        });
+      return {
+        engine: 'kari',
+        provider: rawSources[0]?.resolver || 'kari',
+        providerLabel: rawSources[0]?.resolverDisplayName || 'Kari (Artplayer)',
+        sources,
+        subtitles,
+        skipTimes: Array.isArray(streamData?.skipTimes) ? streamData.skipTimes : [],
+        via: 'kari-direct'
+      };
     }
 
     // Call Kari REST API directly from the browser to bypass Vercel's 10s serverless timeout.
@@ -1691,36 +1830,8 @@
           audio: isAnime ? audio : undefined
         });
 
-        const subs = [];
-        const pushSub = (sub) => {
-          if (!sub) return;
-          const u = absolutizeKariProxy(sub.proxyUrl, KARI_API_URL) || sub.url;
-          if (!u || subs.some(x => x.url === u)) return;
-          const lang = sub.label || sub.lang || 'English';
-          subs.push({ url: u, lang, default: Boolean(sub.default || /eng/i.test(lang)) });
-        };
-        (Array.isArray(streamData?.subtitles) ? streamData.subtitles : []).forEach(pushSub);
-
-        const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
-        const sources = rawSources
-          .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
-          .map(s => {
-            const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
-            const referer = s.headers?.Referer || s.headers?.referer || '';
-            // Without a proxy of Kari's own, a stream that wants a Referer has to go through the website's
-            const proxied = absolutizeKariProxy(s.proxyUrl, KARI_API_URL)
-              || (referer ? `/api/anime/proxy?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(referer)}` : '');
-            if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
-            return {
-              url: proxied || s.url,
-              directUrl: hasHeaders ? '' : (s.url || ''),
-              hasReferer: hasHeaders,
-              isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
-              quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
-              label: s.resolverDisplayName || s.resolver || s.quality || 'Kari'
-            };
-          });
-        if (!sources.length) throw new Error('no playable HLS/MP4 sources');
+        const links = kariLinks(streamData, isAnime);
+        if (!links.sources.length) throw new Error('no playable HLS/MP4 sources');
         // Only a match that has a stream is worth remembering
         try {
           localStorage.setItem(metaKey, JSON.stringify({
@@ -1731,13 +1842,7 @@
         } catch {}
 
         const out = {
-          engine: 'kari',
-          provider: streamData?.sources?.[0]?.resolver || 'kari',
-          providerLabel: streamData?.sources?.[0]?.resolverDisplayName || 'Kari (Artplayer)',
-          sources,
-          subtitles: subs,
-          skipTimes: Array.isArray(streamData?.skipTimes) ? streamData.skipTimes : [],
-          via: 'kari-direct',
+          ...links,
           failed() { // it was found, but it does not play
             kariTried.add(matchKey(match));
             kariDirectCache.delete(cacheKey);
@@ -1749,10 +1854,342 @@
       }
     }
 
+    const quickAnswers = new Map(); // the next episode is asked for when this one is nearly over
+    async function askVidRift(query) {
+      const known = quickAnswers.get(query);
+      if (known?.exp > Date.now()) return kariLinks(await known.json, false);
+      const json = fetch(`${KARI_API_URL}/api/stream?${query}`, { headers: { Accept: 'application/json' }, signal: within(KARI_WAIT) }).then(async res => {
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(typeof body?.error === 'string' ? body.error.slice(0, 200) : `HTTP ${res.status}`);
+        return body;
+      });
+      quickAnswers.set(query, { json, exp: Date.now() + 30 * 60 * 1000 }); // the links work for about two hours
+      json.catch(() => quickAnswers.delete(query));
+      return kariLinks(await json, false);
+    }
+
+    const within = ms => { const limit = new AbortController(); setTimeout(() => limit.abort(), ms); return limit.signal; };
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const NOT_PLAYING = "This server isn't playing right now. Please try another server.";
+    const heightOf = s => parseQualityHeight(s?.quality);
+    const savedQuality = () => { try { return localStorage.getItem(QUALITY_KEY) || ''; } catch { return ''; } };
+    const remember = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {} };
+
+    // The film or episode on screen. It starts with one quick stream that is surely in the right language. Everybody
+    // else is only asked when there is none, when it doesn't play, or when the viewer wants another language or size.
+    // A stream that may be in the wrong language, or is small, is replaced as soon as a better one is found.
+    function openFilm(signal) {
+      const wanted = {
+        mode: cfg.isSeries ? 'tv' : 'movies',
+        title: cfg.title || '',
+        year: String(cfg.year || ''),
+        tmdbId: String(cfg.tmdbId || cfg.id || ''),
+        season: state.s || 1,
+        episode: state.e || 1
+      };
+      const query = quickQuery(wanted);
+      const dead = new Set();        // links that did not play
+      const candidateUrls = [];      // what the player tries, in this order
+      let links = [];                // everything known so far
+      let everybody = null;          // the search that asks all of Kari's sources, and its answer
+      let answer = null;
+      let complete = !KARI_API_URL;  // that search is done, or not possible
+      let now = null;                // the stream that plays
+      let back = null;               // where to return to when a chosen one doesn't play: { stream, undo }
+      let chosen = false;            // the viewer picked a language or a size
+      let improving = false;
+      let startAt = 0;               // the second to go on from
+      let art = null;
+
+      const alive = s => s.isM3U8 && !dead.has(s.url);
+      const add = sources => { const known = new Set(links.map(s => s.url)); links = [...links, ...sources.filter(s => !known.has(s.url))]; };
+      const say = text => { if (art && !signal.aborted) art.notice.show = text; };
+
+      // Looks at the start of a few streams at once: do they play, and what are those in that don't say it?
+      async function inspect(streams) {
+        const all = streams.map(async s => {
+          const seen = await look(s.url, within(4000));
+          if (!seen.plays) dead.add(s.url);
+          else if (seen.language && s.marks && !languagesOf(s.marks).length) s.marks.language = seen.language;
+        });
+        await Promise.race([Promise.all(all), pause(3000)]);
+        return streams.filter(alive);
+      }
+
+      // VidRift's answer. Its best stream starts at once if it is surely right; otherwise a few are looked at first.
+      async function quick() {
+        if (!(Number(wanted.tmdbId) > 0)) return null;
+        const data = await askVidRift(query);
+        add(data.sources);
+        const right = !chosenLanguage() && languageCode(cfg.language) === 'en' ? 2 : 1;
+        const sure = data.sources.filter(s => alive(s) && heightOf(s) > 0 && rankOf(s) < right);
+        // Small ones only stand behind a larger one: perhaps there is something better among those without a mark
+        return sure.some(s => languageTier(s, savedQuality()) < right) ? { ...data, sources: sure } : others(data);
+      }
+      // English instead of the title's own language will do, and so will a language that nobody knows: see improve().
+      // But when the viewer has chosen a language, nothing else will.
+      async function others(data) {
+        const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3).slice(0, 5));
+        const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
+        const best = Math.min(...good.map(rankOf));
+        return good.length ? { ...data, sources: good.filter(s => rankOf(s) === best || rankOf(s) < 2) } : null;
+      }
+
+      function search() {
+        everybody ||= fetchKariDirect({ ...wanted, signal }).then(data => {
+          add(data.sources);
+          complete = true;
+          answer = data;
+          return data;
+        }).catch(err => {
+          everybody = null; // it can be tried again
+          throw err;
+        });
+        return everybody;
+      }
+      // Many of these links are dead, so the best few are looked at before one of them is started
+      async function searched() {
+        const data = await search();
+        const rest = data.sources.filter(alive), best = [];
+        while (rest.length && best.length < 6) best.push(...rest.splice(rest.indexOf(pickPreferredSource(rest)), 1));
+        await inspect(best);
+        return data;
+      }
+
+      // The quick answer. If that takes long or finds nothing: whoever is first.
+      async function first() {
+        const early = quick().catch(err => {
+          if (!signal.aborted) console.warn('Kari, quick:', err.message);
+          return null;
+        });
+        const data = await Promise.race([early, pause(4000)]);
+        if (data || signal.aborted) return data;
+        showMediaMsg('Still looking. This can take up to a minute...', false);
+        return Promise.any([searched(), early.then(found => found || Promise.reject(new Error('nothing quick')))]);
+      }
+
+      function start(data, at = resumeAt()) {
+        const sources = data.sources.filter(s => !dead.has(s.url));
+        if (!sources.length) throw new Error('No direct stream available');
+        if (typeof window.Artplayer === 'undefined') throw new Error('Artplayer failed to load');
+
+        destroyMediaArtplayer();
+        hideMediaMsg();
+
+        const primary = pickPreferredSource(sources);
+        candidateUrls.splice(0, Infinity, ...buildCandidateUrls(sources, primary));
+        const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
+        now = primary;
+        startAt = at || 0;
+
+        const since = Date.now();
+        let over = false;
+        const gaveUp = async () => {
+          if (over || signal.aborted) return;
+          over = true;
+          film.failed(now.url);
+          destroyMediaArtplayer();
+          try {
+            if (back && !dead.has(back.stream.url)) {
+              const { stream, undo } = back;
+              back = null;
+              undo?.();
+              start({ ...data, sources: [stream] }, startAt);
+              return;
+            }
+            showMediaMsg('Finding server...', false);
+            // It has played for a while: links run out after about two hours, and VidRift has new ones
+            const fresh = KARI_API_URL && Date.now() - since > 60000 ? await quick().catch(() => null) : null;
+            if (signal.aborted) return;
+            if (fresh) { start(fresh, startAt); return; }
+            if (complete && !everybody) throw new Error('No other stream');
+            search().catch(() => {}); // it will probably be needed, and takes a while
+            const other = complete ? null : await others(data);
+            if (signal.aborted) return;
+            if (other) { start(other, startAt); return; }
+            if (!complete) showMediaMsg('Still looking. This can take up to a minute...', false);
+            const more = await searched();
+            if (!signal.aborted) start(more, startAt);
+          } catch {
+            if (signal.aborted) return;
+            answer?.failed?.();
+            showMediaMsg(NOT_PLAYING, true);
+          }
+        };
+
+        art = mediaArtInstance = new window.Artplayer(buildArtBaseOptions({
+          container: mediaMount,
+          primary,
+          sources,
+          startUrl: candidateUrls[0] || primary.url,
+          candidateUrls,
+          defaultSub: subtitles.find(s => s.default) || subtitles[0] || null,
+          onFatalError: gaveUp,
+          film
+        }));
+        attachArtCommonEvents(art, at, {
+          initialSkipTimes: Array.isArray(data.skipTimes) ? data.skipTimes : [],
+          qualityLabel: primary?.quality || '',
+          onError: gaveUp,
+          film
+        });
+      }
+
+      // The same moment of the film from another stream. If none of these plays, the one before comes back.
+      function change(streams, undo) {
+        const others = streams.filter(s => s !== now).sort((a, b) => rankOf(a) - rankOf(b));
+        const best = pickBySize(others, savedQuality());
+        if (!best || !art) {
+          undo?.();
+          say("That one isn't playing right now");
+          return false;
+        }
+        back = { stream: now, undo };
+        candidateUrls.splice(0, Infinity, ...buildCandidateUrls(others, best), ...buildCandidateUrls([now], now));
+        tellParty('switch');
+        art.type = 'm3u8';
+        // Artplayer goes on where the video is, but while a change is under way that is 0
+        const at = startAt;
+        Promise.resolve(art.switchQuality(candidateUrls[0])).catch(() => {});
+        art.once('video:loadedmetadata', () => { if (at > 1) art.currentTime = at; });
+        return true;
+      }
+
+      // Perhaps not the right language, or a small picture: go on with a better stream as soon as one is found that plays
+      async function improve() {
+        const asked = parseQualityHeight(savedQuality());
+        const unsure = () => rankOf(now) > 1;
+        const small = () => heightOf(now) > 0 && heightOf(now) < (asked || 720);
+        const free = () => !chosen && !partyPlayer.inParty && !signal.aborted && (unsure() || small());
+        if (improving || complete || !free()) return;
+        improving = true;
+        try { await search(); } catch { return; }
+        const own = languageCode(cfg.language);
+        const better = links.filter(s => alive(s) && rankOf(s) < 2
+          && heightOf(s) >= Math.min(asked || 720, 720) && heightOf(s) <= Math.max(asked, 1080)
+          && (unsure() || (rankOf(s) <= rankOf(now) && heightOf(s) > heightOf(now))));
+        while (better.length && free()) {
+          const best = pickPreferredSource(better);
+          better.splice(better.indexOf(best), 1);
+          const news = unsure() ? languageName(own && reaches(best, own) ? own : 'en') : `${heightOf(best)}p`;
+          await inspect([best]);
+          if (dead.has(best.url)) continue;
+          if (free() && change([best])) say(`Now in ${news}`);
+          return;
+        }
+      }
+
+      // --- languages
+      const trackLanguage = t => languageCode(t.lang) || languageCode(t.name);
+      const tracks = () => (art?.hls?.audioTracks?.length > 1 ? art.hls.audioTracks : []);
+      const heard = () => {
+        const list = tracks();
+        return (list.length && trackLanguage(list[art.hls.audioTrack] || {})) || languagesOf(now?.marks)[0] || '';
+      };
+
+      function chooseLanguage(code) {
+        const before = chosenLanguage();
+        chosen = true;
+        remember(AUDIO_KEY, code);
+        const track = tracks().find(t => trackLanguage(t) === code);
+        if (track) { art.hls.audioTrack = track.id; return; }
+        if (change(links.filter(s => alive(s) && reaches(s, code)), () => remember(AUDIO_KEY, before))) say(`Changing to ${languageName(code)}...`);
+      }
+
+      // Another size in the language that is heard. Streams that don't say what they are in come second.
+      const sameLanguage = s => { const code = heard(); return code ? reaches(s, code) : rankOf(s) <= rankOf(now); };
+      const fitting = () => links.filter(s => alive(s) && (sameLanguage(s) || !languagesOf(s.marks).length));
+
+      function chooseHeight(height) {
+        const before = savedQuality();
+        chosen = true;
+        remember(QUALITY_KEY, `${height}p`);
+        const list = fitting().filter(s => heightOf(s) === height);
+        if (change(list.some(sameLanguage) ? list.filter(sameLanguage) : list, () => remember(QUALITY_KEY, before))) say(`Changing to ${height}p...`);
+      }
+
+      const moreItem = what => (complete ? [] : [{
+        label: everybody ? 'Looking for more...' : `Find more ${what}`,
+        note: everybody ? '' : 'about 30 s',
+        pick() {
+          if (!everybody) {
+            search().then(() => say('More languages and qualities are ready'), () => say('Nothing more found right now'))
+              .finally(() => film.refresh?.());
+            film.refresh?.();
+          }
+          return false; // the menu stays open
+        }
+      }]);
+
+      const film = {
+        first, start,
+        refresh: null, // draws the open menu again
+        useServer(data) { links = data.sources; complete = true; },
+
+        // --- from the player
+        startAt: () => startAt,
+        at(time) { startAt = time; },
+        trying(url) {
+          now = links.find(s => s.url === url || s.directUrl === url) || now;
+          if (back?.stream === now) {
+            back.undo?.();
+            back = null;
+            say("That one isn't playing right now");
+          }
+          setTimeout(() => film.refresh?.(), 0);
+          improve();
+        },
+        failed(url) {
+          dead.add(url);
+          quickAnswers.delete(query);
+        },
+        // A stream with several languages starts in the right one
+        pickTrack(hls) {
+          const list = hls.audioTracks || [];
+          if (list.length < 2) return;
+          const own = chosenLanguage() || languageCode(cfg.language);
+          const track = list.find(t => trackLanguage(t) === own) || list.find(t => trackLanguage(t) === 'en');
+          if (track && track.id !== hls.audioTrack) hls.audioTrack = track.id;
+        },
+
+        // --- for the settings panel
+        audioLabel() {
+          const code = heard();
+          return code ? languageName(code) : isOriginal(now?.marks) ? 'Original' : 'Default';
+        },
+        audioItems() {
+          const current = heard();
+          const known = new Set([current, ...tracks().map(trackLanguage)]);
+          for (const s of links.filter(alive)) languagesOf(s.marks).filter(code => reaches(s, code)).forEach(code => known.add(code));
+          known.delete('');
+          return [
+            ...(current ? [] : [{ label: film.audioLabel(), active: true, pick() {} }]),
+            ...[...known].map(code => ({ label: languageName(code), active: code === current, pick() { if (code !== current) chooseLanguage(code); } })),
+            ...moreItem('languages')
+          ];
+        },
+        qualityItems() {
+          const here = new Set([heightOf(now), ...(art?.hls?.levels || []).map(levelHeight)]);
+          const list = fitting();
+          const heights = [...new Set(list.map(heightOf))].filter(h => h > 0 && !here.has(h)).sort((a, b) => b - a);
+          return [
+            ...heights.map(h => ({
+              label: `${h}p`,
+              note: list.some(s => heightOf(s) === h && sameLanguage(s)) ? '' : 'language not stated',
+              pick: () => chooseHeight(h)
+            })),
+            ...moreItem('qualities')
+          ];
+        }
+      };
+      return film;
+    }
+
     async function loadMediaArtplayer() {
       if (!mediaMount) return;
       if (mediaAbort) mediaAbort.abort();
       mediaAbort = new AbortController();
+      const { signal } = mediaAbort;
       const mf = mainIframe();
       if (mf) {
         mf.hidden = true;
@@ -1763,25 +2200,18 @@
       if (pBtn) pBtn.hidden = true;
       showMediaMsg('Finding server...', false);
 
+      const film = openFilm(signal);
       try {
         let data = null;
         if (KARI_API_URL) {
           try {
-            showMediaMsg('Finding server...', false);
-            data = await fetchKariDirect({
-              mode: cfg.isSeries ? 'tv' : 'movies',
-              title: cfg.title || '',
-              year: String(cfg.year || ''),
-              tmdbId: String(cfg.tmdbId || cfg.id || ''),
-              season: state.s || 1,
-              episode: state.e || 1,
-              signal: mediaAbort.signal
-            });
+            data = await film.first();
           } catch (kariErr) {
-            if (kariErr && kariErr.name === 'AbortError') throw kariErr;
-            console.warn(kariErr?.message || 'Kari failed');
+            if (signal.aborted) return;
+            console.warn((kariErr?.errors?.[0] || kariErr)?.message || 'Kari failed');
           }
         }
+        if (signal.aborted) return;
         if (!data) {
           const qs = new URLSearchParams({
             title: cfg.title || '',
@@ -1791,60 +2221,20 @@
             season: String(state.s || 1),
             episode: String(state.e || 1)
           });
-          try {
-            const savedQ = localStorage.getItem(QUALITY_KEY);
-            if (savedQ) qs.set('quality', savedQ);
-          } catch {}
-          const res = await fetch(`/api/media/watch?${qs.toString()}`, { signal: mediaAbort.signal });
+          if (savedQuality()) qs.set('quality', savedQuality());
+          const res = await fetch(`/api/media/watch?${qs.toString()}`, { signal });
           data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || 'No direct stream available');
+          if (Array.isArray(data.sources)) film.useServer(data);
         }
         if (!Array.isArray(data?.sources) || !data.sources.length) {
           throw new Error(data?.error || 'No direct stream available');
         }
-        if (typeof window.Artplayer === 'undefined') {
-          throw new Error('Artplayer failed to load');
-        }
-
-        destroyMediaArtplayer();
-        hideMediaMsg();
-
-        const sources = data.sources;
-        const primary = pickPreferredSource(sources);
-        const candidateUrls = buildCandidateUrls(sources, primary);
-        const startUrl = candidateUrls[0] || primary.url;
-        const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
-        const defaultSub = subtitles.find(s => s.default) || subtitles[0] || null;
-        const resumeTime = resumeAt();
-
-        const artOpts = buildArtBaseOptions({
-          container: mediaMount,
-          primary,
-          sources,
-          startUrl,
-          candidateUrls,
-          defaultSub,
-          onFatalError: () => {
-            data.failed?.();
-            destroyMediaArtplayer();
-            showMediaMsg("This server isn't playing right now. Please try another server.", true);
-          }
-        });
-
-        mediaArtInstance = new window.Artplayer(artOpts);
-        attachArtCommonEvents(mediaArtInstance, resumeTime, {
-          initialSkipTimes: Array.isArray(data.skipTimes) ? data.skipTimes : [],
-          qualityLabel: primary?.quality || '',
-          onError: () => {
-            data.failed?.();
-            destroyMediaArtplayer();
-            showMediaMsg("This server isn't playing right now. Please try another server.", true);
-          }
-        });
+        film.start(data);
       } catch (err) {
-        if (err && err.name === 'AbortError') return;
+        if (signal.aborted) return;
         destroyMediaArtplayer();
-        showMediaMsg("This server isn't playing right now. Please try another server.", true);
+        showMediaMsg(NOT_PLAYING, true);
       }
     }
 
@@ -2630,6 +3020,7 @@
           const nxt = step(1);
           if (!nxt) return;
           if (mirror && mirror.value === 'artplayer') {
+            if (KARI_API_URL) return; // see _cinebasePrepareNext
             const qs = new URLSearchParams({
               title: cfg.title || '',
               year: String(cfg.year || ''),
@@ -2664,6 +3055,17 @@
           const qs = new URLSearchParams({ audio: animeAudio, provider: winningProvider });
           fetch(`/api/anime/watch/${encodeURIComponent(cfg.id)}/${encodeURIComponent(nxt.e)}?${qs.toString()}`).catch(() => {});
         }, 5000);
+      };
+
+      // Shortly before the end, so that the next episode starts at once and its links are fresh
+      let prepared = '';
+      window._cinebasePrepareNext = () => {
+        const nxt = !cfg.anime && KARI_API_URL && Number(cfg.tmdbId || cfg.id) > 0 && step(1);
+        if (!nxt) return;
+        const query = quickQuery({ mode: 'tv', tmdbId: String(cfg.tmdbId || cfg.id), season: nxt.s, episode: nxt.e });
+        if (prepared === query) return;
+        prepared = query;
+        askVidRift(query).catch(() => {});
       };
 
       window._cinebaseStepNext = () => {

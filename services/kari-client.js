@@ -4,13 +4,16 @@
 // Configured via KARI_API_URL (and optional KARI_API_KEY).
 
 const health = require('./provider-health');
-const { rankSources } = require('./stream-ranker');
+const { rankSources, parseQualityHeight } = require('./stream-ranker');
+const { isSafeProxyUrl } = require('./hls-proxy');
+const { languageCode, languageRank, quickQuery, look } = require('../public/js/stream-language');
 
 const KARI_ID = 'kari-api';
 const CACHE_TTL = 5 * 60 * 1000;
 const SKIP_TTL = 6 * 60 * 60 * 1000;
 const MAX_MATCHES = 3;
 const TIME_LIMIT = 23 * 1000; // for everything together: the apps give up after 25 seconds
+const QUICK_LIMIT = 12 * 1000;
 
 const streamCache = new Map();
 const skipCache = new Map();
@@ -78,6 +81,15 @@ async function fetchJson(path, query = {}, timeoutMs = 12000) {
   return data;
 }
 
+// Being sure of the language is worth 720p instead of 1080p, but not a bad picture. Who asked for a small one gets that.
+// "Auto" doesn't go first either: most of Kari's marked ones no longer exist (404, seen on 24 December 2026).
+function languageTier(source, preferredQuality) {
+  const height = parseQualityHeight(source.quality);
+  const asked = parseQualityHeight(preferredQuality);
+  const fits = asked > 0 && asked < 720 ? height === asked : height >= 720;
+  return source.languageRank < 2 && !fits ? 2 : source.languageRank;
+}
+
 // The results worth trying, best first. Same rules as kariMatches in public/js/player.js.
 function searchMatches(results, { tmdbId, anilistId, title, year }) {
   const plain = t => String(t || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -97,7 +109,7 @@ function searchMatches(results, { tmdbId, anilistId, title, year }) {
   return (best.length ? best : rated.slice(0, 1)).slice(0, MAX_MATCHES).map(x => x.r);
 }
 
-function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality }) {
+function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, language }) {
   const rawSources = Array.isArray(data?.sources) ? data.sources : [];
   const rawSubs = Array.isArray(data?.subtitles) ? data.subtitles : [];
   const collectedSubs = [];
@@ -139,19 +151,21 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality }
       isM3U8,
       quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
       label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
-      audio: `${s.audioLabel || ''} ${s.language || ''} ${s.preferredAudio || ''}`.trim()
+      audio: `${s.audioLabel || ''} ${s.language || ''} ${s.preferredAudio || ''}`.trim(),
+      languageRank: isAnime ? 2 : languageRank(s, language) // anime has its own choice: sub or dub
     };
   });
 
   if (!sources.length) return null;
 
+  // First what is surely in the right language, last what is surely in another one
   const rankedSources = rankSources(sources, {
     preferredQuality,
     audio,
     isAnime,
     hasSubtitles: collectedSubs.length > 0,
     providerId: KARI_ID
-  });
+  }).sort((a, b) => languageTier(a, preferredQuality) - languageTier(b, preferredQuality));
 
   const skipTimes = Array.isArray(data?.skipTimes)
     ? data.skipTimes
@@ -183,6 +197,54 @@ function skipCacheKey({ mediaType, anilistId, tmdbId, title, season, episode }) 
   return `${mediaType}:${anilistId || tmdbId || title}:${season || 1}:${episode || 1}`;
 }
 
+// The start of each stream, all at once: which ones play, and what those without a mark are in. When the order is
+// settled already, it is enough to know that the best one plays: the others stay behind it, looked at or not.
+async function check(sources, language, out, settled) {
+  const seen = [];
+  const allowed = url => url.startsWith(`${baseUrl()}/`) || isSafeProxyUrl(url);
+  await new Promise(resolve => {
+    let left = sources.length;
+    if (!left) resolve();
+    sources.forEach(async (s, i) => {
+      seen[i] = /^https?:/i.test(s.url)
+        ? await look(s.url, AbortSignal.timeout(4000), allowed)
+        : { plays: true, language: '' }; // through our own proxy: only the player can tell
+      if (!seen[i].plays) out.add(s.url);
+      const best = sources.findIndex((_, n) => !seen[n] || seen[n].plays);
+      if (!--left || (settled && seen[best]?.plays)) resolve();
+    });
+  });
+  const now = sources.map((s, i) => (s.languageRank === 2 && seen[i]?.language ? { ...s, languageRank: languageRank(seen[i], language) } : s));
+  now.forEach(s => { if (s.languageRank > 2) out.add(s.url); });
+  return now.filter(s => !out.has(s.url));
+}
+
+/**
+ * What VidRift has and really plays, best first. A stream that is surely right, and not small, is enough. Without one,
+ * English will do for a title in another language, and so will a language that nobody knows. Same as in player.js.
+ * Behind them come the ones that weren't looked at, for when the first ones stop.
+ */
+async function quickStreams({ mode, tmdbId, season, episode, preferredQuality, language }) {
+  const query = Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode })));
+  const data = await fetchJson('/api/stream', query, QUICK_LIMIT);
+  const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
+  const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
+  const tier = s => languageTier(s, preferredQuality);
+  const out = new Set(); // those that don't play, and those that turn out to be in another language
+  const sure = all.filter(s => tier(s) < (languageCode(language) === 'en' ? 2 : 1)).slice(0, 4);
+  let sources = await check(sure, language, out, true);
+  if (!sources.length) sources = await check(all.filter(s => !sure.includes(s)).slice(0, 5), language, out);
+  if (!sources.length) return null;
+  sources.sort((a, b) => tier(a) - tier(b));
+  const known = new Set(sources.map(s => s.url));
+  return { ...found, sources: [...sources, ...all.filter(s => !known.has(s.url) && !out.has(s.url))] };
+}
+
+function keep(cacheKey, val) {
+  streamCache.set(cacheKey, { exp: Date.now() + CACHE_TTL, val });
+  if (streamCache.size > 200) streamCache.delete(streamCache.keys().next().value);
+}
+
 const inflight = new Map();
 /** Streams for one title, or null: then the reason is in the log. */
 function resolveStreams(params = {}) {
@@ -200,14 +262,15 @@ async function findStreams({
   season = 1,
   episode = 1,
   audio = 'sub',
-  preferredQuality = ''
+  preferredQuality = '',
+  language = ''
 } = {}) {
   const base = baseUrl();
   if (!base || !title || health.isCoolingDown(KARI_ID)) return null;
 
   const isAnime = mode === 'anime';
   const isSeries = mode === 'tv' || mode === 'series' || isAnime;
-  const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season}:${episode}:${audio}:${preferredQuality}`;
+  const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season}:${episode}:${audio}:${preferredQuality}:${language}`;
   const hit = streamCache.get(cacheKey);
   if (hit && hit.exp > Date.now()) return hit.val;
 
@@ -262,11 +325,10 @@ async function findStreams({
       audio: isAnime ? audio : undefined
     };
     const streamData = await ask('/api/stream', streamQuery, isLast ? 20000 : 10000);
-    const normalized = normalizeStreamPayload(streamData, { base, audio, isAnime, preferredQuality });
+    const normalized = normalizeStreamPayload(streamData, { base, audio, isAnime, preferredQuality, language });
     if (!normalized) throw new Error('no playable HLS/MP4 sources');
 
-    streamCache.set(cacheKey, { exp: Date.now() + CACHE_TTL, val: normalized });
-    if (streamCache.size > 200) streamCache.delete(streamCache.keys().next().value);
+    keep(cacheKey, normalized);
 
     if (normalized.skipTimes.length) {
       const sk = skipCacheKey({
@@ -283,6 +345,22 @@ async function findStreams({
 
     return normalized;
   };
+
+  // For films and shows there is only time for the quick way: everybody together needs longer than the apps wait.
+  // When it finds nothing it is better to say so at once, because then they open their web player.
+  if (!isAnime && /^\d+$/.test(tmdbId)) {
+    try {
+      const quick = await quickStreams({ mode, tmdbId, season, episode, preferredQuality, language });
+      health.recordSuccess(KARI_ID, Date.now() - startAt);
+      if (quick) keep(cacheKey, quick);
+      else console.error(`Kari error: nothing quick for "${title}" (${mode})`);
+      return quick;
+    } catch (err) {
+      console.error(`Kari error: quick, "${title}" (${mode}):`, err.message);
+      if (err.serviceDown) health.recordFailure(KARI_ID, err);
+      return null;
+    }
+  }
 
   try {
     // Step 1: Search

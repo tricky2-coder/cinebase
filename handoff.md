@@ -25,6 +25,8 @@ The iPhone/iPad and Android phone apps talk to cinebase-ui unless told otherwise
 3. **Try Kari where nobody has yet:** a film in the Android app.
 4. Everything else is in section 6.
 
+What was built and fixed in the player and the server, and why: section 4b.
+
 ### What the owner wants
 - Show updates on the hosted site, not on localhost.
 - Ask before building when something about the look is unclear.
@@ -168,6 +170,53 @@ Kari is a separate service that is not in this repository.
   - 49 had a checked stream after 1.2 to 8 seconds, half of them within 2.7, The Godfather, The Matrix and Avatar among them. In the iPad app all of these play without Kari's data. (An hour earlier it had been 47: VidRift's answers vary.)
   - The other one, an episode of The Simpsons, is not in VidRift. All sources together had it after 36 seconds.
   - On the website films started 1.6 to 6.1 seconds after opening the page. Eight of eleven came straight from their host in 720p; The Godfather, The Matrix and Squid Game came through Kari in 1080p, because only those streams say their language.
+
+### 4b. What was done to the player and the server, and why
+How streams work today is in 4a. This is the list of changes behind it, so that nobody undoes one by accident. "Later" says what has changed since.
+
+**The player on the website**
+
+| Done | Why | Commit |
+| --- | --- | --- |
+| The player has its own page (`/watch/...`, `views/site/watch.ejs`). Title pages only show information, episodes and cast | The owner's wish | `10c46dd` |
+| Its code is a file of its own (`public/js/player.js`), loaded on the player page only | Every page loaded about 2,700 lines it did not need | `46d168b` |
+| Watch parties. `window.cbPlayer` is the only connection between the player and `party.js` | Only Server 1 and Artplayer take commands from the page, so joining moves the viewer to Server 1 | `bb70db0`; later `3862e08`: no jump back when a stream ends |
+| Server 1 (P-Stream) only learns the site's name, not the page's address | The address can hold the code of a party | `bb70db0` |
+| The loading messages of Server 1 no longer reset the saved position | People lost their place | `bb70db0` |
+
+**Direct streams (Artplayer and the apps), `a7ff59a`**
+
+| What people saw | Cause | Now |
+| --- | --- | --- |
+| Anime servers 2 to 11 always failed | They need `ANIVEXA_URL`, which is not set, and never asked Kari | Only offered when it is set (`available()` in `anivexa.js`). A saved choice becomes "Artplayer (Auto)", and the server treats an old choice from an app the same way |
+| Another film or show played | Without a clear match, the first search result was taken | Results with another TMDB or AniList number are left out, the best three are tried |
+| Another episode played | A missing episode was replaced by the first in the list | "does not have episode", then the next source |
+| Nothing played for a while, for everybody | Two titles in a row that Kari doesn't have counted as an outage, and `provider-health.js` paused Kari for 30 seconds to 5 minutes | Only a real outage counts (`serviceDown`) |
+| Retry opened the same broken stream | A source was remembered before it had a stream | Remembered once it has one. `failed()` marks a stream that doesn't play, and Retry goes on with the next source. Later: films and shows change by themselves (`openFilm`) |
+| Some streams never started | They need a Referer, and it was dropped | They go through `/api/anime/proxy`. Later: straight from their host first, see 4a |
+| Endless waiting | The browser's question to Kari had no time limit | 45 seconds. Later: 70, because Kari may have to wake up |
+| With `KARI_API_KEY` set, the browser was refused | It has no key, and must not get one | Then only the server asks (`browserUrl()`) |
+| Nobody could tell why something failed | Errors were swallowed | `Kari error` in the server's log, `Kari:` in the browser's console |
+
+On the server, the same change also brought:
+- **23 seconds for everything together** (`TIME_LIMIT`), because the iPhone/iPad app gives up after 25. Vercel may take 60 (`maxDuration` in `vercel.json`).
+- **One question for several people:** whoever asks for the same stream at the same time waits for the same answer (`inflight`).
+- **Waking Kari** while somebody is still choosing a title. Later: every request of somebody signed in does it (`server.js`).
+
+**The server for the apps, `2d9e430`** (iPhone, iPad and Apple TV; the Android phone app uses it too)
+- **Address and code:** everything is under `/api/v1` in `routes/api-v1.js`: sign-in, profiles with PIN, Home, filters, search, title pages, episodes, lists, history, following, notifications, calendar, watch parties and streams. Sign-in is needed for all of it unless `API_PUBLIC_CATALOG=1`.
+- **Website and apps share their code** (`services/catalog.js`, `library.js`, `people.js`, `hls-proxy.js`). A change there changes both.
+- **Signing in** (`services/tokens.js`): an access token lasts 15 minutes, a refresh token 90 days. Each refresh token works once; only its hash is stored. If an old one is used again after 30 seconds, that device is signed out, because the token has probably leaked. A new password or role signs out all of a person's devices.
+- **Apple TV** shows a code, valid for 10 minutes, and a phone or computer approves it on `/pair`.
+- **Streams for AVPlayer:** it can't send a sign-in with every piece of video. So the addresses carry a ticket (`?st=`, 6 hours) that is good for `/api/v1/streams/proxy` and nothing else.
+- **The stream proxy refuses internal addresses**, also after a redirect and also when written as `::ffff:127.0.0.1` (`isSafeProxyUrl`). The website had that gap as well.
+- **Wrong passwords count together** for website and apps: 10 in 15 minutes. Wrong PINs: 15 in 10 minutes (`middleware/rate-limits.js`).
+- **New accounts** get their first profile "Me" through the apps too, as on the website. Without one, nothing can be added either.
+- **Database:** two new tables, `device_auth_codes` and `api_tokens`. Existing tables were not changed.
+
+**The player in the iPad app** has its own notes in `apps/apple/LOG.md` on `ios-ipad-and-apple-tv`: a menu button above the system's player, dark instead of glass, that comes and goes with the system's buttons.
+
+**Checks:** `npm test` (32, the website) and `npm run test:api` (44, the apps) all passed for `a7ff59a` on 23 December 2026. Both need a running server. Run them after every change to the player's addresses, the streams or `/api/v1`.
 
 ---
 

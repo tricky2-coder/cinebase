@@ -61,7 +61,7 @@ How long after Play the picture moves, on the real iPad with the real Kari (one 
 | Avengers: Infinity War, Game of Thrones S1 E3, 3 Idiots, all without waiting on the page | 3.8, 5.2, 3.0 |
 | The Godfather | Kari's quick source has no working link: the web player opens at once |
 
-The website that is live on cinebase-ui does not have the quick source yet (commits `aba222b` and `3862e08`, not published). With it as it is, a film takes as long as Kari needs for all fourteen sources, up to 23 seconds; asking early takes a part of that away.
+The quick source is live on cinebase-ui since 24 December 2026 (`3862e08`), and the app uses that website. `main` (cinebase-tau) does not have it: there a film takes as long as Kari needs for all fourteen sources, up to 23 seconds.
 
 ## What it can do
 

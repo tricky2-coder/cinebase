@@ -1,6 +1,6 @@
 # CineBase – Project & Engineering Handoff
 
-> **Status on 24 December 2026:** `all-ui-fixes` has the newest website, including the Kari fix (`a7ff59a`), the fast start (`3862e08`) and films straight from their host (section 4a). `main` and `redirect-fix` are at `c81b9b5` and don't have that fix yet. The app branches are kept separate on purpose.
+> **Status on 25 December 2026:** `all-ui-fixes`, `main`, and `redirect-fix` are all synced at `61a6af2` (live & `READY` on Vercel, with `KARI_API_URL` configured on both Production and Preview). The native app branches (`tv-and-android-app` `16e769e`, `android-app` `f9747a8`, `ios-ipad-and-apple-tv` `e1f50d6`) are kept separate on purpose and now have server parity with the website. `kari-api` (`5f263ab`) is pushed separately; Render is currently suspended ahead of moving Kari to Oracle Cloud in 1–2 days.
 >
 > **Workflow:** Website changes go to `all-ui-fixes`. When the owner asks for a release, fast-forward/merge `all-ui-fixes` into `main` and `redirect-fix` and push all three.
 
@@ -11,19 +11,21 @@
 ### Where things stand
 | Part | Branch | State |
 | --- | --- | --- |
-| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | Live with the Kari fix. The owner played a title there with Artplayer. |
-| Website, released | `main` → https://cinebase-tau.vercel.app | Still the older Kari code: checked on 24 December. |
-| iPhone, iPad, Apple TV | `ios-ipad-and-apple-tv` | Paused until the owner asks. Will be built by hand on a Mac. Read sections 6 to 8 of that branch's `handoff.md` and its `apps/apple/LOG.md`. |
-| Android phone | `android-app` | First version and a second round of fixes are done. Continue only when the owner asks. Read `apps/android/LOG.md` there. |
-| Android TV | `tv-and-android-app` | Has its own `handoff.md` and `plan.md`. Not merged with `android-app`, on purpose. |
+| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | `61a6af2`, `READY` on Vercel. Proxy-first restored, `vidsrc.cc` removed, anime P-Stream & ad-shield/PiP fixes live. |
+| Website, released | `main` / `redirect-fix` → https://cinebase-tau.vercel.app | `61a6af2`, `READY` on Vercel (same as `all-ui-fixes`). `KARI_API_URL` confirmed set for both Production and Preview. |
+| Kari Go REST API | `kari-api` `main` | `5f263ab` (native `?only=` filter + `"onlyFilter": true` on `/api/health`). **Render suspended**; moving to Oracle Cloud in 1–2 days. |
+| iPhone, iPad, Apple TV | `ios-ipad-and-apple-tv` | `e1f50d6`: 53-domain `WKContentRuleList`, sandbox/referrer rules, anime Sub/Dub, `"Try all sources"`, tvOS `?all=1` + Sound/Quality menus + title prefetch. Needs Xcode compile/test on Mac. |
+| Android phone | `android-app` | `f9747a8`: full website-server parity (`Direct`, `Vidy`, `Server 1 / P-Stream`, `Servers 2–9`, 53-domain `AdBlocklist`, `withHeaders`, `?all=1`, `UserAgents.browser`). Debug APK built (`app-mobile-debug.apk`). |
+| Android TV | `tv-and-android-app` | `16e769e`: `withHeaders`, `?all=1`, `imdbId`-only Direct, anime P-Stream `audio=en\|ja`, `Referer` parity, apex↔`www.` redirects, `8s` sniffer timeout, all-server preference key. Tested live on `Television_4K`. |
 
 The iPhone/iPad and Android phone apps talk to cinebase-ui unless told otherwise. Their server code is therefore the one on **`all-ui-fixes`**. The copies of `routes/` and `services/` on the app branches are older and not what the apps get.
 
 ### Open
-1. **Release the Kari fix to `main`?** The owner has not decided. It merges without conflicts. `KARI_API_URL` must then also be on for **Production** in Vercel.
-2. **Move Kari to a host that never sleeps and sends more than 5 GB a month.** Whoever runs it has to do that; section 4a says why and where to.
-3. **Try Kari where nobody has yet:** a film in the Android app.
-4. Everything else is in section 6.
+1. **Move Kari (`5f263ab`) to Oracle Cloud** (1–2 days): set `PUBLIC_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `ENABLE_DOWNLOAD_ENDPOINT=false`, `ENABLE_YTDLP_ENDPOINT=false` on Oracle, and update `KARI_API_URL` + add `KARI_DATA_LIMIT_MB=0` on Vercel. Note Oracle Always Free may reclaim idle VMs after 7 days and datacenter IPs may still trigger upstream warning clips.
+2. **Finish the `Bokshi` / `flaxfer.lol` warning-clip fix** (see section 4b): raise `stream-language.js` playlist read cap from `20000` → `80000` bytes and raise `ShortWarningVideoMaxDuration` in `kari-api` from `60.0` → `90.0–120.0s` + filter HTML `/slowdown` URLs (`st.111477.xyz/slowdown`).
+3. **Real-device testing:** run `android-app` (`f9747a8`) on a phone / emulator, verify `ios-ipad-and-apple-tv` (`e1f50d6`) in Xcode on a Mac (especially `TrailerView` and tvOS Sound/Quality menus), and keep testing `tv-and-android-app` (`16e769e`) while Kari is suspended (Vidy, Server 1 / P-Stream, Servers 2–8).
+4. **Release timing:** Keep native app branches separate until UI & playback are ~95% verified on real devices; merge web backend/server updates early so all apps test against the same `/api/v1`.
+5. Everything else is in section 6.
 
 What was built and fixed in the player and the server, and why: section 4b.
 
@@ -216,7 +218,22 @@ On the server, the same change also brought:
 
 **The player in the iPad app** has its own notes in `apps/apple/LOG.md` on `ios-ipad-and-apple-tv`: a menu button above the system's player, dark instead of glass, that comes and goes with the system's buttons.
 
-**Checks:** `npm test` (32, the website) and `npm run test:api` (44, the apps) all passed for `a7ff59a` on 23 December 2026. Both need a running server. Run them after every change to the player's addresses, the streams or `/api/v1`.
+**Server parity, proxy-first & ad-shield fixes (25 December 2026)**
+- **Web + `/api/v1` (`all-ui-fixes` / `main` / `redirect-fix`, `61a6af2`):**
+  - **Proxy-first restored on browsers** (`public/js/player.js`): playing straight from upstream hosts triggered *"turn off WARP to view"* (WARP IP exposed) and *"go to the original site"* (browsers can't spoof `Referer` / `Sec-Fetch-Site: same-origin`). `buildCandidateUrls`, `pickPreferredSource`, `others()`, and `change()` now prefer Kari's proxy (`s.url`) while `kariVideo !== 'none'`; `straighten()` skips probing while `kariVideo !== 'none'`; straight links remain as fallback if Kari fails or hits `85%` (`kari-data.js` 45%/85% guard kept intact). Native apps keep `withHeaders` first + proxy fallback to save Kari egress.
+  - **Mirrors (`services/vidsrc.js`, `services/catalog.js`):** removed dead **`vidsrc.cc`** (timeout / HTTP 522) from `DEFAULT_DOMAINS`; kept `vidsrc.pm` (`/embed/movie/550` redirects `301` → `vidprime.top`); verified `embed.pstream.cfd` (`301` → `e.pee.st`), `vidsrc.me` (`301` → `vidsrc.sh`), `vidfast.pro` (`301` → `vidfast.vc`), and `2embed.cc` `&s=&e=` format. Added anime `embed.pstream.cfd` (`Server 1`, `startParam: 't'`, no literal `{audio}` placeholder) + anime Vidy `startParam: 'progress'` so `/api/v1/title/anime/:id` exposes both to all native apps; added `VIDSRC_DOMAINS` `!`/`-` exclusions & `VIDSRC_REPLACE_DEFAULTS=1`; fixed `vidsrc.me` IMDb-in-`?tmdb=` fallback and avoided duplicate `direct` in `catalog.playerOptions()`.
+  - **Proxy & Kari client (`services/hls-proxy.js`, `services/kari-client.js`, `public/js/stream-language.js`):** stopped synthesizing `Origin` when `suppressOrigin=1`, whitelisted `secFetchSite` & `ua`, rejected CR/LF/NUL before trim, preserved params in `rewritePlaylist()`; fixed `withoutKari()` emitting duplicate dead headerless URLs alongside `withHeaders`; added `onlyFilter` auto-detection from `/api/health` (uses `?only=vidrift` once Kari `5f263ab` is deployed, falls back to legacy `id=155?` otherwise); added a `1.8s` `look()` clip probe on unchecked `sure` streams in `openFilm.quick()`.
+  - **Ad-shield & PiP (`public/js/player.js`, `public/js/player-init.js`):** scoped `#btn-allow-ads-retry` per mirror/tab in `sessionStorage['cinebase.allowAdsHosts']` instead of disabling ads globally in `localStorage`; installed `window.open` / `navigation` shield inside `pipWin` and early in `player-init.js`; recomputed `referrerPolicy` in `popOut()`; merged sandbox/`referrerPolicy`/`src` into a single iframe clone; replaced naive `vidy` substring checks with strict `vidy.st` / `*.vidy.st` matching. *(Vidy itself stays unsandboxed in browsers because it halts playback under HTML `sandbox`, so cross-origin `window.open()` popups can only be blocked completely via extensions or native WebView `AdBlocklist`.)*
+- **Kari Go API (`kari-api` `main`, `5f263ab`):** added native `ResolveOptions.Only` (`?only=<csv>`, returns `404` on unknown provider, skips live-mode mirror fallback), `"onlyFilter": true` on `/api/health`, unit tests verifying `Sec-Fetch-Site` forwarding & no synthesized `Origin`, and rebuilt `kari-api.exe` (`go test` passed). Pre-wake exists **only** in `cinebase` (`server.js` / `kari-client.js`, 5-min throttle, 30s timeout via Vercel `waitUntil()`, 1-min error retry, browser `no-cors` ping on watch page) — not inside `kari-api`.
+- **`Bokshi` (`tmdbId: 718833`) / `flaxfer.lol` finding (25 December 2026):** Vercel logs showed VidRift returned `HTTP 502`; Kari fell back to `cinecat` (`totallyacdn.fun`), which returned an 8-segment × 8s = **64s** fake VOD playlist (`#EXT-X-ENDLIST`, `17,411` bytes locally) stamped `# Brand: 2a09:bac1:36e0:18::2a7:38` (Cloudflare WARP IPv6) — the *"PLEASE VISIT OUR MAIN SITE — `flaxfer.lol`"* placeholder clip. `vidora` returned `429` and `a11` returned HTML (`st.111477.xyz/slowdown`). Because `look()` in `stream-language.js` stops at `bytes.length > 20000`, rewritten Render-prefixed 64s playlists can cross `20 KB` before `#EXT-X-ENDLIST` arrives, and Kari's `ShortWarningVideoMaxDuration` (`internal/player/mpv.go:46`) is only `60.0`s.
+- **Native app server parity:**
+  - **Android TV (`tv-and-android-app`, `16e769e`):** `withHeaders` (direct-to-host before proxy), `?all=1` auto-fallback, `imdbId`-only Direct, `preferredServerKey` for all servers, anime P-Stream `audio=en|ja`, `Referer` parity on `embed.pstream.cfd`, apex↔`www.` mirror redirects, `8s` sniffer timeout, shared `isPreviewSubtitle`. All Gradle unit tests passed + `app-tv-debug.apk` built & verified live on `Television_4K`.
+  - **Android Phone (`android-app`, `f9747a8`):** upgraded `:app-mobile` from Direct-only to full website parity (`Direct`, `Vidy`, `Server 1 / P-Stream`, `Servers 2–9`, 53-domain `AdBlocklist`, Stage A `MediaSniffer` + Stage B `ShieldedWebPlayer` with tappable top bar, `Panel.SERVERS`, `Default server` setting, `UserAgents.browser`, `withHeaders`, `?all=1`). All Gradle unit tests passed + `app-mobile-debug.apk` built (`apps/android/app-mobile/build/outputs/apk/debug/app-mobile-debug.apk`).
+  - **Apple iOS/iPadOS & tvOS (`ios-ipad-and-apple-tv`, `e1f50d6`):** added 53-domain `WKContentRuleList` (`^https?://([a-z0-9-]+\.)*domain[:/?]`, WebKit-safe without inline `$`), non-Vidy `sandbox`, per-host `referrerpolicy` (`strict-origin` for P-Stream, `strict-origin-when-cross-origin` for `youtube-nocookie.com` trailers, `no-referrer` otherwise), strict Vidy/P-Stream `postMessage` filtering, `withoutKari` duplicate fix, `"Try all sources"` + active source label + anime Sub/Dub, and tvOS `?all=1` + `Sound`/`Quality` menus + title prefetch. *(Apple prohibits `WKWebView` on tvOS, so iframe embeds cannot run natively on Apple TV.)*
+
+**Checks:**
+- `a7ff59a` (23 December 2026): `npm test` (32) and `npm run test:api` (44) passed.
+- `61a6af2` (25 December 2026): `node --check` 7/7, targeted unit checks 15/15, `verify-api-v1.js` **44/44**, `verify-prod.js` **30/32** (all app/player/watch/party/DB routes passed; `/search` 502 and `/anime` 503 failed only without `.env` keys against live TMDB/AniList). `kari-api` `5f263ab` `go test` passed + `onlyFilter: true` verified live. Android TV `16e769e` and Phone `f9747a8` Gradle tests & APK builds passed. iOS `e1f50d6` static + 53-domain JSON/regex checks passed (Xcode compile pending on Mac).
 
 ---
 
@@ -272,7 +289,8 @@ On the server, the same change also brought:
 ## 6. Next Steps
 First the open points in section 0.
 
-1. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.
-2. **Native Apps & Backend Verification:** Run `scripts/verify-api-v1.js` alongside `scripts/verify-prod.js` when evolving the Apple/Android clients (`ios-ipad-and-apple-tv`, `tv-and-android-app`) against `routes/api-v1.js`.
-3. **`vidsrc.cc` was down** (error 522, seen on 23 December 2026). It is in `DEFAULT_DOMAINS` in `services/vidsrc.js` and in `.env.example`.
-4. **Optional Future Polish:** Check live `cinebase-ui.vercel.app` `/login` in Backdrop mode with mixed catalogues and confirm admin `/logout` UX; add server-side persistence for `cb_login_layout` / `cb_login_gradient` only if cross-device sync is ever wanted.
+1. **Block `flaxfer.lol` / 64s warning clips & HTML `/slowdown` URLs:** Raise `stream-language.js` `look()` playlist read cap from `20000` → `80000` bytes; in `kari-api`, raise `ShortWarningVideoMaxDuration` (`60.0` → `90.0–120.0s`) and filter HTML / `/slowdown` streams (`st.111477.xyz/slowdown`) so neither web nor native apps receive warning clips.
+2. **Deploy `kari-api` (`5f263ab`) to Oracle Cloud** (1–2 days) and switch Vercel `KARI_API_URL` + add `KARI_DATA_LIMIT_MB=0`.
+3. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.
+4. **Native Apps & Backend Verification:** Run `scripts/verify-api-v1.js` alongside `scripts/verify-prod.js` when evolving the Apple/Android clients (`ios-ipad-and-apple-tv`, `tv-and-android-app`, `android-app`) against `routes/api-v1.js`. Verify `ios-ipad-and-apple-tv` (`e1f50d6`) in Xcode on a Mac (especially `TrailerView` and tvOS Sound/Quality menus).
+5. **Optional Future Polish:** Player UI redesign (after backend stability on Oracle), check live `cinebase-ui.vercel.app` `/login` in Backdrop mode with mixed catalogues and confirm admin `/logout` UX; add server-side persistence for `cb_login_layout` / `cb_login_gradient` only if cross-device sync is ever wanted.

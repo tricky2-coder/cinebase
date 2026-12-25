@@ -59,6 +59,7 @@ import com.cinebase.core.model.PlayRequest
 import com.cinebase.core.player.MediaSniffer
 import com.cinebase.core.player.PlaybackSource
 import com.cinebase.core.player.ShieldedWebPlayer
+import com.cinebase.core.player.SniffRules
 import com.cinebase.core.presentation.PlayerDeps
 import com.cinebase.core.presentation.PlayerUiState
 import com.cinebase.core.presentation.PlayerViewModel
@@ -113,16 +114,14 @@ private fun SnifferHost(stage: Stage.Sniffing, vm: PlayerViewModel) {
         modifier = Modifier.fillMaxSize(),
     )
     LaunchedEffect(stage.attempt) {
-        val result = sniffer.sniff(stage.url)
+        val result = sniffer.sniff(stage.url, referer = stage.referer)
         // Seek-preview indexes also use WebVTT. Never show sprite coordinates as captions.
         val video = result?.copy(subtitles = result.subtitles.filterNot { url ->
-            previewTrack.containsMatchIn(url.substringBefore('?'))
+            SniffRules.isPreviewSubtitle(url, "")
         })
         vm.onSniffed(stage.attempt, video?.let(sniffer::toStream))
     }
 }
-
-private val previewTrack = Regex("""[/_.-](thumb(nail)?s?|sprites?|storyboards?|previews?)[/_.-]""", RegexOption.IGNORE_CASE)
 
 private val okKeys = setOf(AndroidKeyEvent.KEYCODE_DPAD_CENTER, AndroidKeyEvent.KEYCODE_ENTER, AndroidKeyEvent.KEYCODE_NUMPAD_ENTER)
 
@@ -330,7 +329,7 @@ private fun WebPlayer(vm: PlayerViewModel, stage: Stage.Web, state: PlayerUiStat
         modifier = Modifier.fillMaxSize(),
     )
     LaunchedEffect(stage.attempt) {
-        web.load(stage.url)
+        web.load(stage.url, referer = stage.referer)
         web.view.requestFocus()
     }
     // Back: first press opens the menu (the page itself has the remote otherwise), second closes it
@@ -412,7 +411,7 @@ private fun StatusScreen(state: PlayerUiState, backdrop: String?, onExit: () -> 
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(listOfNotNull(state.title, state.episodeLabel).joinToString("  ·  "),
                 style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("Loading…", color = Color.LightGray)
+            Text((state.stage as? Stage.Loading)?.message ?: "Loading…", color = Color.LightGray)
         }
     }
 }

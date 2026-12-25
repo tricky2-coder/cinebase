@@ -53,13 +53,36 @@ private fun WebView.applyPlayerSettings(userAgent: String, loadImages: Boolean) 
 }
 
 /**
- * Ad redirects replace the whole page. Allow the embed's own host (and server-side redirects,
- * e.g. to its CDN); refuse any other top-level navigation. Sub-frames are left alone.
+ * Ad redirects replace the whole page. Allow the embed's mirror domain (apex <-> www. and
+ * subdomains, e.g. www.vidy.st <-> vidy.st) and server-side redirects; refuse any other
+ * top-level navigation. Sub-frames are left alone.
  */
+internal fun isBlockedNavigationHost(targetHost: String?, pageHost: String): Boolean {
+    val target = targetHost?.trim()?.trimEnd('.')?.lowercase().orEmpty()
+    val page = pageHost.trim().trimEnd('.').lowercase()
+    if (target.isEmpty() || page.isEmpty()) return true
+    val pageBase = page.removePrefix("www.")
+    if (pageBase.isEmpty()) return true
+    return target != pageBase && !target.endsWith(".$pageBase")
+}
+
 private fun isBlockedNavigation(request: WebResourceRequest, pageHost: String): Boolean {
     if (!request.isForMainFrame || request.isRedirect) return false
-    val host = request.url.host ?: return true
-    return host != pageHost && !host.endsWith(".$pageHost")
+    return isBlockedNavigationHost(request.url.host, pageHost)
+}
+
+/**
+ * Matches the website's referrer policy: send the app server origin only to embed.pstream.cfd
+ * (`strict-origin`), and omit Referer for Vidy and all other mirrors (`no-referrer`).
+ */
+internal fun embedRequestHeaders(pageUrl: String, referer: String?): Map<String, String> {
+    val host = pageUrl.toHttpUrlOrNull()?.host ?: return emptyMap()
+    val cleanReferer = referer?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyMap()
+    return if (host.equals(PlaybackSources.SERVER_1, ignoreCase = true)) {
+        mapOf("Referer" to cleanReferer)
+    } else {
+        emptyMap()
+    }
 }
 
 /**
@@ -82,7 +105,7 @@ class MediaSniffer(context: Context) {
     }
 
     /** @return the stream, or null if none was seen within [timeoutMs] (then use Stage B). */
-    suspend fun sniff(pageUrl: String, timeoutMs: Long = 5_000): SniffResult? {
+    suspend fun sniff(pageUrl: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS, referer: String? = null): SniffResult? {
         val pageHost = pageUrl.toHttpUrlOrNull()?.host ?: return null
         val pageOrigin = pageUrl.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}/" } ?: return null
         val found = CompletableDeferred<SniffResult>()
@@ -118,7 +141,8 @@ class MediaSniffer(context: Context) {
                 v.evaluateJavascript(MUTE_JS, null)
             }
         }
-        view.loadUrl(pageUrl)
+        val headers = embedRequestHeaders(pageUrl, referer)
+        if (headers.isNotEmpty()) view.loadUrl(pageUrl, headers) else view.loadUrl(pageUrl)
         return try {
             withTimeoutOrNull(timeoutMs) { found.await() }?.let { it.copy(subtitles = it.subtitles.ifEmpty { subtitles.toList() }) }
         } finally {
@@ -141,8 +165,9 @@ class MediaSniffer(context: Context) {
         view.destroy()
     }
 
-    private companion object {
-        const val MUTE_JS = "document.querySelectorAll('video,audio').forEach(function(m){m.muted=true;});"
+    companion object {
+        const val DEFAULT_TIMEOUT_MS = 8_000L
+        private const val MUTE_JS = "document.querySelectorAll('video,audio').forEach(function(m){m.muted=true;});"
     }
 }
 
@@ -199,9 +224,10 @@ class ShieldedWebPlayer(context: Context, private val listener: Listener) {
         }
     }
 
-    fun load(url: String) {
+    fun load(url: String, referer: String? = null) {
         pageHost = url.toHttpUrlOrNull()?.host ?: ""
-        view.loadUrl(url)
+        val headers = embedRequestHeaders(url, referer)
+        if (headers.isNotEmpty()) view.loadUrl(url, headers) else view.loadUrl(url)
         main.removeCallbacks(poll)
         main.postDelayed(poll, 5_000)
     }

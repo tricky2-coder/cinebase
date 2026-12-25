@@ -39,7 +39,14 @@ fun SettingsScreen(
     reducedMotion: Boolean,
     onMotionChange: (Boolean) -> Unit,
 ) {
-    val server by prefs.preferredServer.collectAsStateWithLifecycle()
+    val serverKey by prefs.preferredServerKey.collectAsStateWithLifecycle()
+    val customServerKey = remember { serverKey.takeIf { PreferredServer.fromStored(it) == null } }
+    val serverOptions = remember(customServerKey) {
+        buildList {
+            addAll(PreferredServer.entries.map { it.key to it.label })
+            if (customServerKey != null) add(customServerKey to PreferredServer.labelForKey(customServerKey))
+        }
+    }
     val autoNext by prefs.autoNext.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -59,12 +66,13 @@ fun SettingsScreen(
             ListItem(
                 selected = false,
                 onClick = {
-                    val all = PreferredServer.entries
-                    prefs.setPreferredServer(all[(all.indexOf(server) + 1) % all.size])
+                    val idx = serverOptions.indexOfFirst { it.first.equals(serverKey, ignoreCase = true) }
+                    val next = serverOptions[(idx + 1) % serverOptions.size]
+                    prefs.setPreferredServerKey(next.first)
                 },
                 headlineContent = { Text("Default server") },
                 supportingContent = { Text("Tried first when you press Play. Press to change.") },
-                trailingContent = { Text(server.label) },
+                trailingContent = { Text(PreferredServer.labelForKey(serverKey)) },
             )
             ListItem(
                 selected = false,

@@ -7,25 +7,62 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Playback server the player tries first (Phase 3 uses this). Matches the web's priority order. */
-enum class PreferredServer(val label: String) {
-    VIDY("Vidy"), SERVER_1("Server 1"), DIRECT("Direct (Auto)")
+enum class PreferredServer(val label: String, val key: String) {
+    VIDY("Vidy", "www.vidy.st"),
+    SERVER_1("Server 1", "embed.pstream.cfd"),
+    DIRECT("Direct (Auto)", "direct");
+
+    companion object {
+        fun fromStored(value: String?): PreferredServer? {
+            val trimmed = value?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+            return when (trimmed) {
+                "VIDY", "www.vidy.st", "vidy.st" -> VIDY
+                "SERVER_1", "embed.pstream.cfd", "pstream" -> SERVER_1
+                "DIRECT", "direct" -> DIRECT
+                else -> entries.firstOrNull {
+                    it.key.equals(trimmed, ignoreCase = true) || it.name.equals(trimmed, ignoreCase = true)
+                }
+            }
+        }
+
+        fun normalizeKey(value: String?): String {
+            val trimmed = value?.trim().orEmpty()
+            if (trimmed.isEmpty()) return VIDY.key
+            return fromStored(trimmed)?.key ?: trimmed
+        }
+
+        fun labelForKey(key: String): String =
+            fromStored(key)?.label ?: key.trim().removePrefix("www.")
+    }
 }
 
 /** Non-secret app settings. */
 class AppPreferences(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("cinebase_prefs", Context.MODE_PRIVATE)
 
+    private val initialServerKey = PreferredServer.normalizeKey(prefs.getString(KEY_SERVER, null))
+
+    private val _preferredServerKey = MutableStateFlow(initialServerKey)
+    val preferredServerKey: StateFlow<String> = _preferredServerKey.asStateFlow()
+
     private val _preferredServer = MutableStateFlow(
-        runCatching { PreferredServer.valueOf(prefs.getString(KEY_SERVER, null) ?: "") }.getOrDefault(PreferredServer.VIDY)
+        PreferredServer.fromStored(initialServerKey) ?: PreferredServer.VIDY
     )
     val preferredServer: StateFlow<PreferredServer> = _preferredServer.asStateFlow()
 
     private val _autoNext = MutableStateFlow(prefs.getBoolean(KEY_AUTO_NEXT, true))
     val autoNext: StateFlow<Boolean> = _autoNext.asStateFlow()
 
+    fun setPreferredServerKey(key: String) {
+        val normalized = PreferredServer.normalizeKey(key)
+        prefs.edit { putString(KEY_SERVER, normalized) }
+        _preferredServerKey.value = normalized
+        _preferredServer.value = PreferredServer.fromStored(normalized) ?: PreferredServer.VIDY
+    }
+
     fun setPreferredServer(server: PreferredServer) {
-        prefs.edit { putString(KEY_SERVER, server.name) }
-        _preferredServer.value = server
+        setPreferredServerKey(server.key)
     }
 
     fun setAutoNext(enabled: Boolean) {

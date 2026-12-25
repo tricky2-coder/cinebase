@@ -40,6 +40,9 @@ object SniffRules {
     private val SUBTITLE = Regex("""\.(vtt|srt)$""", RegexOption.IGNORE_CASE)
     // Pre-roll / ad playlists that some embeds load before the film
     private val AD_PATH = Regex("""/(ads?|vast|vmap|preroll|promo)/""", RegexOption.IGNORE_CASE)
+    // Seek-preview sprite/thumbnail WebVTT tracks must never be shown as captions
+    private val PREVIEW_TRACK = Regex("""[/_.-](thumb(nail)?s?|sprites?|storyboards?|previews?)[/_.-]""", RegexOption.IGNORE_CASE)
+    private val PREVIEW_LABEL = Regex("""\b(thumb(nail)?s?|sprites?|storyboards?|previews?)\b""", RegexOption.IGNORE_CASE)
 
     fun isMedia(url: String): Boolean {
         val u = url.toHttpUrlOrNull() ?: return false
@@ -50,6 +53,12 @@ object SniffRules {
     fun isHls(url: String): Boolean = url.toHttpUrlOrNull()?.let { HLS.containsMatchIn(it.encodedPath) } ?: false
 
     fun isSubtitle(url: String): Boolean = url.toHttpUrlOrNull()?.let { SUBTITLE.containsMatchIn(it.encodedPath) } ?: false
+
+    /** True for seek-preview sprite/thumbnail WebVTT tracks that must not be shown as captions. */
+    fun isPreviewSubtitle(url: String, label: String = ""): Boolean {
+        val path = url.substringBefore('?').substringBefore('#')
+        return PREVIEW_TRACK.containsMatchIn(path) || (label.isNotBlank() && PREVIEW_LABEL.containsMatchIn(label))
+    }
 
     /** Headers worth replaying from the page's request when ExoPlayer fetches the stream. */
     val FORWARDED_HEADERS = setOf("referer", "origin", "cookie", "user-agent", "accept-language")

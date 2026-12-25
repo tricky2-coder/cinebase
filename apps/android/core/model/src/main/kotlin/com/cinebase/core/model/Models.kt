@@ -354,15 +354,23 @@ data class ProgressResponse(val progress: Progress? = null)
 
 // ---------------------------------------------------------------- DIRECT STREAMS
 
+@Serializable
+data class StreamWithHeaders(
+    val url: String = "",
+    val headers: Map<String, String> = emptyMap(),
+)
+
 /**
  * One playable stream from the /api/v1/streams endpoints. [url] is either a server-relative
  * `/api/v1/streams/proxy?...` URL (when the host needs a Referer, or the playlist is encrypted)
- * or equal to [directUrl].
+ * or equal to [directUrl]. [withHeaders] lets the player fetch a protected stream directly
+ * without routing video bytes through a relay proxy.
  */
 @Serializable
 data class StreamSource(
-    val url: String,
+    val url: String = "",
     val directUrl: String? = null,
+    val withHeaders: StreamWithHeaders? = null,
     val hasReferer: Boolean = false,
     val isM3U8: Boolean = false,
     @Serializable(LenientString::class) val quality: String? = null,
@@ -370,7 +378,7 @@ data class StreamSource(
 
 @Serializable
 data class StreamSubtitle(
-    val url: String,
+    val url: String = "",
     val lang: String? = null,
     val default: Boolean = false,
 )

@@ -13,7 +13,7 @@ sealed interface PlaybackSource {
      * An embed player page (Vidy, Server 1, other mirrors). Stage A sniffs its stream into
      * ExoPlayer; if that fails, Stage B shows the page itself in the ad-shielded WebView.
      */
-    data class Embed(val option: PlayerOption) : PlaybackSource {
+    data class Embed(val option: PlayerOption, val audio: String = AUDIO_SUB) : PlaybackSource {
         override val label: String get() = option.label.ifBlank { option.key }
         override val id: String get() = "embed:${option.key}"
     }
@@ -33,14 +33,25 @@ sealed interface PlaybackSource {
 object PlaybackSources {
     const val VIDY = "www.vidy.st"
     const val SERVER_1 = "embed.pstream.cfd"
+    const val DIRECT = "direct"
+
+    /** Matches `vidy.st` and any subdomain such as `www.vidy.st`. */
+    fun isVidyHost(host: String): Boolean {
+        val h = host.trim().trimEnd('.').lowercase()
+        return h == "vidy.st" || h.endsWith(".vidy.st")
+    }
 
     /**
      * Servers for a title, in the website's order (Vidy -> Server 1 -> Direct -> other mirrors),
-     * with the user's preferred server (Settings) moved to the front.
-     * Direct needs a TMDB id (movies/series) or an AniList id (anime); without one it is left out.
+     * with the user's preferred server key (Settings) moved to the front.
+     * Direct needs a TMDB or IMDb id (movies/series) or an AniList id (anime); without one it is left out.
      */
-    fun forTitle(detail: TitleDetail, preferred: PreferredServer): List<PlaybackSource> {
-        val canDirect = if (detail.isAnime) detail.item.anilistId != null else detail.item.tmdbId != null
+    fun forTitle(detail: TitleDetail, preferredKey: String): List<PlaybackSource> {
+        val canDirect = if (detail.isAnime) {
+            detail.item.anilistId != null
+        } else {
+            detail.item.tmdbId != null || detail.item.imdbId != null
+        }
         val ordered = buildList {
             for (option in detail.playerOptions) {
                 when {
@@ -56,11 +67,15 @@ object PlaybackSources {
                 }
             }
         }
-        val first = when (preferred) {
-            PreferredServer.VIDY -> ordered.firstOrNull { it is PlaybackSource.Embed && it.option.key == VIDY }
-            PreferredServer.SERVER_1 -> ordered.firstOrNull { it is PlaybackSource.Embed && it.option.key == SERVER_1 }
-            PreferredServer.DIRECT -> ordered.firstOrNull { it is PlaybackSource.Direct }
+        val key = PreferredServer.normalizeKey(preferredKey)
+        val first = when {
+            key.equals(DIRECT, ignoreCase = true) -> ordered.firstOrNull { it is PlaybackSource.Direct }
+            isVidyHost(key) -> ordered.firstOrNull { it is PlaybackSource.Embed && isVidyHost(it.option.key) }
+            else -> ordered.firstOrNull { it is PlaybackSource.Embed && it.option.key.equals(key, ignoreCase = true) }
         } ?: return ordered
         return listOf(first) + ordered.filter { it != first }
     }
+
+    fun forTitle(detail: TitleDetail, preferred: PreferredServer): List<PlaybackSource> =
+        forTitle(detail, preferred.key)
 }

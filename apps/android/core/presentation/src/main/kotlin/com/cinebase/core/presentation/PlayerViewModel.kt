@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.cinebase.core.data.AppPreferences
 import com.cinebase.core.data.ProgressSync
 import com.cinebase.core.model.PlayRequest
+import com.cinebase.core.model.PlayerOption
 import com.cinebase.core.network.ApiClient
 import com.cinebase.core.network.CineApi
 import com.cinebase.core.network.HistoryRequest
@@ -50,14 +51,14 @@ sealed interface Stage {
     /** Asking the /api/v1/streams endpoints for a direct stream. */
     data class Loading(val message: String) : Stage
 
-    /** Stage A: the hidden WebView is looking for the embed's stream (≤ 5 s). */
-    data class Sniffing(val attempt: Int, val url: String, val sourceLabel: String) : Stage
+    /** Stage A: the hidden WebView is looking for the embed's stream (≤ 8 s). */
+    data class Sniffing(val attempt: Int, val url: String, val sourceLabel: String, val referer: String? = null) : Stage
 
     /** ExoPlayer is playing (direct or sniffed stream). */
     data object Native : Stage
 
     /** Stage B: the embed page in the ad-shielded WebView. */
-    data class Web(val attempt: Int, val url: String) : Stage
+    data class Web(val attempt: Int, val url: String, val referer: String? = null) : Stage
 
     data class Failed(val message: String) : Stage
 }
@@ -91,7 +92,7 @@ data class PlayerUiState(
 
 /**
  * Hybrid playback (plan.md §3.3):
- *  - Embed servers: Stage A sniffs the stream into ExoPlayer; if nothing is found within 5 s, or
+ *  - Embed servers: Stage A sniffs the stream into ExoPlayer; if nothing is found within 8 s, or
  *    ExoPlayer later fails on it, Stage B shows the embed page in the ad-shielded WebView.
  *  - Direct servers: the /api/v1/streams endpoints candidates are tried in order in ExoPlayer.
  *  - A server that can't play at all hands over to the next untried server automatically.
@@ -111,7 +112,11 @@ class PlayerViewModel(
 
     private val resolver = DirectStreamResolver(deps.api, deps.apiClient, UserAgents.browser(app))
     private val historyKey = detail.historyKey()
-    private val sources = PlaybackSources.forTitle(detail, deps.prefs.preferredServer.value)
+    private val sources = PlaybackSources.forTitle(detail, deps.prefs.preferredServerKey.value)
+    private val serverOrigin: String = deps.apiClient.baseUrl.let { u ->
+        val defaultPort = (u.scheme == "https" && u.port == 443) || (u.scheme == "http" && u.port == 80)
+        if (defaultPort) "${u.scheme}://${u.host}/" else "${u.scheme}://${u.host}:${u.port}/"
+    }
 
     private var season: Int? = request.season
     private var episode: Int? = request.episode
@@ -130,6 +135,7 @@ class PlayerViewModel(
 
     private var nextDismissed = false
     private var endedHandled = false
+    private var directJob: Job? = null
     private var prefetchJob: Job? = null
     private var prefetched: Pair<EpisodeRef, List<ResolvedStream>>? = null
     private var countdownJob: Job? = null
@@ -179,8 +185,28 @@ class PlayerViewModel(
 
     // ------------------------------------------------------------ starting / switching
 
-    private fun start(source: PlaybackSource?, positionMs: Long) {
+    private fun embedReferer(option: PlayerOption): String? =
+        if (option.key.equals(PlaybackSources.SERVER_1, ignoreCase = true)) serverOrigin else null
+
+    private fun embedAudio(source: PlaybackSource.Embed): String? =
+        if (detail.isAnime && source.option.key.equals(PlaybackSources.SERVER_1, ignoreCase = true)) {
+            if (source.audio == PlaybackSource.AUDIO_DUB) "en" else "ja"
+        } else {
+            null
+        }
+
+    private suspend fun resolveDirect(source: PlaybackSource.Direct, all: Boolean): List<ResolvedStream> = try {
+        resolver.resolve(detail, source, season, episode, all = all)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun start(source: PlaybackSource?, positionMs: Long, forceAll: Boolean = false) {
         countdownJob?.cancel()
+        directJob?.cancel()
+        directJob = null
         endedHandled = false
         if (source == null) return fail("No server can play this title.")
         if (source != current) {
@@ -199,20 +225,26 @@ class PlayerViewModel(
 
         when (source) {
             is PlaybackSource.Embed -> {
-                val url = EmbedUrls.build(source.option, season, episode, startPositionMs / 1000, forWebView = false)
+                val url = EmbedUrls.build(source.option, season, episode, startPositionMs / 1000, forWebView = false, audio = embedAudio(source))
                     ?: return fallbackToNext("${source.label} can't play this title.")
-                _state.update { it.copy(stage = Stage.Sniffing(attempt, url, source.label)) }
+                _state.update { it.copy(stage = Stage.Sniffing(attempt, url, source.label, referer = embedReferer(source.option))) }
             }
             is PlaybackSource.Direct -> {
                 val myAttempt = attempt
-                _state.update { it.copy(stage = Stage.Loading("Finding a stream on ${source.label}…")) }
-                viewModelScope.launch {
-                    val streams = try {
-                        takePrefetched() ?: resolver.resolve(detail, source, season, episode)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        emptyList()
+                directJob = viewModelScope.launch {
+                    val streams = if (forceAll && !detail.isAnime) {
+                        _state.update { it.copy(stage = Stage.Loading("Searching all servers…")) }
+                        resolveDirect(source, all = true)
+                    } else {
+                        _state.update { it.copy(stage = Stage.Loading("Finding a stream on ${source.label}…")) }
+                        val quick = takePrefetched() ?: resolveDirect(source, all = false)
+                        if (myAttempt != attempt) return@launch
+                        if (quick.isEmpty() && !detail.isAnime) {
+                            _state.update { it.copy(stage = Stage.Loading("Searching all servers…")) }
+                            resolveDirect(source, all = true)
+                        } else {
+                            quick
+                        }
                     }
                     if (myAttempt != attempt) return@launch
                     candidates = ArrayDeque(streams)
@@ -248,12 +280,20 @@ class PlayerViewModel(
 
     private fun showWeb(source: PlaybackSource.Embed) {
         cine.stop()
-        val url = EmbedUrls.build(source.option, season, episode, startPositionMs / 1000, forWebView = true)
+        val url = EmbedUrls.build(source.option, season, episode, startPositionMs / 1000, forWebView = true, audio = embedAudio(source))
             ?: return fallbackToNext("${source.label} can't play this title.")
         attempt++
         webPositionMs = startPositionMs
         webDurationMs = 0
-        _state.update { it.copy(stage = Stage.Web(attempt, url), isPlaying = true, buffering = false, textTracks = emptyList(), audioTracks = emptyList()) }
+        _state.update {
+            it.copy(
+                stage = Stage.Web(attempt, url, referer = embedReferer(source.option)),
+                isPlaying = true,
+                buffering = false,
+                textTracks = emptyList(),
+                audioTracks = emptyList(),
+            )
+        }
     }
 
     private fun onNativeError() {
@@ -287,6 +327,17 @@ class PlayerViewModel(
     fun retry() {
         tried.clear()
         start(current ?: sources.firstOrNull(), startPositionMs)
+    }
+
+    /** Retries the Direct source using the extended all-sources search. */
+    fun retryAllSources() {
+        val direct = (current as? PlaybackSource.Direct)
+            ?: sources.filterIsInstance<PlaybackSource.Direct>().firstOrNull()
+            ?: return
+        val position = livePositionMs()
+        saveNow()
+        tried.clear()
+        start(direct, position, forceAll = true)
     }
 
     // ------------------------------------------------------------ transport

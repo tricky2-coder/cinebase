@@ -10,6 +10,7 @@ import com.cinebase.core.data.AppPreferences
 import com.cinebase.core.data.CatalogRepository
 import com.cinebase.core.data.LibraryRepository
 import com.cinebase.core.data.PeopleRepository
+import com.cinebase.core.data.PreferredServer
 import com.cinebase.core.data.ProgressSync
 import com.cinebase.core.data.SecureTokenStore
 import com.cinebase.core.data.SessionRepository
@@ -26,7 +27,7 @@ import kotlinx.coroutines.launch
 /** Same wiring as the TV app's AppContainer, minus the TV launcher integration. */
 class MobileContainer(app: Application) {
     val baseUrl: String = BuildConfig.BASE_URL
-    val prefs = AppPreferences(app)
+    val prefs = AppPreferences(app, defaultServer = PreferredServer.DIRECT)
     val mobile = MobilePrefs(app)
     /** A cinebase:// link that opened the app, as a website address. MainScreen takes it. */
     val pendingLink = MutableStateFlow<String?>(null)

@@ -47,12 +47,14 @@ fun SettingsScreen() {
     val kids = session.profile.isKids
     val theme = LocalCineTheme.current
     val autoNext by container.prefs.autoNext.collectAsStateWithLifecycle()
+    val serverKey by container.prefs.preferredServerKey.collectAsStateWithLifecycle()
     val calm by container.mobile.calm.collectAsStateWithLifecycle()
     val snow by container.mobile.snow.collectAsStateWithLifecycle()
     // Null until the server has told
     val christmas = viewModel { Loader { container.api.isChristmas() } }
     LaunchedEffect(Unit) { christmas.load() }
     var signingOut by rememberSaveable { mutableStateOf(false) }
+    var pickingServer by rememberSaveable { mutableStateOf(false) }
 
     // The page in the old colours lies over the new ones and fades. Only one picture is drawn: fading the
     // colours themselves would build every line again for each frame
@@ -82,7 +84,13 @@ fun SettingsScreen() {
                     }
                 }
                 Part("Playing")
-                Group { SwitchLine("Play the next episode by itself", autoNext, container.prefs::setAutoNext, inset = 16.dp) }
+                Group {
+                    SwitchLine("Play the next episode by itself", autoNext, container.prefs::setAutoNext, inset = 16.dp)
+                    Between()
+                    Line("Default server", { pickingServer = true }, note = "Tried first when you press Play.", inset = 16.dp) {
+                        Text(serverChoiceLabel(serverKey), style = MaterialTheme.typography.bodyMedium, color = Tones.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 Part("Display")
                 val on = christmas.state.data
                 Group {
@@ -115,6 +123,29 @@ fun SettingsScreen() {
         old?.let { Canvas(Modifier.fillMaxSize()) { drawImage(it, alpha = fade.value) } }
     }
     if (signingOut) SignOut(container) { signingOut = false }
+    if (pickingServer) {
+        BottomSheet({ pickingServer = false }) { close ->
+            Text("Default server", Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("Tried first when you press Play. If it doesn’t work, the app falls back through the others.", Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.bodySmall, color = Tones.Muted)
+            DEFAULT_SERVER_CHOICES.forEach { choice ->
+                val chosen = serverMatches(serverKey, choice.key)
+                Row(
+                    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) {
+                        container.prefs.setPreferredServerKey(choice.key)
+                        close {}
+                    }.heightIn(min = 52.dp).padding(horizontal = 24.dp, vertical = 8.dp),
+                    Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+                ) {
+                    if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(22.dp), tint = theme.accent)
+                    else Spacer(Modifier.size(22.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(choice.label, style = MaterialTheme.typography.bodyLarge, color = if (chosen) Color.White else Tones.Muted)
+                        if (choice.note != null) Text(choice.note, style = MaterialTheme.typography.bodySmall, color = Tones.Dim)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** What the window shows right now, or null when that can't be had. */

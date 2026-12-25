@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +28,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
+import com.cinebase.core.data.PreferredServer
 import com.cinebase.core.model.Episode
 import com.cinebase.core.model.TitleDetail
 import com.cinebase.core.model.TitleRef
@@ -34,11 +36,13 @@ import com.cinebase.core.network.ApiException
 import com.cinebase.core.network.HistoryRequest
 import com.cinebase.core.player.CinePlayer
 import com.cinebase.core.player.DirectStreamResolver
+import com.cinebase.core.player.EmbedUrls
 import com.cinebase.core.player.EpisodeNavigator
 import com.cinebase.core.player.EpisodeRef
 import com.cinebase.core.player.PlaybackSource
+import com.cinebase.core.player.PlaybackSources
 import com.cinebase.core.player.ResolvedStream
-import com.cinebase.mobile.BuildConfig
+import com.cinebase.core.player.UserAgents
 import com.cinebase.mobile.MobileContainer
 import com.cinebase.mobile.title.titlePage
 import com.cinebase.mobile.ui.friendly
@@ -51,6 +55,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.Locale
 import java.util.UUID
 
@@ -60,7 +67,7 @@ enum class Phase {
     PLAYING,
     /** The connection broke halfway. */
     LOST,
-    /** The server has no direct stream. */
+    /** No server has a stream. */
     NO_STREAM,
     /** The title could not be loaded, or its streams don't play; see [PhonePlayerViewModel.trouble]. */
     TROUBLE,
@@ -68,7 +75,7 @@ enum class Phase {
 
 data class Track(val id: String, val label: String, val chosen: Boolean)
 
-/** Plays the server's own direct streams of one title and keeps track of where the viewer is. */
+/** Plays Direct streams (with ?all=1 fallback) and every website embed server via Stage A sniff -> ExoPlayer or Stage B shielded WebView. */
 class PhonePlayerViewModel(
     context: Context,
     private val container: MobileContainer,
@@ -77,7 +84,7 @@ class PhonePlayerViewModel(
 ) : ViewModel(), PartyPlayer {
     private val cine = CinePlayer(context, container.apiClient.mediaHttpClient)
     val player: ExoPlayer get() = cine.exoPlayer
-    private val resolver = DirectStreamResolver(container.api, container.apiClient, "CineBase/${BuildConfig.VERSION_NAME} (Android)")
+    private val resolver = DirectStreamResolver(container.api, container.apiClient, UserAgents.browser(context))
     private val prefs = context.applicationContext.getSharedPreferences("cinebase_player", Context.MODE_PRIVATE)
     private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
     val party = PartySession(this, container.api, viewModelScope, container.appScope)
@@ -114,19 +121,36 @@ class PhonePlayerViewModel(
     /** The film or the last episode is over: close the player. */
     var isFinished by mutableStateOf(false); private set
 
+    /** Every playback server available for the current title (Direct, Vidy, P-Stream, and mirrors). */
+    var sources by mutableStateOf<List<PlaybackSource>>(emptyList()); private set
+    var activeSource by mutableStateOf<PlaybackSource?>(null); private set
+    /** True when Stage B (ad-shielded WebView embed player) is active. */
+    var isWebStage by mutableStateOf(false); private set
+    /** Non-null while Stage A (hidden MediaSniffer WebView) is probing an embed URL. */
+    var sniffUrl by mutableStateOf<String?>(null); private set
+    var sniffAttempt by mutableIntStateOf(0); private set
+    /** Non-null while Stage B (ad-shielded WebView) is showing an embed URL. */
+    var webUrl by mutableStateOf<String?>(null); private set
+    var webAttempt by mutableIntStateOf(0); private set
+    /** True once the extended `?all=1` search has been executed for the current movie/episode. */
+    var triedAll by mutableStateOf(false); private set
+
     private var ref: TitleRef? = null
     private var request: Triple<TitleRef, Int?, Int?>? = null
     private var work: Job? = null
     private var infoJob: Job? = null
     private var opening: CompletableDeferred<Boolean>? = null
     private var candidates = ArrayDeque<ResolvedStream>()
+    private val triedServers = mutableSetOf<String>()
+    private var nativeFromEmbed: PlaybackSource.Embed? = null
+    private var resumeTargetMs = 0L
     private var refoundAt = 0L
     private var markers: List<SkipMarker> = emptyList()
     private var cardDismissed = false
     private var cardUntil: Long? = null
     private var ended = false
     private var prefetch: Job? = null
-    private var prefetched: Pair<EpisodeRef, List<ResolvedStream>>? = null
+    private var prefetched: Triple<EpisodeRef, String, List<ResolvedStream>>? = null
     private val seasons = mutableMapOf<Int, List<Episode>>()
     private var recordedAt = 0L
     private var flushedAt = SystemClock.elapsedRealtime()
@@ -142,14 +166,18 @@ class PhonePlayerViewModel(
     val isAnimeTitle: Boolean get() = detail?.isAnime == true
     val placeLabel: String? get() = detail?.let { EpisodeNavigator.label(it, season, episode) }
     val subtitle: String? get() = placeLabel?.let { p -> episodeName?.let { "$p · $it" } ?: p }
+    val serverBaseUrl: String get() = container.baseUrl
+    val canSearchAll: Boolean get() = detail?.isAnime == false && !triedAll && sources.any { it is PlaybackSource.Direct }
 
     private val listener = object : Player.Listener {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (isWebStage) return
             isGoing = playWhenReady
             if (!playWhenReady) saveNow()
         }
 
         override fun onPlaybackStateChanged(state: Int) {
+            if (isWebStage) return
             isBuffering = state == Player.STATE_BUFFERING
             val o = opening
             when (state) {
@@ -158,9 +186,19 @@ class PhonePlayerViewModel(
             }
         }
 
-        override fun onPlayerError(error: PlaybackException) { broke = error; opening?.complete(false) ?: brokeOff(error) }
+        override fun onPlayerError(error: PlaybackException) {
+            if (isWebStage) return
+            broke = error
+            opening?.complete(false) ?: brokeOff(error)
+        }
+
         override fun onRenderedFirstFrame() { hasPicture = true }
-        override fun onTracksChanged(tracks: Tracks) { texts = tracks.list(C.TRACK_TYPE_TEXT); audios = tracks.list(C.TRACK_TYPE_AUDIO); chooseAgain() }
+        override fun onTracksChanged(tracks: Tracks) {
+            if (isWebStage) return
+            texts = tracks.list(C.TRACK_TYPE_TEXT)
+            audios = tracks.list(C.TRACK_TYPE_AUDIO)
+            chooseAgain()
+        }
         override fun onVideoSizeChanged(size: VideoSize) { if (size.width > 0) videoSize = size }
     }
 
@@ -199,13 +237,35 @@ class PhonePlayerViewModel(
     private fun begin(block: suspend () -> Unit) {
         work?.cancel()
         opening = null
+        sniffUrl = null
+        sniffAttempt++
         stopWaitingForNetwork()
         work = viewModelScope.launch { block() }
+    }
+
+    private fun buildSources(d: TitleDetail): List<PlaybackSource> {
+        val preferredKey = if (party.isOn) PreferredServer.DIRECT.key else container.prefs.preferredServerKey.value
+        val ordered = PlaybackSources.forTitle(d, preferredKey)
+        if (d.isAnime && dub && ordered.firstOrNull() is PlaybackSource.Direct) {
+            val dubbed = ordered.firstOrNull { it is PlaybackSource.Direct && it.audio == PlaybackSource.AUDIO_DUB }
+            if (dubbed != null) return listOf(dubbed) + ordered.filter { it != dubbed }
+        }
+        return ordered
     }
 
     private suspend fun load(ref: TitleRef, askedSeason: Int?, askedEpisode: Int?, code: String?, restore: Boolean) = coroutineScope {
         phase = Phase.FINDING
         trouble = null
+        isWebStage = false
+        webUrl = null
+        webAttempt++
+        sniffUrl = null
+        sniffAttempt++
+        nativeFromEmbed = null
+        triedAll = false
+        triedServers.clear()
+        sources = emptyList()
+        activeSource = null
         cine.stop()
         seasons.clear()
         prefetch?.cancel(); prefetch = null; prefetched = null
@@ -245,6 +305,7 @@ class PhonePlayerViewModel(
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             party.say(if (e is ApiException && e.body.error.contains(' ')) e.body.error else e.friendly())
         }
+        sources = buildSources(d)
         find(from)
     }
 
@@ -275,37 +336,286 @@ class PhonePlayerViewModel(
         catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
     }
 
-    // ---------------------------------------------------------------- finding a stream
+    // ---------------------------------------------------------------- finding a stream / switching servers
 
-    private suspend fun find(from: Long) {
+    private suspend fun find(from: Long, preferred: PlaybackSource? = activeSource) {
+        triedServers.clear()
+        triedAll = false
+        val first = preferred?.takeIf { it in sources } ?: sources.firstOrNull() ?: return fail(null)
+        startSource(first, from, forceAll = false)
+    }
+
+    private suspend fun startSource(source: PlaybackSource, from: Long, forceAll: Boolean) {
+        resumeTargetMs = from.coerceAtLeast(0)
+        activeSource = source
+        triedServers += source.id
+        nativeFromEmbed = null
+        isWebStage = false
+        webUrl = null
+        webAttempt++
+        sniffUrl = null
+        sniffAttempt++
         phase = Phase.FINDING
         trouble = null
-        position = from; duration = 0; buffered = 0; savedPosition = -1
+        position = resumeTargetMs; duration = 0; buffered = 0; savedPosition = -1
         markers = emptyList(); skip = null; ended = false
         hideCard(); cardDismissed = false
         candidates.clear()
         cine.stop()
-        val found = try {
-            withTimeoutOrNull(FIND_MS) { takePrefetched() ?: resolve(season, episode, tell = true) } ?: return fail(SLOW)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { return fail(streamTrouble(e)) }
-        if (found.isEmpty()) return fail(null)
-        candidates = ArrayDeque(found)
-        // Nobody waits longer than this, however many streams there are
-        if (!openFirst(from, SystemClock.elapsedRealtime() + OPEN_MS)) wontPlay()
+        when (source) {
+            is PlaybackSource.Direct -> startDirect(source, resumeTargetMs, forceAll)
+            is PlaybackSource.Embed -> startEmbedSniff(source, resumeTargetMs)
+        }
     }
 
-    /** [why] null = the server has no stream. */
+    private suspend fun startDirect(source: PlaybackSource.Direct, from: Long, forceAll: Boolean) {
+        val d = detail ?: return fail(null)
+        if (d.isAnime) {
+            val pref = takePrefetched(source.audio)
+            val primaryDub = source.audio == PlaybackSource.AUDIO_DUB
+            val resolved = if (pref != null) {
+                Result.success(source to pref)
+            } else {
+                try {
+                    val primary = resolveAnimeVersion(d, primaryDub, season, episode)
+                    if (primary.isNotEmpty()) {
+                        Result.success(source to primary)
+                    } else {
+                        val otherDub = !primaryDub
+                        val altSource = sources.firstOrNull {
+                            it is PlaybackSource.Direct && it.audio == if (otherDub) PlaybackSource.AUDIO_DUB else PlaybackSource.AUDIO_SUB
+                        } ?: PlaybackSource.Direct(if (otherDub) PlaybackSource.AUDIO_DUB else PlaybackSource.AUDIO_SUB, anime = true)
+                        triedServers += altSource.id
+                        val fallback = resolveAnimeVersion(d, otherDub, season, episode)
+                        if (fallback.isNotEmpty()) {
+                            party.say(if (primaryDub) "No dub for this episode. Playing with subtitles." else "Only the dub is available for this episode.")
+                            Result.success(altSource to fallback)
+                        } else {
+                            Result.success(source to emptyList())
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+            if (resolved.isFailure) {
+                val ex = resolved.exceptionOrNull() as? Exception
+                if (ex != null && isOffline(ex)) return showLost()
+                return fallbackNextSource(from, ex?.let(::streamTrouble))
+            }
+            val (actualSource, found) = resolved.getOrThrow()
+            if (found.isEmpty()) return fallbackNextSource(from, null)
+            activeSource = actualSource
+            candidates = ArrayDeque(found)
+            if (openFirst(from, SystemClock.elapsedRealtime() + OPEN_MS)) return
+            if (broke?.isConnection == true && connectivity?.activeNetwork == null) return showLost()
+            return fallbackNextSource(from, "The server found a stream, but it doesn’t start. Try again later.")
+        }
+
+        // Movies & series: quick direct search first, then ?all=1 extended search before falling back to embeds.
+        var errorText: String? = null
+        var shouldTryAll = forceAll
+        if (!forceAll) {
+            val pref = takePrefetched(source.audio)
+            val quick = if (pref != null) Result.success(pref) else fetchMedia(d, source, all = false, timeoutMs = QUICK_FIND_MS)
+            if (quick.isFailure) {
+                val ex = quick.exceptionOrNull() as? Exception
+                if (ex != null && isOffline(ex)) return showLost()
+                errorText = ex?.let(::streamTrouble)
+                // 502 upstream_unavailable means the quick providers had nothing — try ?all=1.
+                if (errorText == null) shouldTryAll = true
+            } else {
+                val streams = quick.getOrThrow()
+                if (streams.isNotEmpty()) {
+                    candidates = ArrayDeque(streams)
+                    if (openFirst(from, SystemClock.elapsedRealtime() + OPEN_MS)) return
+                    if (broke?.isConnection == true && connectivity?.activeNetwork == null) return showLost()
+                    errorText = "The server found a stream, but it doesn’t start. Try again later."
+                    shouldTryAll = true
+                } else {
+                    shouldTryAll = true
+                }
+            }
+        }
+        if (shouldTryAll && (forceAll || !triedAll)) {
+            triedAll = true
+            val extended = fetchMedia(d, source, all = true, timeoutMs = ALL_FIND_MS)
+            if (extended.isFailure) {
+                val ex = extended.exceptionOrNull() as? Exception
+                if (ex != null && isOffline(ex)) return showLost()
+                errorText = ex?.let(::streamTrouble) ?: errorText
+            } else {
+                val streams = extended.getOrThrow()
+                if (streams.isNotEmpty()) {
+                    candidates = ArrayDeque(streams)
+                    if (openFirst(from, SystemClock.elapsedRealtime() + OPEN_MS)) return
+                    if (broke?.isConnection == true && connectivity?.activeNetwork == null) return showLost()
+                    errorText = "The server found a stream, but it doesn’t start. Try again later."
+                }
+            }
+        }
+        fallbackNextSource(from, errorText)
+    }
+
+    private fun startEmbedSniff(source: PlaybackSource.Embed, from: Long) {
+        val d = detail ?: return fail(null)
+        val audioParam = if (d.isAnime) (if (dub) "en" else "ja") else null
+        val url = EmbedUrls.build(source.option, season, episode, from / 1000, forWebView = false, audio = audioParam)
+        if (url == null) {
+            begin { fallbackNextSource(from, "${source.label} can’t play this title.") }
+            return
+        }
+        sniffAttempt++
+        sniffUrl = url
+    }
+
+    /** Result of Stage A, delivered by [SnifferHost]. */
+    fun onSniffed(forAttempt: Int, stream: ResolvedStream?) {
+        if (forAttempt != sniffAttempt) return
+        val source = activeSource as? PlaybackSource.Embed ?: return
+        sniffUrl = null
+        if (stream == null) {
+            onSniffFailed(forAttempt)
+            return
+        }
+        val from = resumeTargetMs
+        nativeFromEmbed = source
+        begin {
+            if (openStream(stream, from, 12_000L)) return@begin
+            if (broke?.isConnection == true && connectivity?.activeNetwork == null) showLost()
+            else enterWebStage(source, from)
+        }
+    }
+
+    /** Stage A timed out or captured nothing — promote this embed to Stage B (shielded WebView). */
+    fun onSniffFailed(forAttempt: Int = sniffAttempt) {
+        if (forAttempt != sniffAttempt) return
+        val source = activeSource as? PlaybackSource.Embed ?: return
+        sniffUrl = null
+        enterWebStage(source, resumeTargetMs)
+    }
+
+    private fun enterWebStage(source: PlaybackSource.Embed, from: Long) {
+        val d = detail ?: return fail(null)
+        val audioParam = if (d.isAnime) (if (dub) "en" else "ja") else null
+        val url = EmbedUrls.build(source.option, season, episode, from / 1000, forWebView = true, audio = audioParam)
+        if (url == null) {
+            begin { fallbackNextSource(from, "${source.label} can’t play this title.") }
+            return
+        }
+        cine.stop()
+        sniffUrl = null
+        sniffAttempt++
+        nativeFromEmbed = null
+        isWebStage = true
+        webAttempt++
+        webUrl = url
+        position = from.coerceAtLeast(0)
+        duration = 0
+        buffered = 0
+        savedPosition = -1
+        texts = emptyList()
+        audios = emptyList()
+        markers = emptyList()
+        skip = null
+        ended = false
+        hideCard()
+        cardDismissed = false
+        hasPicture = true
+        isGoing = true
+        isBuffering = false
+        phase = Phase.PLAYING
+    }
+
+    /** Switches manually to [source] while keeping the current playback position. */
+    fun switchSource(source: PlaybackSource) {
+        val at = position
+        saveNow()
+        triedServers.clear()
+        if (source is PlaybackSource.Direct && detail?.isAnime == true) {
+            val nextDub = source.audio == PlaybackSource.AUDIO_DUB
+            dub = nextDub
+            prefs.edit { putBoolean("dub", nextDub) }
+            prefetch?.cancel(); prefetch = null; prefetched = null
+        }
+        if (party.isOn && source is PlaybackSource.Embed) {
+            party.say("${source.label} can’t sync watch parties.")
+        }
+        begin { startSource(source, at, forceAll = false) }
+    }
+
+    /** Runs Direct's extended `?all=1` provider search for movies/series. */
+    fun tryAllSources() {
+        val d = detail ?: return
+        if (d.isAnime) return
+        val direct = sources.filterIsInstance<PlaybackSource.Direct>().firstOrNull() ?: return
+        val at = position
+        saveNow()
+        triedAll = true
+        triedServers.clear()
+        begin { startSource(direct, at, forceAll = true) }
+    }
+
+    private suspend fun fallbackNextSource(from: Long, why: String?) {
+        val nextSource = sources.firstOrNull { it.id !in triedServers }
+        if (nextSource != null) {
+            if (party.isOn && nextSource is PlaybackSource.Embed) {
+                party.say("${nextSource.label} can’t sync watch parties.")
+            }
+            startSource(nextSource, from, forceAll = false)
+        } else {
+            fail(why)
+        }
+    }
+
+    private suspend fun fetchMedia(d: TitleDetail, source: PlaybackSource.Direct, all: Boolean, timeoutMs: Long): Result<List<ResolvedStream>> =
+        try {
+            val res = withTimeoutOrNull(timeoutMs) { resolver.resolve(d, source, season, episode, all = all) }
+            if (res == null) Result.failure(SocketTimeoutException()) else Result.success(res)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+
+    private suspend fun resolveAnimeVersion(d: TitleDetail, dubbed: Boolean, s: Int?, e: Int?): List<ResolvedStream> {
+        val src = PlaybackSource.Direct(if (dubbed) PlaybackSource.AUDIO_DUB else PlaybackSource.AUDIO_SUB, anime = true)
+        return try {
+            withTimeoutOrNull(ALL_FIND_MS) { resolver.resolve(d, src, s, e) } ?: throw SocketTimeoutException()
+        } catch (ex: ApiException) {
+            if (streamTrouble(ex) == null) emptyList() else throw ex
+        }
+    }
+
+    private fun isOffline(e: Exception): Boolean =
+        connectivity != null && connectivity.activeNetwork == null &&
+            (e is UnknownHostException || e is ConnectException || e is SocketTimeoutException)
+
+    private fun showLost() {
+        cine.stop()
+        sniffUrl = null
+        sniffAttempt++
+        isWebStage = false
+        webUrl = null
+        webAttempt++
+        phase = Phase.LOST
+        hideCard()
+        waitForNetwork()
+    }
+
+    /** [why] null = no server has a stream. */
     private fun fail(why: String?) {
         cine.stop()
+        sniffUrl = null
+        sniffAttempt++
+        isWebStage = false
+        webUrl = null
+        webAttempt++
         trouble = why
         phase = if (why == null) Phase.NO_STREAM else Phase.TROUBLE
         findTrailer()
-    }
-
-    /** There were streams, but none of them started. */
-    private fun wontPlay() {
-        if (broke?.isConnection == true && connectivity?.activeNetwork == null) { cine.stop(); phase = Phase.LOST; waitForNetwork() }
-        else fail("The server found a stream, but it doesn’t start. Try again later.")
     }
 
     private fun findTrailer() {
@@ -314,18 +624,6 @@ class PhonePlayerViewModel(
         viewModelScope.launch {
             val key = try { container.api.titlePage(r).trailer } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
             if (ref == r) trailer = key
-        }
-    }
-
-    private suspend fun resolve(s: Int?, e: Int?, tell: Boolean): List<ResolvedStream> {
-        val d = detail ?: return emptyList()
-        if (!d.isAnime) return resolver.resolve(d, PlaybackSource.Direct(), s, e)
-        suspend fun version(dubbed: Boolean) = try {
-            resolver.resolve(d, PlaybackSource.Direct(if (dubbed) PlaybackSource.AUDIO_DUB else PlaybackSource.AUDIO_SUB, anime = true), s, e)
-        } catch (e: ApiException) { if (streamTrouble(e) == null) emptyList() else throw e }
-        return version(dub).ifEmpty {
-            // Rather the other version than none
-            version(!dub).also { if (it.isNotEmpty() && tell) party.say(if (dub) "No dub for this episode. Playing with subtitles." else "Only the dub is available for this episode.") }
         }
     }
 
@@ -341,6 +639,8 @@ class PhonePlayerViewModel(
     /** True once it can really play. */
     private suspend fun openStream(stream: ResolvedStream, from: Long, patience: Long): Boolean {
         cine.stop()
+        isWebStage = false
+        webUrl = null
         hasPicture = false; mustChoose = true; broke = null
         val done = CompletableDeferred<Boolean>()
         opening = done
@@ -357,7 +657,7 @@ class PhonePlayerViewModel(
         position = player.currentPosition
         phase = Phase.PLAYING
         // Sound without a picture, or no screen to draw on: don't wait for ever
-        if (!hasPicture) viewModelScope.launch { delay(1_500); if (player.currentMediaItem != null && phase == Phase.PLAYING) hasPicture = true }
+        if (!hasPicture) viewModelScope.launch { delay(1_500); if (player.currentMediaItem != null && phase == Phase.PLAYING && !isWebStage) hasPicture = true }
         if (party.isOn) party.loaded()
         findMarkers(d)
         return true
@@ -383,13 +683,16 @@ class PhonePlayerViewModel(
 
     /** It stopped halfway. */
     private fun brokeOff(error: PlaybackException) {
-        if (phase != Phase.PLAYING) return
+        if (phase != Phase.PLAYING || isWebStage) return
         val at = position
         saveNow()
         if (error.isConnection) {
-            phase = Phase.LOST
-            hideCard()
-            waitForNetwork()
+            showLost()
+            return
+        }
+        val embed = nativeFromEmbed
+        if (embed != null && activeSource == embed) {
+            enterWebStage(embed, at)
             return
         }
         // Go on at the same moment with the next stream; addresses also run out, so then ask for new ones, once a minute at most
@@ -398,7 +701,13 @@ class PhonePlayerViewModel(
             position = at
             if (openFirst(at, SystemClock.elapsedRealtime() + OPEN_MS)) return@begin
             val now = SystemClock.elapsedRealtime()
-            if (now - refoundAt > 60_000 || refoundAt == 0L) { refoundAt = now; find(at) } else wontPlay()
+            val cur = activeSource
+            if (cur is PlaybackSource.Direct && (now - refoundAt > 60_000 || refoundAt == 0L)) {
+                refoundAt = now
+                startSource(cur, at, forceAll = false)
+            } else {
+                fallbackNextSource(at, "The server found a stream, but it doesn’t start. Try again later.")
+            }
         }
     }
 
@@ -420,17 +729,31 @@ class PhonePlayerViewModel(
 
     fun retry() {
         val r = request ?: return
-        if (detail == null) begin { load(r.first, r.second, r.third, null, restore = true) } else { val at = position; begin { find(at) } }
+        if (detail == null) begin { load(r.first, r.second, r.third, null, restore = true) }
+        else { val at = position; val target = activeSource; begin { find(at, target) } }
+    }
+
+    // ---------------------------------------------------------------- WebView (Stage B) callbacks
+
+    fun onWebProgress(positionSeconds: Double, durationSeconds: Double) {
+        if (!isWebStage) return
+        position = (positionSeconds * 1000).toLong().coerceAtLeast(0L)
+        duration = (durationSeconds * 1000).toLong().coerceAtLeast(0L)
+    }
+
+    fun onWebEnded() {
+        if (!isWebStage || ended) return
+        onEnded()
     }
 
     // ---------------------------------------------------------------- buttons
 
-    val isPlaying: Boolean get() = phase == Phase.PLAYING
+    val isPlaying: Boolean get() = phase == Phase.PLAYING && !isWebStage
     fun toggle() {
         if (!isPlaying) return
         if (player.playbackState == Player.STATE_ENDED) { seekTo(0); player.play() } else if (player.playWhenReady) player.pause() else player.play()
     }
-    fun pause() = player.pause()
+    fun pause() { if (!isWebStage) player.pause() }
     fun seekBy(ms: Long) { if (isPlaying) seekTo(player.currentPosition + ms) }
     fun seekTo(ms: Long) {
         if (!isPlaying) return
@@ -445,6 +768,7 @@ class PhonePlayerViewModel(
 
     /** Twice as fast for as long as a finger rests on the picture. */
     fun fast(on: Boolean): Boolean {
+        if (isWebStage) return false
         if (on && (!player.isPlaying || party.isOn)) return false
         if (on == isFast) return false
         isFast = on
@@ -461,6 +785,9 @@ class PhonePlayerViewModel(
     fun startParty() {
         if (party.isOn) return
         changeSpeed(1f)
+        if (activeSource is PlaybackSource.Embed) {
+            party.say("${activeSource?.label ?: "This server"} can’t sync watch parties.")
+        }
         viewModelScope.launch {
             try { party.start() } catch (e: CancellationException) { throw e } catch (e: Exception) { party.say(if (e is ApiException && e.body.error.contains(' ')) e.body.error else e.friendly()) }
         }
@@ -473,7 +800,17 @@ class PhonePlayerViewModel(
         prefetch?.cancel(); prefetch = null; prefetched = null
         saveNow()
         val at = position
-        begin { find(at) }
+        val d = detail
+        val target = if (d?.isAnime == true && activeSource is PlaybackSource.Direct) {
+            sources.firstOrNull {
+                it is PlaybackSource.Direct && it.audio == if (on) PlaybackSource.AUDIO_DUB else PlaybackSource.AUDIO_SUB
+            } ?: activeSource
+        } else activeSource
+        triedServers.clear()
+        begin {
+            if (target != null) startSource(target, at, forceAll = false)
+            else find(at)
+        }
     }
 
     /** [id] from [Track.id]; null = no subtitles. The language is kept for the next episodes. */
@@ -528,7 +865,8 @@ class PhonePlayerViewModel(
         if (!isPrefetched()) prefetched = null
         prefetch = null
         party.episodeChanged()
-        begin { find(0) }
+        val target = activeSource
+        begin { find(0, target) }
     }
 
     fun playNext() { next?.let { play(it.season, it.episode) } }
@@ -538,7 +876,8 @@ class PhonePlayerViewModel(
     private fun hideCard() { showsNext = false; countdown = null; cardUntil = null }
 
     private fun isPrefetched() = prefetched?.first.let { it != null && it.season == season && it.episode == episode }
-    private fun takePrefetched(): List<ResolvedStream>? = prefetched?.takeIf { isPrefetched() }?.second.also { prefetched = null }
+    private fun takePrefetched(audio: String): List<ResolvedStream>? =
+        prefetched?.takeIf { isPrefetched() && it.second == audio }?.third.also { prefetched = null }
 
     private fun onEnded() {
         if (ended || phase != Phase.PLAYING) return
@@ -556,22 +895,33 @@ class PhonePlayerViewModel(
 
     private fun tick() {
         if (phase != Phase.PLAYING || ended) return
-        position = player.currentPosition
-        duration = player.duration.coerceAtLeast(0)
-        buffered = player.bufferedPosition
+        if (!isWebStage) {
+            position = player.currentPosition
+            duration = player.duration.coerceAtLeast(0)
+            buffered = player.bufferedPosition
+        }
         val now = SystemClock.elapsedRealtime()
-        if (player.isPlaying && position >= 5_000 && now - recordedAt >= 5_000) {
+        val moving = if (isWebStage) isGoing && !isStopped else player.isPlaying
+        if (moving && position >= 5_000 && now - recordedAt >= 5_000) {
             recordedAt = now
             history()?.let { h -> viewModelScope.launch { try { container.progress.record(profileId, h) } catch (e: CancellationException) { throw e } catch (_: Exception) { } } }
         }
         if (now - flushedAt >= 15_000) { flushedAt = now; container.progress.flushInBackground(profileId) }
+        if (isWebStage) return
 
         val marker = markers.at(position)
         val n = next
+        val curDirect = activeSource as? PlaybackSource.Direct
         if (n != null && !cardDismissed && duration > 30_000) {
-            if (prefetch == null && (position >= duration * 85 / 100 || duration - position <= 90_000)) prefetch = viewModelScope.launch {
-                try { resolve(n.season, n.episode, tell = false).let { if (it.isNotEmpty()) prefetched = n to it } }
-                catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            if (curDirect != null && prefetch == null && (position >= duration * 85 / 100 || duration - position <= 90_000)) {
+                val d = detail
+                if (d != null) prefetch = viewModelScope.launch {
+                    try {
+                        val streams = if (d.isAnime) resolveAnimeVersion(d, curDirect.audio == PlaybackSource.AUDIO_DUB, n.season, n.episode)
+                        else resolver.resolve(d, curDirect, n.season, n.episode)
+                        if (streams.isNotEmpty()) prefetched = Triple(n, curDirect.audio, streams)
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                }
             }
             // In a party nobody's credits are cut short
             if (position >= cardFrom(duration, if (party.isOn) null else markers.firstOrNull { it.isCredits })) {
@@ -599,7 +949,7 @@ class PhonePlayerViewModel(
     /** Sends where the viewer is; finishes even when the player is closing. */
     private fun saveNow() {
         if (phase != Phase.PLAYING && phase != Phase.LOST) return
-        if (phase == Phase.PLAYING && !ended) position = player.currentPosition
+        if (phase == Phase.PLAYING && !ended && !isWebStage) position = player.currentPosition
         if (position < 5_000 || duration <= 0 || position == savedPosition) return
         savedPosition = position
         container.progress.saveNow(profileId, history())
@@ -608,7 +958,7 @@ class PhonePlayerViewModel(
     fun onStop() {
         isStopped = true
         party.away = true // before the pause, which is not one for the others
-        player.pause()
+        if (!isWebStage) player.pause()
         saveNow()
     }
 
@@ -622,6 +972,11 @@ class PhonePlayerViewModel(
     override fun onCleared() {
         party.leave()
         saveNow()
+        sniffUrl = null
+        sniffAttempt++
+        webUrl = null
+        webAttempt++
+        isWebStage = false
         stopWaitingForNetwork()
         opening = null
         session?.release()
@@ -635,19 +990,19 @@ class PhonePlayerViewModel(
     override val href: String? get() = ref?.href
     override val isAnime: Boolean get() = isAnimeTitle
     override val place: Pair<Int, Int> get() = if (detail?.isSeries == true) (if (isAnimeTitle) 1 else season ?: 1) to (episode ?: 1) else 0 to 0
-    override val follows: Boolean get() = phase == Phase.FINDING || phase == Phase.PLAYING
-    override val isReady: Boolean get() = phase == Phase.PLAYING
-    override val at: Double get() = (if (phase == Phase.PLAYING) player.currentPosition else position) / 1000.0
+    override val follows: Boolean get() = !isWebStage && (phase == Phase.FINDING || phase == Phase.PLAYING)
+    override val isReady: Boolean get() = !isWebStage && phase == Phase.PLAYING
+    override val at: Double get() = (if (phase == Phase.PLAYING && !isWebStage) player.currentPosition else position) / 1000.0
     override val length: Double get() = duration / 1000.0
-    override val isOn: Boolean get() = player.playWhenReady
-    override val isMoving: Boolean get() = player.isPlaying
-    override fun setOn(on: Boolean) { player.playWhenReady = on }
-    override fun jump(to: Double) = seekTo((to * 1000).toLong())
+    override val isOn: Boolean get() = if (isWebStage) false else player.playWhenReady
+    override val isMoving: Boolean get() = if (isWebStage) false else player.isPlaying
+    override fun setOn(on: Boolean) { if (!isWebStage) player.playWhenReady = on }
+    override fun jump(to: Double) { if (!isWebStage) seekTo((to * 1000).toLong()) }
     override fun goTo(season: Int, episode: Int) = play(if (isAnimeTitle) detail?.let { EpisodeNavigator.animeTab(it, episode) } ?: 1 else season, episode)
 
     private companion object {
-        /** The server asks several places, one after the other. */
-        const val FIND_MS = 30_000L
+        const val QUICK_FIND_MS = 20_000L
+        const val ALL_FIND_MS = 30_000L
         const val OPEN_MS = 20_000L
     }
 }

@@ -371,6 +371,13 @@ data class ProgressResponse(val progress: Progress? = null)
 
 // ---------------------------------------------------------------- DIRECT STREAMS
 
+/** Optional direct stream URL with custom HTTP headers so ExoPlayer can bypass the server proxy. */
+@Serializable
+data class StreamWithHeaders(
+    val url: String = "",
+    val headers: Map<String, String> = emptyMap(),
+)
+
 /**
  * One playable stream from the /api/v1/streams endpoints. [url] is either a server-relative
  * `/api/v1/streams/proxy?...` URL (when the host needs a Referer, or the playlist is encrypted)
@@ -384,6 +391,7 @@ data class StreamSource(
     val hasReferer: Boolean = false,
     val isM3U8: Boolean = false,
     @Serializable(LenientString::class) val quality: String? = null,
+    val withHeaders: StreamWithHeaders? = null,
 )
 
 @Serializable

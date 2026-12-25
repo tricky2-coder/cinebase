@@ -168,7 +168,16 @@ class CineApi(val client: ApiClient) {
     // ---- direct streams (profile picked)
 
     /** Movie / series direct sources. [type] is "Series" or "Movie" (as the server expects). */
-    suspend fun mediaStreams(title: String, year: String?, tmdbId: String, type: String, season: Int?, episode: Int?): StreamsResponse =
+    suspend fun mediaStreams(
+        title: String,
+        year: String?,
+        tmdbId: String,
+        type: String,
+        season: Int?,
+        episode: Int?,
+        all: Boolean = false,
+        quality: String? = null,
+    ): StreamsResponse =
         client.get(
             "streams/media",
             mapOf(
@@ -178,10 +187,29 @@ class CineApi(val client: ApiClient) {
                 "type" to type,
                 "season" to season?.toString(),
                 "episode" to episode?.toString(),
+                "all" to if (all) "1" else null,
+                "quality" to quality,
             ),
         )
 
     /** Anime direct sources. [audio] is "sub" or "dub". */
-    suspend fun animeStreams(anilistId: String, episode: Int, audio: String, title: String?, year: String?, tmdbId: String? = null): StreamsResponse =
-        client.get("streams/anime/$anilistId/$episode", mapOf("audio" to audio, "title" to title, "year" to year, "tmdbId" to tmdbId))
+    suspend fun animeStreams(
+        anilistId: String,
+        episode: Int,
+        audio: String,
+        title: String?,
+        year: String?,
+        tmdbId: String? = null,
+        quality: String? = null,
+    ): StreamsResponse =
+        client.get(
+            "streams/anime/$anilistId/$episode",
+            mapOf(
+                "audio" to audio,
+                "title" to title,
+                "year" to year,
+                "tmdbId" to tmdbId,
+                "quality" to quality,
+            ),
+        )
 }

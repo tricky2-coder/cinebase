@@ -2,6 +2,7 @@ package com.cinebase.core.player
 
 import android.content.Context
 import android.webkit.WebSettings
+import com.cinebase.core.model.StreamSource
 import com.cinebase.core.model.TitleDetail
 import com.cinebase.core.network.ApiClient
 import com.cinebase.core.network.CineApi
@@ -39,10 +40,25 @@ class DirectStreamResolver(
      * Candidate streams in the server's order (the first answered fastest). Throws ApiException /
      * IOException when no server has the title.
      */
-    suspend fun resolve(detail: TitleDetail, source: PlaybackSource.Direct, season: Int?, episode: Int?): List<ResolvedStream> {
+    suspend fun resolve(
+        detail: TitleDetail,
+        source: PlaybackSource.Direct,
+        season: Int?,
+        episode: Int?,
+        all: Boolean = false,
+        quality: String? = null,
+    ): List<ResolvedStream> {
         val item = detail.item
         val response = if (detail.isAnime) {
-            api.animeStreams(item.anilistId ?: return emptyList(), episode ?: 1, source.audio, item.title, item.releaseYear, item.tmdbId)
+            api.animeStreams(
+                anilistId = item.anilistId ?: return emptyList(),
+                episode = episode ?: 1,
+                audio = source.audio,
+                title = item.title,
+                year = item.releaseYear,
+                tmdbId = item.tmdbId,
+                quality = quality,
+            )
         } else {
             val isSeries = item.type == "Series"
             api.mediaStreams(
@@ -53,20 +69,81 @@ class DirectStreamResolver(
                 type = if (isSeries) "Series" else "Movie",
                 season = if (isSeries) season ?: 1 else null,
                 episode = if (isSeries) episode ?: 1 else null,
+                all = all,
+                quality = quality,
             )
         }
         val subtitles = response.subtitles.mapNotNull { s ->
-            apiClient.resolve(s.url)?.let { SubtitleTrack(it, s.lang, s.default) }
+            if (SniffRules.isPreviewSubtitle(s.url)) return@mapNotNull null
+            apiClient.resolve(s.url)?.takeUnless(SniffRules::isPreviewSubtitle)?.let {
+                SubtitleTrack(it, s.lang, s.default)
+            }
         }
         return response.sources.flatMap { s ->
-            // Hosts that need a Referer (or encrypted playlists) go through the CineBase proxy;
-            // everything else is fetched directly so the server isn't relaying video.
-            val direct = s.directUrl?.takeUnless { it.isBlank() || s.hasReferer }
-            val isHls = s.isM3U8 || (direct != null && SniffRules.isHls(direct))
-            // Like the website: a playlist this device can't fetch itself (http, a host that refuses it) is tried through the
-            // server next. Not whole files: the proxy doesn't pass on more than 50 MB.
-            listOfNotNull(direct, apiClient.resolve(s.url).takeIf { direct == null || isHls }).distinct()
-                .map { ResolvedStream(it, isHls || SniffRules.isHls(it), userAgent = userAgent, subtitles = subtitles) }
+            buildCandidates(s, userAgent, subtitles, apiClient::resolve)
+        }
+    }
+
+    companion object {
+        /**
+         * Candidate order per [StreamSource]:
+         *  1. [StreamSource.directUrl] (when non-blank and `!hasReferer`)
+         *  2. [StreamSource.withHeaders] (custom headers straight to ExoPlayer — bypasses proxy)
+         *  3. Proxy fallback (`resolveUrl(source.url)`) for HLS or when neither direct nor withHeaders exists.
+         */
+        fun buildCandidates(
+            source: StreamSource,
+            userAgent: String,
+            subtitles: List<SubtitleTrack>,
+            resolveUrl: (String?) -> String?,
+        ): List<ResolvedStream> {
+            val direct = source.directUrl?.takeUnless { it.isBlank() || source.hasReferer }
+            val withHeaders = source.withHeaders?.takeUnless { it.url.isBlank() }
+            val proxyUrl = resolveUrl(source.url)?.takeIf { it.isNotBlank() }
+            val isHls = source.isM3U8 ||
+                (direct != null && SniffRules.isHls(direct)) ||
+                (withHeaders != null && SniffRules.isHls(withHeaders.url))
+
+            val out = ArrayList<ResolvedStream>(3)
+            if (direct != null) {
+                out += ResolvedStream(
+                    url = direct,
+                    isHls = isHls || SniffRules.isHls(direct),
+                    headers = emptyMap(),
+                    userAgent = userAgent,
+                    subtitles = subtitles,
+                )
+            }
+            if (withHeaders != null) {
+                val whUserAgent = withHeaders.headers.entries
+                    .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+                    ?.value?.takeIf { it.isNotBlank() } ?: userAgent
+                val whHeaders = withHeaders.headers.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+                val sameAsDirect = direct == withHeaders.url && whHeaders.isEmpty() && whUserAgent == userAgent
+                if (!sameAsDirect) {
+                    out += ResolvedStream(
+                        url = withHeaders.url,
+                        isHls = isHls || SniffRules.isHls(withHeaders.url),
+                        headers = whHeaders,
+                        userAgent = whUserAgent,
+                        subtitles = subtitles,
+                    )
+                }
+            }
+            val needsProxy = proxyUrl != null &&
+                ((direct == null && withHeaders == null) || isHls) &&
+                proxyUrl != direct &&
+                proxyUrl != withHeaders?.url
+            if (needsProxy && proxyUrl != null) {
+                out += ResolvedStream(
+                    url = proxyUrl,
+                    isHls = isHls || SniffRules.isHls(proxyUrl),
+                    headers = emptyMap(),
+                    userAgent = userAgent,
+                    subtitles = subtitles,
+                )
+            }
+            return out
         }
     }
 }

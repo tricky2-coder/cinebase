@@ -38,6 +38,10 @@ object SniffRules {
     private val HLS = Regex("""\.m3u8($|/)""", RegexOption.IGNORE_CASE)
     private val MP4 = Regex("""\.mp4$""", RegexOption.IGNORE_CASE)
     private val SUBTITLE = Regex("""\.(vtt|srt)$""", RegexOption.IGNORE_CASE)
+    private val PREVIEW_SUBTITLE = Regex(
+        """(?:^|[/_.-])(thumbs?|thumbnails?|sprites?|storyboards?|previews?|trickplay|scrubbing)(?:[/_.-]|\d|$)""",
+        RegexOption.IGNORE_CASE,
+    )
     // Pre-roll / ad playlists that some embeds load before the film
     private val AD_PATH = Regex("""/(ads?|vast|vmap|preroll|promo)/""", RegexOption.IGNORE_CASE)
 
@@ -49,7 +53,13 @@ object SniffRules {
 
     fun isHls(url: String): Boolean = url.toHttpUrlOrNull()?.let { HLS.containsMatchIn(it.encodedPath) } ?: false
 
-    fun isSubtitle(url: String): Boolean = url.toHttpUrlOrNull()?.let { SUBTITLE.containsMatchIn(it.encodedPath) } ?: false
+    fun isPreviewSubtitle(url: String): Boolean {
+        val path = url.toHttpUrlOrNull()?.encodedPath ?: url.substringBefore('?')
+        return PREVIEW_SUBTITLE.containsMatchIn(path)
+    }
+
+    fun isSubtitle(url: String): Boolean =
+        url.toHttpUrlOrNull()?.let { SUBTITLE.containsMatchIn(it.encodedPath) && !isPreviewSubtitle(url) } ?: false
 
     /** Headers worth replaying from the page's request when ExoPlayer fetches the stream. */
     val FORWARDED_HEADERS = setOf("referer", "origin", "cookie", "user-agent", "accept-language")

@@ -15,6 +15,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayInputStream
 import java.util.concurrent.CopyOnWriteArrayList
@@ -53,13 +54,34 @@ private fun WebView.applyPlayerSettings(userAgent: String, loadImages: Boolean) 
 }
 
 /**
- * Ad redirects replace the whole page. Allow the embed's own host (and server-side redirects,
- * e.g. to its CDN); refuse any other top-level navigation. Sub-frames are left alone.
+ * Matches the website's iframe referrerPolicy:
+ *  - `embed.pstream.cfd` receives the app's server origin (`strict-origin` parity).
+ *  - Vidy and all other mirrors receive no Referer (`no-referrer` parity).
  */
-private fun isBlockedNavigation(request: WebResourceRequest, pageHost: String): Boolean {
+internal fun embedHeaders(pageUrl: String, refererOrigin: String?): Map<String, String> {
+    val host = pageUrl.toHttpUrlOrNull()?.host ?: return emptyMap()
+    if (!host.equals(PlaybackSources.SERVER_1, ignoreCase = true)) return emptyMap()
+    val ref = refererOrigin?.toHttpUrlOrNull() ?: return emptyMap()
+    val portPart = if (ref.port != HttpUrl.defaultPort(ref.scheme)) ":${ref.port}" else ""
+    return mapOf("Referer" to "${ref.scheme}://${ref.host}$portPart/")
+}
+
+/** Allows the embed's own host, its subdomains, and apex↔www. variants of the same mirror. */
+internal fun isSameMirrorHost(host: String?, pageHost: String): Boolean {
+    val h = host?.lowercase()?.trimEnd('.')?.takeIf { it.isNotEmpty() } ?: return false
+    val p = pageHost.lowercase().trimEnd('.').takeIf { it.isNotEmpty() } ?: return false
+    if (h == p || h.endsWith(".$p")) return true
+    val base = p.removePrefix("www.")
+    return base.isNotEmpty() && (h == base || h.endsWith(".$base"))
+}
+
+/**
+ * Ad redirects replace the whole page. Allow the embed's own host (plus apex↔www. and subdomains)
+ * and server-side redirects; refuse any other top-level navigation. Sub-frames are left alone.
+ */
+internal fun isBlockedNavigation(request: WebResourceRequest, pageHost: String): Boolean {
     if (!request.isForMainFrame || request.isRedirect) return false
-    val host = request.url.host ?: return true
-    return host != pageHost && !host.endsWith(".$pageHost")
+    return !isSameMirrorHost(request.url.host, pageHost)
 }
 
 /**
@@ -73,6 +95,7 @@ private fun isBlockedNavigation(request: WebResourceRequest, pageHost: String): 
 class MediaSniffer(context: Context) {
     val view: WebView = WebView(context)
     private val userAgent: String = UserAgents.browser(view.settings.userAgentString)
+    private var destroyed = false
 
     init {
         view.applyPlayerSettings(userAgent, loadImages = false)
@@ -82,7 +105,7 @@ class MediaSniffer(context: Context) {
     }
 
     /** @return the stream, or null if none was seen within [timeoutMs] (then use Stage B). */
-    suspend fun sniff(pageUrl: String, timeoutMs: Long = 5_000): SniffResult? {
+    suspend fun sniff(pageUrl: String, timeoutMs: Long = 8_000L, refererOrigin: String? = null): SniffResult? {
         val pageHost = pageUrl.toHttpUrlOrNull()?.host ?: return null
         val pageOrigin = pageUrl.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}/" } ?: return null
         val found = CompletableDeferred<SniffResult>()
@@ -118,12 +141,15 @@ class MediaSniffer(context: Context) {
                 v.evaluateJavascript(MUTE_JS, null)
             }
         }
-        view.loadUrl(pageUrl)
+        val extraHeaders = embedHeaders(pageUrl, refererOrigin)
+        if (extraHeaders.isEmpty()) view.loadUrl(pageUrl) else view.loadUrl(pageUrl, extraHeaders)
         return try {
             withTimeoutOrNull(timeoutMs) { found.await() }?.let { it.copy(subtitles = it.subtitles.ifEmpty { subtitles.toList() }) }
         } finally {
-            view.stopLoading()
-            view.loadUrl("about:blank")
+            if (!destroyed) {
+                view.stopLoading()
+                view.loadUrl("about:blank")
+            }
         }
     }
 
@@ -137,6 +163,7 @@ class MediaSniffer(context: Context) {
     )
 
     fun destroy() {
+        destroyed = true
         view.stopLoading()
         view.destroy()
     }
@@ -199,9 +226,10 @@ class ShieldedWebPlayer(context: Context, private val listener: Listener) {
         }
     }
 
-    fun load(url: String) {
+    fun load(url: String, refererOrigin: String? = null) {
         pageHost = url.toHttpUrlOrNull()?.host ?: ""
-        view.loadUrl(url)
+        val extraHeaders = embedHeaders(url, refererOrigin)
+        if (extraHeaders.isEmpty()) view.loadUrl(url) else view.loadUrl(url, extraHeaders)
         main.removeCallbacks(poll)
         main.postDelayed(poll, 5_000)
     }

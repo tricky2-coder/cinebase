@@ -53,8 +53,10 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -81,7 +83,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.C
 import com.cinebase.core.model.Episode
+import com.cinebase.core.player.PlaybackSource
+import com.cinebase.mobile.DEFAULT_SERVER_CHOICES
 import com.cinebase.mobile.LocalApp
+import com.cinebase.mobile.serverMatches
 import com.cinebase.mobile.ui.Corners
 import com.cinebase.mobile.ui.LocalCineTheme
 import com.cinebase.mobile.ui.MainButton
@@ -177,6 +182,85 @@ fun SpeedPanel(vm: PhonePlayerViewModel) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
         if (together) Text("In a watch party everybody watches at normal speed.", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = Tones.Muted)
         listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f).forEach { s -> Choice(if (s == 1f) "Normal" else speedLabel(s), vm.speed == s, { vm.changeSpeed(s) }, enabled = !together) }
+    }
+}
+
+private fun mirrorHint(source: PlaybackSource): String? {
+    val embed = source as? PlaybackSource.Embed ?: return null
+    val known = DEFAULT_SERVER_CHOICES.firstOrNull { serverMatches(it.key, embed.option.key) }?.label ?: return embed.option.key
+    val paren = known.substringAfter('(', "").substringBefore(')', "")
+    return paren.takeIf { it.isNotBlank() && !embed.label.contains(it, ignoreCase = true) }
+}
+
+@Composable
+fun ServersPanel(vm: PhonePlayerViewModel, onPick: () -> Unit) {
+    val accent = LocalCineTheme.current.accent
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
+        if (vm.isWebStage) {
+            Text(
+                "Playing in the web player. Switch to Direct for native controls, PiP, and watch parties.",
+                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = Tones.Muted,
+            )
+        }
+        if (vm.sources.isEmpty()) {
+            Text("No servers available for this title.", Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium, color = Tones.Muted)
+        } else {
+            vm.sources.forEach { source ->
+                val chosen = source == vm.activeSource
+                val isNative = source is PlaybackSource.Direct || (chosen && !vm.isWebStage && vm.phase == Phase.PLAYING)
+                val badge = if (isNative) "Native" else "Web"
+                val hint = mirrorHint(source)
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(Corners.Panel))
+                        .selectable(chosen, role = Role.RadioButton) {
+                            vm.switchSource(source)
+                            onPick()
+                        }
+                        .defaultMinSize(minHeight = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    Arrangement.spacedBy(12.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    if (chosen) Icon(Icons.Rounded.Check, null, Modifier.size(22.dp), tint = accent) else Spacer(Modifier.size(22.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(source.label, style = MaterialTheme.typography.bodyLarge, color = if (chosen) Color.White else Tones.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = Tones.Dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(
+                        badge,
+                        Modifier.clip(CircleShape)
+                            .background(if (isNative) accent.copy(alpha = .18f) else Tones.Fill)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isNative) accent else Tones.Muted,
+                    )
+                }
+            }
+        }
+        if (vm.canSearchAll) {
+            HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = Tones.Line)
+            Row(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(Corners.Panel))
+                    .clickable {
+                        vm.tryAllSources()
+                        onPick()
+                    }
+                    .defaultMinSize(minHeight = 52.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                Arrangement.spacedBy(12.dp),
+                Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), tint = accent)
+                Column(Modifier.weight(1f)) {
+                    Text("Search all sources", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                    Text("Checks every provider for a direct stream", style = MaterialTheme.typography.bodySmall, color = Tones.Muted)
+                }
+            }
+        }
     }
 }
 

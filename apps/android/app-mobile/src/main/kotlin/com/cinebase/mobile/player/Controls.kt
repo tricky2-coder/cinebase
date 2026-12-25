@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Pause
@@ -141,6 +142,7 @@ fun AnimatedVisibilityScope.Controls(vm: PhonePlayerViewModel, onBack: () -> Uni
                 val speed = vm.speed
                 Labelled(Icons.Rounded.Speed, if (speed == 1f) "Speed" else "Speed (${speedLabel(speed)})", wide) { onPanel(Panel.SPEED) }
                 if (vm.detail?.isSeries == true) Labelled(Icons.Rounded.VideoLibrary, "Episodes", wide) { onPanel(Panel.EPISODES) }
+                if (vm.sources.size > 1) Labelled(Icons.Rounded.Dns, "Server", wide) { onPanel(Panel.SERVERS) }
                 Labelled(Icons.Rounded.Subtitles, "Subtitles & audio", wide) { onPanel(Panel.TRACKS) }
                 if (vm.next != null) Labelled(Icons.Rounded.SkipNext, "Next episode", wide) { vm.playNext() }
             }

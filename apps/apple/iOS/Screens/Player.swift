@@ -43,7 +43,7 @@ struct PlayerBody: View {
             switch model.phase {
             case .finding: FindingView(model: model)
             case .app: AppPlayer(model: model, buttons: buttons).ignoresSafeArea()
-            case .web(let url): WebPlayer(url: url) { model.webReported(event: $0.event, time: $0.time, length: $0.length, season: $0.season, episode: $0.episode) }.id(url).ignoresSafeArea()
+            case .web(let url): WebPlayer(url: url) { model.webReported(event: $0.event, time: $0.time, length: $0.length, season: $0.season, episode: $0.episode, isPStream: $0.isPStream) }.id(url).ignoresSafeArea()
             case .failed(let why): failed(why)
             }
             if model.phase == .app, let line = model.line { SubtitleLine(text: line) }
@@ -94,9 +94,34 @@ struct PlayerBody: View {
     }
 
     private var servers: some View {
-        Menu {
-            Button("App player", systemImage: "play.rectangle") { model.useApp() }
-            Section("Web players") { ForEach(model.webOptions) { o in Button { model.useWeb(o) } label: { if o == model.webOption { Label(o.label, systemImage: "checkmark") } else { Text(o.label) } } } }
+        let isApp = model.phase == .app
+        return Menu {
+            Button { model.useApp() } label: {
+                Label("App player", systemImage: isApp ? "checkmark" : "play.rectangle")
+            }
+            if !model.fromAll && model.page?.card.isAnime == false {
+                Button("Try all sources", systemImage: "arrow.triangle.2.circlepath") { model.tryAllSources() }
+            }
+            if model.page?.card.isAnime == true {
+                Section("Audio") {
+                    Button { model.switchAudio(dub: false) } label: {
+                        if !model.isDub { Label("Sub", systemImage: "checkmark") } else { Text("Sub") }
+                    }
+                    Button { model.switchAudio(dub: true) } label: {
+                        if model.isDub { Label("Dub", systemImage: "checkmark") } else { Text("Dub") }
+                    }
+                }
+            }
+            if !model.webOptions.isEmpty {
+                Section("Web players") {
+                    ForEach(model.webOptions) { o in
+                        let label = o.label.isEmpty ? o.id : o.label
+                        Button { model.useWeb(o) } label: {
+                            if !isApp && o == model.webOption { Label(label, systemImage: "checkmark") } else { Text(label) }
+                        }
+                    }
+                }
+            }
         } label: { Image(systemName: "server.rack").font(.system(size: 16, weight: .semibold)).frame(width: 42, height: 42).foregroundStyle(.white).glass(Circle()) }
         .accessibilityLabel("Other players")
     }
@@ -325,6 +350,11 @@ struct OptionsButton: UIViewRepresentable {
             let now = m.track?.option
             out.append(UIMenu(title: "Sound", image: UIImage(systemName: "waveform"), children: m.tracks.map { t in UIAction(title: t.name, state: t.option == now ? .on : .off) { _ in m.choose(t) } }))
         }
+        if m.page?.card.isAnime == true {
+            let sub = UIAction(title: "Sub", state: m.isDub ? .off : .on) { _ in m.switchAudio(dub: false) }
+            let dub = UIAction(title: "Dub", state: m.isDub ? .on : .off) { _ in m.switchAudio(dub: true) }
+            out.append(UIMenu(title: "Audio", image: UIImage(systemName: "speaker.wave.2"), children: [sub, dub]))
+        }
         if m.qualities.count > 1 {
             out.append(UIMenu(title: "Quality", image: UIImage(systemName: "sparkles.tv"), children: m.qualities.map { q in UIAction(title: q, state: q == m.link?.quality ? .on : .off) { _ in m.change(to: q) } }))
         }
@@ -337,7 +367,20 @@ struct OptionsButton: UIViewRepresentable {
         } else { out.append(UIAction(title: "Start a watch party", image: UIImage(systemName: "person.2.wave.2")) { _ in Task { await m.startParty() } }) }
         if let n = m.next { out.append(UIAction(title: "Next episode", image: UIImage(systemName: "forward.end")) { _ in m.play(n.s, n.e) }) }
         if let p = m.previous { out.append(UIAction(title: "Previous episode", image: UIImage(systemName: "backward.end")) { _ in m.play(p.s, p.e) }) }
-        if !m.webOptions.isEmpty { out.append(UIMenu(title: "Web players", image: UIImage(systemName: "server.rack"), children: m.webOptions.map { o in UIAction(title: o.label) { _ in m.useWeb(o) } })) }
+        if !m.fromAll && m.page?.card.isAnime == false {
+            out.append(UIAction(title: "Try all sources", image: UIImage(systemName: "arrow.triangle.2.circlepath")) { _ in m.tryAllSources() })
+        }
+        if !m.webOptions.isEmpty || m.activeSourceLabel != nil {
+            let isApp = m.phase == .app
+            var players: [UIMenuElement] = [
+                UIAction(title: "App player", subtitle: isApp ? m.activeSourceLabel : nil, image: UIImage(systemName: "play.rectangle"), state: isApp ? .on : .off) { _ in m.useApp() }
+            ]
+            players += m.webOptions.map { o in
+                let title = o.label.isEmpty ? o.id : o.label
+                return UIAction(title: title, state: !isApp && o == m.webOption ? .on : .off) { _ in m.useWeb(o) }
+            }
+            out.append(UIMenu(title: "Players", image: UIImage(systemName: "server.rack"), children: players))
+        }
         return out
     }
 
@@ -411,9 +454,59 @@ struct AppPlayer: UIViewControllerRepresentable {
     }
 }
 
-struct WebEvent { let event: String, time: Double?, length: Double?, season: Int?, episode: Int? }
+struct WebEvent { let event: String, time: Double?, length: Double?, season: Int?, episode: Int?; var isPStream = false }
 
-/// The website's players, inside the same frame the website puts around them. Pop-ups and redirects are blocked.
+/// Same 53 ad / tracker / pop-under domains blocked by Android's AdBlocklist (`SniffRules.kt`).
+@MainActor private enum AdBlocker {
+    private static let id = "cinebase.adblock.v1"
+    private static var compiled: WKContentRuleList?
+    private static var loading = false
+    private static var waiters: [(WKContentRuleList?) -> Void] = []
+
+    static let domains: [String] = [
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+        "google-analytics.com", "googletagmanager.com", "googletagservices.com", "imasdk.googleapis.com",
+        "amazon-adsystem.com", "adnxs.com", "adsrvr.org", "criteo.com", "criteo.net", "pubmatic.com",
+        "rubiconproject.com", "openx.net", "taboola.com", "outbrain.com", "revcontent.com", "mgid.com",
+        "popads.net", "popcash.net", "propellerads.com", "propellerclick.com", "adsterra.com",
+        "adsterratools.com", "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.net",
+        "trafficstars.com", "hilltopads.net", "a-ads.com", "onclickads.net", "onclkds.com",
+        "adcash.com", "clickadu.com", "admaven.com", "ad-maven.com", "richpush.co", "pushame.com",
+        "monetag.com", "galaksion.com", "yandex.ru", "mc.yandex.ru", "hotjar.com", "scorecardresearch.com",
+        "quantserve.com", "zedo.com", "adform.net", "bidswitch.net", "casalemedia.com", "smartadserver.com",
+    ]
+
+    static func rulesJSON() -> String {
+        let entries = domains.map { domain in
+            let escaped = domain.replacingOccurrences(of: ".", with: "\\\\.")
+            return "{\"trigger\":{\"url-filter\":\"^https?://([a-z0-9-]+\\\\.)*\(escaped)[:/?]\",\"url-filter-is-case-sensitive\":false},\"action\":{\"type\":\"block\"}}"
+        }
+        return "[\(entries.joined(separator: ","))]"
+    }
+
+    static func load(_ done: @escaping (WKContentRuleList?) -> Void) {
+        if let compiled { done(compiled); return }
+        waiters.append(done)
+        guard !loading else { return }
+        loading = true
+        let finish: (WKContentRuleList?) -> Void = { list in
+            compiled = list
+            loading = false
+            let pending = waiters; waiters = []
+            pending.forEach { $0(list) }
+        }
+        WKContentRuleListStore.default().lookUpContentRuleList(forIdentifier: id) { existing, _ in
+            Task { @MainActor in
+                if let existing { finish(existing); return }
+                WKContentRuleListStore.default().compileContentRuleList(forIdentifier: id, encodedContentRuleList: rulesJSON()) { list, _ in
+                    Task { @MainActor in finish(list) }
+                }
+            }
+        }
+    }
+}
+
+/// The website's players, inside the same frame the website puts around them. Pop-ups, redirects and known ad hosts are blocked.
 struct WebPlayer: UIViewRepresentable {
     let url: URL
     var onEvent: ((WebEvent) -> Void)?
@@ -431,7 +524,13 @@ struct WebPlayer: UIViewRepresentable {
         let v = WKWebView(frame: .zero, configuration: c)
         v.navigationDelegate = context.coordinator; v.uiDelegate = context.coordinator
         v.isOpaque = false; v.backgroundColor = .black; v.scrollView.isScrollEnabled = false; v.scrollView.contentInsetAdjustmentBehavior = .never
-        v.loadHTMLString(Self.page(url), baseURL: API.shared.server)
+        let html = Self.page(url)
+        let base = API.shared.server
+        AdBlocker.load { [weak v] list in
+            guard let v else { return }
+            if let list { v.configuration.userContentController.add(list) }
+            v.loadHTMLString(html, baseURL: base)
+        }
         return v
     }
     func updateUIView(_ v: WKWebView, context: Context) {}
@@ -441,20 +540,35 @@ struct WebPlayer: UIViewRepresentable {
     }
 
     static func page(_ url: URL) -> String {
-        let src = url.absoluteString.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
+        let src = url.absoluteString
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let host = url.host()?.lowercased() ?? ""
+        let isVidy = host == "vidy.st" || host.hasSuffix(".vidy.st")
+        let isPStream = host == "embed.pstream.cfd"
+        let isYouTube = host == "youtube-nocookie.com" || host.hasSuffix(".youtube-nocookie.com")
+        let referrer = isPStream ? "strict-origin" : (isYouTube ? "strict-origin-when-cross-origin" : "no-referrer")
+        let sandbox = isVidy ? "" : " sandbox=\"allow-scripts allow-same-origin allow-forms allow-presentation\""
         return """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
         <style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#000;overflow:hidden}</style>
-        <iframe id="p" src="\(src)" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="origin"></iframe>
+        <iframe id="p" src="\(src)" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="\(referrer)"\(sandbox)></iframe>
         <script>
         addEventListener('message', e => {
           if (e.source !== document.getElementById('p').contentWindow) return;
           let m = e.data; if (typeof m === 'string') { try { m = JSON.parse(m) } catch { return } }
           if (!m || typeof m !== 'object' || m.type === 'MEDIA_DATA') return;
+          const pstream = m.type === 'pstream';
           const d = m.data && typeof m.data === 'object' ? m.data : m, pick = (...v) => { const n = Number(v.find(x => x != null)); return Number.isFinite(n) ? n : null };
           const event = d.event || m.event; if (typeof event !== 'string') return;
-          webkit.messageHandlers.player.postMessage({ event, time: pick(d.currentTime, m.currentTime, m.time), length: pick(d.duration, m.duration),
-            season: pick(d.season, m.season, m.media && m.media.season), episode: pick(d.episode, m.episode, m.media && m.media.episode), anime: /\\/anime\\//.test(document.getElementById('p').src), vidy: /vidy/.test(e.origin) });
+          if (pstream && (event === 'error' || event === 'status' || event === 'media')) return;
+          let vidy = false;
+          try { const host = new URL(e.origin).hostname.toLowerCase(); vidy = host === 'vidy.st' || host.endsWith('.vidy.st'); } catch {}
+          webkit.messageHandlers.player.postMessage({ event, pstream, time: pick(d.currentTime, m.currentTime, m.time), length: pick(d.duration, m.duration),
+            season: pick(d.season, m.season, m.media && m.media.season), episode: pick(d.episode, m.episode, m.media && m.media.episode), anime: /\\/anime\\//.test(document.getElementById('p').src), vidy });
         });
         </script>
         """
@@ -477,7 +591,7 @@ struct WebPlayer: UIViewRepresentable {
             var s = int("season"), e = int("episode")
             // For anime Vidy says the episode in "season" and always 1 in "episode"
             if d["anime"] as? Bool == true, d["vidy"] as? Bool == true { if let real = s, real > 0 { e = real }; s = nil }
-            onEvent?(WebEvent(event: event, time: d["time"] as? Double, length: d["length"] as? Double, season: s, episode: e))
+            onEvent?(WebEvent(event: event, time: d["time"] as? Double, length: d["length"] as? Double, season: s, episode: e, isPStream: d["pstream"] as? Bool == true))
         }
 
         /// The frame around the player never goes anywhere else, whatever an advert tries

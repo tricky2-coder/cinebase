@@ -22,7 +22,7 @@ struct PlayRequest: Identifiable, Equatable {
 @MainActor @Observable
 final class PlayerModel {
     enum Phase: Equatable { case finding, app, web(URL), failed(String) }
-    struct Link: Equatable { let url: URL, quality: String?, headers: [String: String] }
+    struct Link: Equatable { let url: URL, quality: String?, headers: [String: String], label: String }
     /// One of the languages inside a link
     struct Track { let option: AVMediaSelectionOption, name: String, code: String? }
 
@@ -41,6 +41,7 @@ final class PlayerModel {
     /// The link stopped and another one takes over at the same moment
     var isMending: Bool { mending != nil }
     private(set) var link: Link?
+    private(set) var activeSourceLabel: String?
     /// All sources are asked, and somebody is waiting for that
     private(set) var asksAll = false
     /// The web player runs, and by now the app's own could take over
@@ -69,8 +70,8 @@ final class PlayerModel {
     private var mending: UUID?
     /// When the server gave us these links
     @ObservationIgnored private var foundAt = Date.distantPast
-    /// The quick source had none of them
-    @ObservationIgnored private var fromAll = false
+    /// The quick source had none of them (or all sources were requested on demand)
+    private(set) var fromAll = false
     /// Asking all sources while the web player runs
     @ObservationIgnored private var further: Task<Void, Never>?
     /// Links last one to three hours. New ones are fetched every 50 minutes, so that nobody has to wait for them
@@ -83,7 +84,8 @@ final class PlayerModel {
     @ObservationIgnored private var breaks = (at: -100.0, times: 0)
     @ObservationIgnored private var sound: NSObjectProtocol?
     @ObservationIgnored private var group: AVMediaSelectionGroup?
-    @ObservationIgnored private(set) var tracks: [Track] = []
+    private(set) var tracks: [Track] = []
+    private var soundRev = 0
     @ObservationIgnored private var heard: String?
     @ObservationIgnored private var askedForNext = false
     @ObservationIgnored private var didSave = false
@@ -165,36 +167,63 @@ final class PlayerModel {
     }
     func playNext() { if let next { play(next.s, next.e) } }
     func retry() { work?.cancel(); work = Task { await find(from: position, again: true) } }
+    /// Ask all stream sources (`?all=1`) on demand for movies and series
+    func tryAllSources() {
+        guard !fromAll, page?.allStreams(season, episode) != nil else { return }
+        save(force: true)
+        counting?.cancel(); countdown = nil
+        work?.cancel()
+        player.pause()
+        let at = position
+        webOption = nil
+        work = Task { await find(from: at, inApp: true, again: true, all: true) }
+    }
+    var isDub: Bool { preferences.dub }
+    /// Switch anime between Sub and Dub in place
+    func switchAudio(dub: Bool) {
+        guard let page, page.card.isAnime, preferences.dub != dub else { return }
+        preferences.dub = dub
+        save(force: true)
+        let at = position
+        #if !os(tvOS)
+        if case .web = phase, useWeb() { return }
+        #endif
+        counting?.cancel(); countdown = nil
+        work?.cancel()
+        player.pause()
+        work = Task { await find(from: at, inApp: webOption == nil) }
+    }
 
     // MARK: Finding a stream
 
     /// inApp: somebody asked for the app's own player
-    private func find(from start: Double, inApp: Bool = false, again: Bool = false) async {
+    private func find(from start: Double, inApp: Bool = false, again: Bool = false, all: Bool = false) async {
         phase = .finding
-        further?.cancel(); isReadyInApp = false; switching = nil; asksAll = false; foundAt = .distantPast; fromAll = false; spare = nil; renewedAt = .distantPast
-        mending = nil; stuck = nil; breaks = (-100, 0); runs = true; askedForNext = false; link = nil; links = []; group = nil; tracks = []; heard = nil
+        further?.cancel(); isReadyInApp = false; switching = nil; asksAll = all; foundAt = .distantPast; fromAll = all; spare = nil; renewedAt = .distantPast
+        mending = nil; stuck = nil; breaks = (-100, 0); runs = true; askedForNext = false; link = nil; activeSourceLabel = nil; links = []; group = nil; tracks = []; heard = nil
         position = start; duration = 0; lastSaved = -100; line = nil; skip = nil; markers = []; skipped = []; cues = nil; subtitle = nil; subtitles = []; episodeName = nil
         if page?.isSeries == true { Task { await nameEpisode() } }
         #if !os(tvOS)
-        if preferences.player == .web, !inApp, useWeb() { return }
+        if preferences.player == .web, !inApp, !all, useWeb() { return }
         #endif
         preferSound()
         var why: Error?
         do {
             subtitles = try await streams(again: again).subtitles
+            asksAll = false
             // Nobody waits longer than this for a link to start, however many there are
-            if await openOne(of: links.prefix(9), until: .now + 25) { return }
+            if await openOne(of: links.prefix(all ? 12 : 9), until: .now + (all ? 30 : 25)) { return }
             // Asked for a while before Play was pressed: there may be better ones by now
-            if !Task.isCancelled, Date.now.timeIntervalSince(foundAt) > 60 {
+            if !all, !Task.isCancelled, Date.now.timeIntervalSince(foundAt) > 60 {
                 subtitles = try await streams(again: true).subtitles
                 if await openOne(of: links.prefix(6), until: .now + 15) { return }
             }
         } catch { why = error }
         if Task.isCancelled { return }
+        guard !fromAll, let everybody = page?.allStreams(season, episode), (why as? APIError)?.noNetwork != true else { asksAll = false; fallBack(why); return }
         #if os(tvOS)
-        fallBack(why)
+        _ = everybody
         #else
-        guard let everybody = page?.allStreams(season, episode), (why as? APIError)?.noNetwork != true else { fallBack(why); return }
         // All sources together need half a minute. Meanwhile the web player can start, but nobody can follow a party in there
         if !inApp, preferences.player != .app, !party.isOn, request.party == nil, !Ahead.shared.has(everybody), useWeb() {
             further = Task {
@@ -203,9 +232,11 @@ final class PlayerModel {
                 // Some links start slowly or not at all. Better to find that out now than after the tap
                 for l in links.prefix(12) { if await load(l, until: .now + 12) { isReadyInApp = true; return }; if Task.isCancelled { return } }
                 player.replaceCurrentItem(with: nil)
+                link = nil; activeSourceLabel = nil
             }
             return
         }
+        #endif
         fromAll = true; asksAll = true
         do {
             subtitles = try await streams(again: again).subtitles
@@ -213,7 +244,6 @@ final class PlayerModel {
             if await openOne(of: links.prefix(12), until: .now + 30) { return }
         } catch { why = error }
         if !Task.isCancelled { asksAll = false; fallBack(why) }
-        #endif
     }
 
     /// What the server has for this episode. Asked for already, on the title's page or near the end of the episode before, it is here at once
@@ -231,14 +261,16 @@ final class PlayerModel {
         links = []; foundAt = answer.at
         // From its own host when that is possible, and only otherwise with a detour
         for s in answer.streams.sources {
-            if !s.needsProxy, let direct = s.direct, let u = URL(string: direct) { add(u, s.quality) }
-            if let own = s.own, let u = URL(string: own) { add(u, s.quality, s.headers) }
-            add(API.shared.url(s.url), s.quality)
+            if !s.needsProxy, let direct = s.direct, let u = URL(string: direct) { add(u, s.quality, label: s.label) }
+            if let own = s.own, let u = URL(string: own) { add(u, s.quality, s.headers, label: s.label) }
+            if s.own == nil || (!s.url.isEmpty && s.url != s.own) {
+                add(API.shared.url(s.url), s.quality, label: s.label)
+            }
         }
     }
 
-    private func add(_ u: URL, _ quality: String?, _ headers: [String: String] = [:]) {
-        let new = Link(url: u, quality: quality, headers: headers)
+    private func add(_ u: URL, _ quality: String?, _ headers: [String: String] = [:], label: String = "Auto") {
+        let new = Link(url: u, quality: quality, headers: headers, label: label)
         // Containers AVPlayer can't open would only cost time
         guard ["http", "https"].contains(u.scheme ?? ""), !["mkv", "avi", "webm"].contains(u.pathExtension.lowercased()), !links.contains(where: { $0.url == u && $0.headers == headers }) else { return }
         links.append(new)
@@ -265,7 +297,7 @@ final class PlayerModel {
         item.externalMetadata = metadata()
         // Left running, it would start from the beginning before we are at the right place
         player.pause()
-        group = nil; tracks = []; heard = nil; link = l
+        group = nil; tracks = []; heard = nil; link = l; activeSourceLabel = l.label
         player.replaceCurrentItem(with: item)
         let deadline = min(Date.now.addingTimeInterval(12), end)
         while item.status == .unknown, Date.now < deadline, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
@@ -294,7 +326,7 @@ final class PlayerModel {
     }
 
     private func fallBack(_ error: Error? = nil) {
-        mending = nil
+        mending = nil; link = nil; activeSourceLabel = nil
         if let e = error as? APIError, e.noNetwork { phase = .failed(e.message); return }
         #if os(tvOS)
         phase = .failed("There is no stream of this for Apple TV right now. It may still play on the website, on an iPhone or on an iPad.")
@@ -307,7 +339,8 @@ final class PlayerModel {
     #if !os(tvOS)
     @discardableResult
     func useWeb(_ option: PlayerOption? = nil) -> Bool {
-        guard let o = option ?? webOption ?? webOptions.first, let url = o.url(season: season, episode: episode, at: position) else { return false }
+        let audio = page?.card.isAnime == true ? (preferences.dub ? "en" : "ja") : nil
+        guard let o = option ?? webOption ?? webOptions.first, let url = o.url(season: season, episode: episode, at: position, audio: audio) else { return false }
         work?.cancel(); mending = nil
         player.pause()
         // Behind a web player the app's own may be loading, or be ready
@@ -320,7 +353,7 @@ final class PlayerModel {
     }
     /// Asked for on purpose, whatever the setting says
     func useApp() {
-        if isSwitching { return }
+        if phase == .app || isSwitching { return }
         save(force: true); work?.cancel()
         // After a long time in the web player the link has probably run out
         let at = position, isLoaded = isReadyInApp && player.currentItem?.status == .readyToPlay && Date.now.timeIntervalSince(foundAt) < 3600
@@ -340,8 +373,9 @@ final class PlayerModel {
     }
 
     /// The web player tells where it is. `season` and `episode` change when the viewer moves on inside it.
-    func webReported(event: String, time: Double?, length: Double?, season s: Int?, episode e: Int?) {
+    func webReported(event: String, time: Double?, length: Double?, season s: Int?, episode e: Int?, isPStream: Bool = false) {
         guard case .web = phase, let page else { return }
+        if isPStream, event == "error" || event == "status" || event == "media" { return }
         if page.isSeries, let e, e > 0 {
             let to = page.season(ofEpisode: e, given: s.flatMap { $0 > 0 ? $0 : nil } ?? season)
             if e != episode || to != season {
@@ -349,6 +383,7 @@ final class PlayerModel {
                 if let o = webOption, o.startParam == "progress", case .web(let now) = phase, now != o.url(season: season, episode: episode, at: 0), let u = o.url(season: to, episode: e, at: 0) { phase = .web(u) }
                 further?.cancel(); work?.cancel(); isReadyInApp = false; switching = nil; player.replaceCurrentItem(with: nil); save(force: true); season = to; episode = e; position = 0; lastSaved = -100; Task { await nameEpisode() }; return }
         }
+        if isPStream, event == "ready" || (event == "play" && (time ?? 0) <= 0) { return }
         if let length, length > 0 { duration = length }
         if let time, time.isFinite, time > 0 { position = time; save() }
         if event == "ended" { finished() }
@@ -472,8 +507,19 @@ final class PlayerModel {
         Task { if let new = try? await Ahead.shared.ask(q, again: true), old == foundAt { spare = new } }
     }
 
+    private static func qualityRank(_ q: String) -> Int {
+        switch q.lowercased() {
+        case "4k", "uhd": return 2160
+        default: return Int(q.dropLast()) ?? 0
+        }
+    }
     /// The sizes there are links for, the biggest first
-    var qualities: [String] { Set(links.compactMap(\.quality)).sorted { (Int($0.dropLast()) ?? 0) > (Int($1.dropLast()) ?? 0) } }
+    var qualities: [String] {
+        Set(links.compactMap(\.quality)).sorted {
+            let a = Self.qualityRank($0), b = Self.qualityRank($1)
+            return a == b ? $0 > $1 : a > b
+        }
+    }
     /// Chosen by hand. If none of that size works, the film goes on as it was
     func change(to quality: String) {
         guard phase == .app, !isMending, link?.quality != quality else { return }
@@ -525,12 +571,14 @@ final class PlayerModel {
     }
     /// The one that is heard now
     var track: Track? {
+        _ = soundRev
         guard let group, let o = player.currentItem?.currentMediaSelection.selectedMediaOption(in: group) else { return nil }
         return tracks.first { $0.option == o }
     }
-    func choose(_ t: Track) { if let group { player.currentItem?.select(t.option, in: group) } }
+    func choose(_ t: Track) { if let group { player.currentItem?.select(t.option, in: group); soundRev &+= 1 } }
     /// The viewer took another language, in our menu or in the system's: the next episodes, and the next time, start in it too
     private func soundChanged() {
+        soundRev &+= 1
         guard phase == .app, !isMending, let page, let new = track?.code, new != heard else { return }
         heard = new
         Sound.choose(new, for: page.card.href)

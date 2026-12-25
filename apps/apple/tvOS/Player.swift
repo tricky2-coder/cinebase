@@ -13,14 +13,18 @@ struct PlayerScreen: View {
             Color.black.ignoresSafeArea()
             if let model {
                 switch model.phase {
-                case .app: SystemPlayer(model: model, skip: model.skip, countdown: model.countdown, party: model.party.isOn, people: model.party.people.count).ignoresSafeArea()
+                case .app: SystemPlayer(model: model, skip: model.skip, countdown: model.countdown, party: model.party.isOn, people: model.party.people.count, tracks: model.tracks.count, activeTrack: model.track?.name, qualities: model.qualities, activeQuality: model.link?.quality).ignoresSafeArea()
                 case .finding, .web:
-                    VStack(spacing: 30) { ProgressView(); Text(model.title).font(.title3.weight(.semibold)); Text(model.subtitleLine ?? "Looking for the best stream").foregroundStyle(Color.muted) }
+                    VStack(spacing: 30) { ProgressView(); Text(model.title).font(.title3.weight(.semibold)); Text(model.asksAll ? "Asking all sources. This can take up to a minute." : (model.subtitleLine ?? "Looking for the best stream")).foregroundStyle(Color.muted) }
                 case .failed(let why):
                     VStack(spacing: 30) {
                         Image(systemName: "play.slash").font(.system(size: 80, weight: .light)).foregroundStyle(Color.dim)
                         Text("This isn’t playing").font(.title3.weight(.semibold)); Text(why).font(.callout).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(maxWidth: 1000)
-                        HStack(spacing: 24) { Button("Try again") { model.retry() }; Button("Back") { dismiss() } }.pills()
+                        HStack(spacing: 24) {
+                            Button("Try again") { model.retry() }
+                            if !model.fromAll && model.page?.card.isAnime == false { Button("Try all sources") { model.tryAllSources() } }
+                            Button("Back") { dismiss() }
+                        }.pills()
                     }
                 }
                 if model.phase == .app, let t = model.party.notice ?? model.party.waitingFor {
@@ -63,6 +67,10 @@ struct SystemPlayer: UIViewControllerRepresentable {
     // Only here so that the menus are made again when they change
     let party: Bool
     let people: Int
+    let tracks: Int
+    let activeTrack: String?
+    let qualities: [String]
+    let activeQuality: String?
 
     func makeUIViewController(context: Context) -> AVPlayerViewController { let c = AVPlayerViewController(); c.player = model.player; return c }
     func updateUIViewController(_ c: AVPlayerViewController, context: Context) {
@@ -75,6 +83,15 @@ struct SystemPlayer: UIViewControllerRepresentable {
         if !m.subtitles.isEmpty {
             items.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), options: .singleSelection, children:
                 [UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }] + m.subtitles.map { s in UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) } }))
+        }
+        if m.tracks.count > 1 {
+            let now = m.track?.option
+            items.append(UIMenu(title: "Sound", image: UIImage(systemName: "waveform"), options: .singleSelection, children:
+                m.tracks.map { t in UIAction(title: t.name, state: t.option == now ? .on : .off) { _ in m.choose(t) } }))
+        }
+        if m.qualities.count > 1 {
+            items.append(UIMenu(title: "Quality", image: UIImage(systemName: "sparkles.tv"), options: .singleSelection, children:
+                m.qualities.map { q in UIAction(title: q, state: q == m.link?.quality ? .on : .off) { _ in m.change(to: q) } }))
         }
         if m.party.isOn {
             let who = UIAction(title: m.party.people.map(\.name).formatted(), attributes: .disabled) { _ in }

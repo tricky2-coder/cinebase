@@ -277,7 +277,7 @@ struct PlayerOption: Decodable, Hashable, Identifiable, Sendable {
         id = f.text("key") ?? ""; label = f.text("label") ?? ""; isDirect = f.text("kind") == "direct"; template = f.text("urlTemplate"); startParam = f.text("startParam")
     }
     /// The address of the web player for an episode, starting where the viewer left off when it can
-    func url(season: Int, episode: Int, at position: Double) -> URL? {
+    func url(season: Int, episode: Int, at position: Double, audio: String? = nil) -> URL? {
         guard var s = template?.replacingOccurrences(of: "{s}", with: String(season)).replacingOccurrences(of: "{e}", with: String(episode)) else { return nil }
         while let c = s.last, c == "&" || c == "?" { s.removeLast() }
         if let startParam, position > 5 {
@@ -286,7 +286,16 @@ struct PlayerOption: Decodable, Hashable, Identifiable, Sendable {
             if let old = s.range(of: "(?<=[?&])\(startParam)=[^&]*", options: .regularExpression) { s.replaceSubrange(old, with: start) }
             else { s += (s.contains("?") ? "&" : "?") + start }
         }
-        return URL(string: s).flatMap { $0.scheme == "https" ? $0 : nil }
+        guard let u = URL(string: s), u.scheme == "https" else { return nil }
+        if let audio, !audio.isEmpty, u.host()?.lowercased() == "embed.pstream.cfd", u.path().contains("/anime/") {
+            if var parts = URLComponents(url: u, resolvingAgainstBaseURL: false) {
+                var items = (parts.queryItems ?? []).filter { $0.name != "audio" }
+                items.append(URLQueryItem(name: "audio", value: audio))
+                parts.queryItems = items
+                return parts.url.flatMap { $0.scheme == "https" ? $0 : nil }
+            }
+        }
+        return u
     }
 }
 
@@ -400,7 +409,12 @@ struct Streams: Decodable, Sendable {
             let f = try Fields(decoder)
             url = f.text("url") ?? ""; direct = f.text("directUrl"); needsProxy = f.flag("hasReferer")
             label = f.text("label") ?? f.text("quality") ?? "Auto"
-            quality = f.text("quality").flatMap { $0.range(of: #"^\d{3,4}p$"#, options: .regularExpression) == nil ? nil : $0 }
+            quality = f.text("quality").flatMap { raw in
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard trimmed.range(of: #"^(?:\d{3,4}p|4k|uhd)$"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+                let lower = trimmed.lowercased()
+                return lower == "4k" || lower == "uhd" ? "4K" : lower
+            }
             let at: Own? = f.object("withHeaders")
             own = at?.url; headers = at?.headers ?? [:]
             guard !url.isEmpty else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "No address")) }

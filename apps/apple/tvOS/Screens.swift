@@ -132,6 +132,7 @@ struct TitleView: View {
     @Environment(\.theme) private var theme
     @Environment(Session.self) private var session
     @Environment(Navigator.self) private var nav
+    @Environment(Preferences.self) private var preferences
     init(card: Card) { self.card = card; _page = State(initialValue: Loader(Catalogue.titlePath(card.href) ?? "title/local/0")) }
 
     private var shown: Card {
@@ -158,9 +159,26 @@ struct TitleView: View {
             }.padding(.bottom, 80)
         }
         .ignoresSafeArea()
-        .task { await page.load() }
-        .task(id: session.changes) { if let path = Catalogue.titlePath(card.href), let s: TitleState = try? await API.shared.get(path + "/state", fresh: true) { progress = s.progress } }
+        .task {
+            async let a: Void = page.load()
+            async let b: Void = loadState()
+            _ = await (a, b)
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { await getReady() }
+        }
+        .task(id: session.changes) { await loadState() }
         .accessibilityIdentifier("title")
+    }
+
+    private func loadState() async {
+        guard let path = Catalogue.titlePath(card.href), let s: TitleState = try? await API.shared.get(path + "/state", fresh: true) else { return }
+        progress = s.progress
+    }
+
+    private func getReady() async {
+        guard let p = page.value else { return }
+        let at = p.place(progress)
+        await Ahead.shared.getReady(p.streams(at.season, at.episode, dub: preferences.dub), p.allStreams(at.season, at.episode))
     }
 
     private var top: some View {

@@ -4,16 +4,54 @@
   var iframe = player.querySelector('iframe');
   if (!iframe) return;
 
+  // Install top-window popup & redirect shield before setting the initial iframe src.
+  if (!window.__cbShieldInstalled) {
+    window.__cbShieldInstalled = true;
+    var nativeOpen = window.open;
+    if (typeof nativeOpen === 'function') {
+      window.open = function (url, target, features) {
+        if (target === 'cinebase-player') return nativeOpen.call(window, url, target, features);
+        var adsOn = false;
+        try { adsOn = localStorage.getItem('cinebase.showAds') === 'true'; } catch (e) {}
+        if (!adsOn) {
+          console.warn('[CineBase Shield] Blocked popup window:', url);
+          return null;
+        }
+        return nativeOpen.call(window, url, target, features);
+      };
+    }
+    if (typeof window.navigation !== 'undefined' && window.navigation.addEventListener) {
+      window.navigation.addEventListener('navigate', function (e) {
+        var adsOn = false;
+        try { adsOn = localStorage.getItem('cinebase.showAds') === 'true'; } catch (err) {}
+        if (adsOn) return;
+        try {
+          var dest = new URL(e.destination.url);
+          if (dest.origin !== window.location.origin && e.cancelable) {
+            e.preventDefault();
+            console.warn('[CineBase Shield] Blocked external redirect to:', e.destination.url);
+          }
+        } catch (err) {}
+      });
+    }
+  }
+
   var cfg;
   try { cfg = JSON.parse(player.dataset.cfg); } catch (e) { return; }
   if (cfg.party && cfg.party !== 'over') return; // a watch party decides when and where to start (party.js)
 
   var showAds = false;
   var autoNext = true;
+  var partyCode = '';
+  var partyParam = '';
   try {
     showAds = localStorage.getItem('cinebase.showAds') === 'true';
     autoNext = localStorage.getItem('cinebase.autonext') !== 'false';
+    var qs = new URLSearchParams(window.location.search);
+    partyCode = qs.get('code') || '';
+    partyParam = qs.get('party') || '';
   } catch (e) {}
+  var inParty = Boolean((cfg.party && cfg.party !== 'over') || (partyParam && cfg.party !== 'over'));
   var SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-presentation';
 
   var s = 1, e = 1;
@@ -45,9 +83,6 @@
     }
   } catch (err) {}
 
-  var partyCode = '';
-  try { partyCode = new URLSearchParams(window.location.search).get('code') || ''; } catch (err) {}
-
   function buildPStreamUrl(path, audioLang) {
     var u = new URL('https://embed.pstream.cfd' + path);
     u.searchParams.set('autoplay', '1');
@@ -61,7 +96,7 @@
     u.searchParams.set('seek', '1');
     u.searchParams.set('fill', '1');
     u.searchParams.set('cast', '1');
-    u.searchParams.set('party', '1');
+    if (!inParty) u.searchParams.set('party', '1');
     u.searchParams.set('lang', 'en');
     if (audioLang) u.searchParams.set('audio', audioLang);
     if (resumeSeconds && resumeSeconds > 0) u.searchParams.set('t', resumeSeconds);
@@ -89,7 +124,9 @@
     try { savedMirror = localStorage.getItem('cinebase.player.' + cfg.key) || ''; } catch (err) {}
     if (savedMirror === 'artplayer') return;
     var domain = (savedMirror && cfg.players && cfg.players[savedMirror]) ? savedMirror : (cfg.domain || 'www.vidy.st');
-    var pCfg = (cfg.players && cfg.players[domain]) || { id: cfg.id, path: cfg.path, startParam: domain.includes('vidy') ? 'progress' : null };
+    var domainLower = String(domain || '').toLowerCase();
+    var isVidyDomain = domainLower === 'vidy.st' || domainLower.endsWith('.vidy.st');
+    var pCfg = (cfg.players && cfg.players[domain]) || { id: cfg.id, path: cfg.path, startParam: isVidyDomain ? 'progress' : null };
     var path = pCfg.path.replace('{id}', encodeURIComponent(pCfg.id)).replace('{s}', s).replace('{e}', e);
     if (domain === 'embed.pstream.cfd') {
       targetUrl = buildPStreamUrl(path.split('?')[0], null);
@@ -104,19 +141,22 @@
   }
 
   if (!targetUrl) return;
-  var isVidy = false;
-  try {
-    var host = new URL(targetUrl, window.location.href).hostname.toLowerCase();
-    isVidy = host === 'vidy.st' || host.endsWith('.vidy.st');
-  } catch (err) {
-    isVidy = targetUrl.toLowerCase().indexOf('vidy.st') !== -1;
+  var targetHost = '';
+  try { targetHost = new URL(targetUrl, window.location.href).hostname.toLowerCase(); } catch (err) {}
+  var isVidy = targetHost === 'vidy.st' || targetHost.endsWith('.vidy.st');
+  var hostAllowed = false;
+  if (targetHost) {
+    try {
+      var allowedHosts = JSON.parse(sessionStorage.getItem('cinebase.allowAdsHosts') || '[]');
+      hostAllowed = Array.isArray(allowedHosts) && allowedHosts.indexOf(targetHost) !== -1;
+    } catch (err) {}
   }
 
-  // Apply HTML `sandbox` to non-Vidy mirrors when "Turn off ads" is ON.
-  // Vidy detects `sandbox` and halts playback, so top-window redirects are shielded in site.js instead.
-  if (!showAds && !isVidy) iframe.setAttribute('sandbox', SANDBOX);
+  // Apply HTML `sandbox` to non-Vidy mirrors when "Turn off ads" is ON (unless allowed for this host in this tab).
+  // Vidy detects `sandbox` and halts playback, so top-window redirects are shielded above instead.
+  if (!showAds && !hostAllowed && !isVidy) iframe.setAttribute('sandbox', SANDBOX);
   else iframe.removeAttribute('sandbox');
 
-  iframe.referrerPolicy = targetUrl.indexOf('embed.pstream.cfd') !== -1 ? 'strict-origin' : 'no-referrer';
+  iframe.referrerPolicy = targetHost === 'embed.pstream.cfd' ? 'strict-origin' : 'no-referrer';
   iframe.src = targetUrl;
 })();

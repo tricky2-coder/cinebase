@@ -132,7 +132,8 @@
         reader.cancel().catch(() => {});
 
         if (!text) return bytes.length && (encrypted || isVideo(bytes)) ? { plays: true, language: soundLanguage(bytes), height } : no;
-        if (!next || (done && isClip(text))) return no;
+        if (!next) return no;
+        if (done && isClip(text)) return { ...no, clip: true };
         encrypted = /#EXT-X-KEY:(?!METHOD=NONE)/.test(text);
         height = Math.max(height, ...[...text.matchAll(/^#EXT-X-STREAM-INF:.*RESOLUTION=(\d+)x(\d+)/gm)].map(m => usualHeight(+m[1], +m[2])));
         url = new URL(next, res.url || url).href;
@@ -141,7 +142,7 @@
     return no;
   }
 
-  const api = { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, look };
+  const api = { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

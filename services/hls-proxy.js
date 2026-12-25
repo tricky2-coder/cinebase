@@ -54,6 +54,26 @@ function isSafeProxyUrl(raw) {
   } catch { return false; }
 }
 
+const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const ALLOWED_SEC_FETCH_SITE = new Set(['same-origin', 'same-site', 'cross-site', 'none']);
+const hasControlChars = v => /[\r\n\0]/.test(v);
+
+function rewritePlaylist(decryptedText, targetUrl, prefix, extraParams) {
+  const base = new URL(targetUrl);
+  const wrap = u => `${prefix}?url=${encodeURIComponent(new URL(u, base).href)}${extraParams}`;
+  return decryptedText
+    .split(/\r?\n/)
+    .map(line => {
+      const trimmed = line.trim();
+      if (!trimmed) return line;
+      if (trimmed.startsWith('#')) {
+        return line.replace(/URI="([^"]+)"/g, (_, uri) => `URI="${wrap(uri)}"`);
+      }
+      return wrap(trimmed);
+    })
+    .join('\n');
+}
+
 /**
  * @param {string} prefix  path the rewritten playlist URLs point back to (e.g. '/api/anime/proxy')
  * @param {object} [opts]
@@ -63,21 +83,46 @@ function isSafeProxyUrl(raw) {
  */
 function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = false } = {}) {
   return async function proxyHandler(req, res) {
-    const targetUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
-    const referer = typeof req.query.referer === 'string' ? req.query.referer.trim() : '';
-    const playlistKey = typeof req.query.key === 'string' ? req.query.key.trim() : '';
-    const pass = ticket && typeof req.query.st === 'string' ? `&st=${encodeURIComponent(req.query.st)}` : '';
+    const rawStr = key => (typeof req.query[key] === 'string' ? req.query[key] : '');
+    for (const key of ['url', 'referer', 'key', 'suppressOrigin', 'secFetchSite', 'ua', 'userAgent', 'st']) {
+      if (hasControlChars(rawStr(key))) return res.status(400).send('Invalid header value');
+    }
+    const targetUrl = rawStr('url').trim();
+    const referer = rawStr('referer').trim();
+    const playlistKey = rawStr('key').trim();
+    const suppressOriginRaw = rawStr('suppressOrigin').trim();
+    const secFetchSiteRaw = rawStr('secFetchSite').trim().toLowerCase();
+    const customUa = rawStr('ua').trim() || rawStr('userAgent').trim();
+    const ticketVal = ticket ? rawStr('st').trim() : '';
+
+    if (customUa.length > 512) return res.status(400).send('Invalid User-Agent');
+    if (secFetchSiteRaw && !ALLOWED_SEC_FETCH_SITE.has(secFetchSiteRaw)) {
+      return res.status(400).send('Invalid secFetchSite');
+    }
+    const suppressOrigin = suppressOriginRaw === '1' || suppressOriginRaw === 'true';
+    const pass = ticketVal ? `&st=${encodeURIComponent(ticketVal)}` : '';
+
     if (!isSafeProxyUrl(targetUrl)) {
       return res.status(400).send('Invalid URL');
     }
 
     try {
       const headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+        'User-Agent': customUa || DEFAULT_USER_AGENT
       };
       if (referer) {
         headers['Referer'] = referer;
-        try { headers['Origin'] = new URL(referer).origin; } catch {}
+        if (!suppressOrigin) {
+          try {
+            const refUrl = new URL(referer);
+            if (refUrl.protocol === 'http:' || refUrl.protocol === 'https:') {
+              headers['Origin'] = refUrl.origin;
+            }
+          } catch {}
+        }
+      }
+      if (secFetchSiteRaw) {
+        headers['Sec-Fetch-Site'] = secFetchSiteRaw;
       }
 
       let curUrl = targetUrl;
@@ -112,22 +157,14 @@ function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = f
       const decryptedText = (looksM3u8 || playlistKey) ? decryptFlixManifest(buf, playlistKey) : null;
 
       if (decryptedText) {
-        const base = new URL(targetUrl);
-        const wrap = u => {
-          const abs = new URL(u, base).href;
-          return `${prefix}?url=${encodeURIComponent(abs)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}${playlistKey ? `&key=${encodeURIComponent(playlistKey)}` : ''}${pass}`;
-        };
-        const rewritten = decryptedText
-          .split(/\r?\n/)
-          .map(line => {
-            const trimmed = line.trim();
-            if (!trimmed) return line;
-            if (trimmed.startsWith('#')) {
-              return line.replace(/URI="([^"]+)"/g, (_, uri) => `URI="${wrap(uri)}"`);
-            }
-            return wrap(trimmed);
-          })
-          .join('\n');
+        const extraParams =
+          `${referer ? `&referer=${encodeURIComponent(referer)}` : ''}` +
+          `${playlistKey ? `&key=${encodeURIComponent(playlistKey)}` : ''}` +
+          `${suppressOrigin ? '&suppressOrigin=1' : ''}` +
+          `${secFetchSiteRaw ? `&secFetchSite=${encodeURIComponent(secFetchSiteRaw)}` : ''}` +
+          `${customUa ? `&ua=${encodeURIComponent(customUa)}` : ''}` +
+          pass;
+        const rewritten = rewritePlaylist(decryptedText, targetUrl, prefix, extraParams);
         res.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
         return res.send(rewritten);
       }
@@ -147,4 +184,4 @@ function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = f
   };
 }
 
-module.exports = { createProxyHandler, isSafeProxyUrl };
+module.exports = { createProxyHandler, isSafeProxyUrl, rewritePlaylist, ALLOWED_SEC_FETCH_SITE };

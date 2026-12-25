@@ -6,7 +6,7 @@
 const health = require('./provider-health');
 const kariData = require('./kari-data');
 const { rankSources, parseQualityHeight } = require('./stream-ranker');
-const { isSafeProxyUrl } = require('./hls-proxy');
+const { isSafeProxyUrl, ALLOWED_SEC_FETCH_SITE } = require('./hls-proxy');
 const { languageCode, languageRank, quickQuery, look } = require('../public/js/stream-language');
 
 const KARI_ID = 'kari-api';
@@ -33,6 +33,58 @@ function browserUrl() {
 }
 
 let lastWakeAt = 0;
+let supportsOnlyFilter = false;
+
+function updateCapabilities(data) {
+  if (!data || typeof data !== 'object') return;
+  const flag = data.onlyFilter ?? data.features?.onlyFilter ?? data.features?.only ?? data.capabilities?.onlyFilter;
+  if (typeof flag === 'boolean') supportsOnlyFilter = flag;
+}
+
+function buildQuickQuery({ mode, tmdbId, season, episode }) {
+  if (supportsOnlyFilter) {
+    return {
+      id: String(tmdbId),
+      mediaId: String(tmdbId),
+      provider: 'vidrift',
+      only: 'vidrift',
+      mode,
+      ...(mode === 'tv' && { season, episode })
+    };
+  }
+  return Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode })));
+}
+
+function headerValue(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const target = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === target && typeof v === 'string') return v;
+  }
+  return '';
+}
+
+function fallbackProxyUrl(rawUrl, headers) {
+  if (!headers || typeof headers !== 'object') return '';
+  const refererRaw = headerValue(headers, 'referer');
+  const originRaw = headerValue(headers, 'origin');
+  const secFetchSiteRaw = headerValue(headers, 'sec-fetch-site');
+  const uaRaw = headerValue(headers, 'user-agent');
+  const referer = /[\r\n\0]/.test(refererRaw) ? '' : refererRaw.trim();
+  const origin = originRaw.trim();
+  const secFetchSiteNorm = /[\r\n\0]/.test(secFetchSiteRaw) ? '' : secFetchSiteRaw.trim().toLowerCase();
+  const secFetchSite = ALLOWED_SEC_FETCH_SITE.has(secFetchSiteNorm) ? secFetchSiteNorm : '';
+  const uaClean = /[\r\n\0]/.test(uaRaw) ? '' : uaRaw.trim();
+  const ua = uaClean.length <= 512 ? uaClean : '';
+  if (!referer && !secFetchSite && !ua) return '';
+  const qs = new URLSearchParams({ url: rawUrl });
+  if (referer) qs.set('referer', referer);
+  if (!origin) qs.set('suppressOrigin', '1');
+  if (secFetchSite) qs.set('secFetchSite', secFetchSite);
+  if (ua) qs.set('ua', ua);
+  return `/api/anime/proxy?${qs.toString()}`;
+}
+
 // Free hosts put Kari to sleep after 15 minutes without a question, and it needs 12 to 16 seconds to get up. So it is
 // asked for a sign of life while somebody is still choosing a title. The line has to be held until it answers: a
 // question that was given up after a second did not wake it. Vercel may stop working for a request once that is
@@ -40,7 +92,9 @@ let lastWakeAt = 0;
 function wakeUp() {
   if (!enabled() || Date.now() - lastWakeAt < 5 * 60 * 1000) return;
   lastWakeAt = Date.now();
-  const answer = fetchJson('/api/health', {}, 30000).catch(() => { lastWakeAt = Date.now() - 4 * 60 * 1000; }); // again in a minute
+  const answer = fetchJson('/api/health', {}, 30000)
+    .then(data => { updateCapabilities(data); return data; })
+    .catch(() => { lastWakeAt = Date.now() - 4 * 60 * 1000; }); // again in a minute
   globalThis[Symbol.for('@vercel/request-context')]?.get?.()?.waitUntil?.(answer);
 }
 
@@ -147,10 +201,9 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
 
   const sources = playable.map(s => {
     const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
-    const referer = s.headers?.Referer || s.headers?.referer || '';
-    // Without a proxy of Kari's own, a stream that wants a Referer has to go through ours
+    // Without a proxy of Kari's own, a stream that wants headers has to go through ours
     const proxied = absolutizeProxyUrl(s.proxyUrl, base)
-      || (referer ? `/api/anime/proxy?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(referer)}` : '');
+      || (hasHeaders ? fallbackProxyUrl(s.url, s.headers) : '');
     const isM3U8 = Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8'));
     if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
     return {
@@ -275,7 +328,7 @@ async function check(sources, language, out, until, settled) {
  */
 async function quickStreams({ mode, tmdbId, season, episode, preferredQuality, language }) {
   const start = Date.now(), until = start + TIME_LIMIT;
-  const query = Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode })));
+  const query = buildQuickQuery({ mode, tmdbId, season, episode });
   const ask = () => fetchJson('/api/stream', query, QUICK_LIMIT - (Date.now() - start));
   // VidRift sometimes fails by chance, and then has the title a moment later
   const data = await ask().catch(err => (err.serviceDown || Date.now() - start > 8000 ? Promise.reject(err) : ask()));
@@ -309,10 +362,17 @@ async function allStreams({ mode, title, tmdbId, season, episode, preferredQuali
   return { ...found, sources: await withoutKari(sources.sort(byWorth(preferredQuality))) };
 }
 
-// When Kari's data for the month is used up, its addresses must not reach the apps either: they would play them
+// When Kari's data for the month is used up, its addresses must not reach the apps either: they would play them.
+// Keep s.url empty when a stream requires headers (never emit a duplicate dead headerless URL alongside withHeaders).
 async function withoutKari(sources) {
   if (await kariData.mode() !== 'none') return sources;
-  return sources.map(s => (s.url.startsWith(`${baseUrl()}/`) ? { ...s, url: s.directUrl || s.withHeaders?.url || '' } : s)).filter(s => s.url);
+  const base = baseUrl();
+  return sources.map(s => {
+    if (!base || !s.url.startsWith(`${base}/`)) return s;
+    if (s.directUrl) return { ...s, url: s.directUrl };
+    if (s.withHeaders?.url) return { ...s, url: '', hasReferer: true };
+    return { ...s, url: '' };
+  }).filter(s => s.url || s.withHeaders?.url);
 }
 
 function keep(cacheKey, val) {
@@ -479,7 +539,9 @@ function getCachedSkipMarkers(params) {
 async function getHealth() {
   if (!enabled()) return null;
   try {
-    return await fetchJson('/api/health', {}, 2500);
+    const data = await fetchJson('/api/health', {}, 2500);
+    updateCapabilities(data);
+    return data;
   } catch {
     return null;
   }

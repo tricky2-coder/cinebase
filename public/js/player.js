@@ -9,40 +9,43 @@
   // Because Vidy has internal anti-sandbox detection that halts playback under HTML `sandbox`,
   // we keep HTML sandbox off Vidy and shield the top window silently without beforeunload prompts.
 
-  // 1. Intercept window.open popups targeted at top or parent
-  const nativeWindowOpen = window.open;
-  window.open = function(url, target, features) {
-    // Allow CineBase's own Picture-in-Picture window
-    if (target === 'cinebase-player') {
-      return nativeWindowOpen.call(window, url, target, features);
+  // 1-2. Install popup & Navigation API redirect shield on a window (main window or Document PiP)
+  function installWindowShield(win) {
+    if (!win || win.__cbShieldInstalled) return;
+    win.__cbShieldInstalled = true;
+    const nativeOpen = win.open;
+    if (typeof nativeOpen === 'function') {
+      win.open = function(url, target, features) {
+        // Allow CineBase's own Picture-in-Picture window on the main page
+        if (win === window && target === 'cinebase-player') {
+          return nativeOpen.call(win, url, target, features);
+        }
+        let showAds = false;
+        try { showAds = localStorage.getItem('cinebase.showAds') === 'true'; } catch {}
+        if (!showAds) {
+          console.warn('[CineBase Shield] Blocked popup window:', url);
+          return null;
+        }
+        return nativeOpen.call(win, url, target, features);
+      };
     }
-    const showAds = localStorage.getItem('cinebase.showAds') === 'true';
-    if (!showAds) {
-      console.warn('[CineBase Shield] Blocked popup window:', url);
-      return null;
-    }
-    return nativeWindowOpen.call(window, url, target, features);
-  };
-
-  // 2. Navigation API trap (Chromium: Chrome, Edge, Brave, Opera)
-  // Cross-origin navigations from the top window are silently blocked when showAds is off
-  if (typeof window.navigation !== 'undefined' && window.navigation.addEventListener) {
-    window.navigation.addEventListener('navigate', (e) => {
-      const showAds = localStorage.getItem('cinebase.showAds') === 'true';
-      if (showAds) return;
-
-      try {
-        const dest = new URL(e.destination.url);
-        const isExternal = dest.origin !== window.location.origin;
-        if (isExternal) {
-          if (e.cancelable) {
+    if (typeof win.navigation !== 'undefined' && win.navigation.addEventListener) {
+      win.navigation.addEventListener('navigate', (e) => {
+        let showAds = false;
+        try { showAds = localStorage.getItem('cinebase.showAds') === 'true'; } catch {}
+        if (showAds) return;
+        try {
+          const dest = new URL(e.destination.url);
+          const isExternal = dest.origin !== window.location.origin;
+          if (isExternal && e.cancelable) {
             e.preventDefault();
             console.warn('[CineBase Shield] Blocked external redirect to:', e.destination.url);
           }
-        }
-      } catch {}
-    });
+        } catch {}
+      });
+    }
   }
+  installWindowShield(window);
 
   // Note: Do NOT attach a blocking `beforeunload` handler (`e.returnValue = ''`), as it triggers
   // Chrome's "Leave site? Changes you made may not be saved." dialog when users close or refresh the tab.
@@ -51,37 +54,72 @@
   // - Vidy (vidy.st) detects HTML `sandbox` and halts playback, so Vidy never gets `sandbox`;
   //   its top-window redirects are shielded silently via Navigation API + window.open.
   // - Other iframe mirrors receive `sandbox` when "Turn off ads" is ON to block popups/redirects.
-  //   If a mirror needs ads allowed to play, users see a friendly "Allow ads & retry" button.
+  //   If a mirror needs ads allowed to play, users see a friendly "Allow ads & retry" button
+  //   scoped only to that mirror host in this tab (sessionStorage), leaving the global setting intact.
   const AD_SANDBOX_FLAGS = 'allow-scripts allow-same-origin allow-forms allow-presentation';
+  const ALLOW_ADS_HOSTS_KEY = 'cinebase.allowAdsHosts';
+  let getActiveIframe = () => document.querySelector('#player iframe');
+  let setActiveIframe = () => {};
+
+  function hostOfUrl(rawUrl) {
+    if (!rawUrl || rawUrl === 'about:blank') return '';
+    try { return new URL(rawUrl, window.location.href).hostname.toLowerCase(); } catch { return ''; }
+  }
 
   function isVidyUrl(rawUrl) {
-    if (!rawUrl || rawUrl === 'about:blank') return false;
+    const host = hostOfUrl(rawUrl);
+    return host === 'vidy.st' || host.endsWith('.vidy.st');
+  }
+
+  function referrerPolicyFor(rawUrl) {
+    return hostOfUrl(rawUrl) === 'embed.pstream.cfd' ? 'strict-origin' : 'no-referrer';
+  }
+
+  function getAllowedAdsHosts() {
     try {
-      const host = new URL(rawUrl, window.location.href).hostname.toLowerCase();
-      return host === 'vidy.st' || host.endsWith('.vidy.st');
-    } catch {
-      return String(rawUrl).toLowerCase().includes('vidy.st');
+      const list = JSON.parse(sessionStorage.getItem(ALLOW_ADS_HOSTS_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(h => typeof h === 'string' && h) : [];
+    } catch { return []; }
+  }
+
+  function allowAdsForHost(rawUrl) {
+    const h = hostOfUrl(rawUrl);
+    if (!h) return;
+    const list = getAllowedAdsHosts();
+    if (!list.includes(h)) {
+      list.push(h);
+      try { sessionStorage.setItem(ALLOW_ADS_HOSTS_KEY, JSON.stringify(list)); } catch {}
     }
+  }
+
+  function isShieldBypassed(rawUrl) {
+    try { if (localStorage.getItem('cinebase.showAds') === 'true') return true; } catch {}
+    const h = hostOfUrl(rawUrl);
+    return Boolean(h && getAllowedAdsHosts().includes(h));
   }
 
   function syncAllowAdsHint(srcStr) {
     const btn = document.getElementById('btn-allow-ads-retry');
     if (!btn) return;
-    const activeIframe = document.querySelector('#player iframe');
+    const activeIframe = getActiveIframe();
     const urlStr = String(srcStr || activeIframe?.getAttribute('src') || activeIframe?.src || '').trim();
-    const showAds = localStorage.getItem('cinebase.showAds') === 'true';
-    const showHint = Boolean(activeIframe && !activeIframe.hidden && urlStr && urlStr !== 'about:blank' && !showAds && !isVidyUrl(urlStr));
+    const showHint = Boolean(
+      activeIframe && !activeIframe.hidden && urlStr && urlStr !== 'about:blank' &&
+      !isShieldBypassed(urlStr) && !isVidyUrl(urlStr)
+    );
     btn.hidden = !showHint;
   }
 
-  function applyAdSandbox(iframeEl, targetUrl) {
+  function applyAdSandbox(iframeEl, targetUrl, opts = {}) {
     if (!iframeEl) return iframeEl;
     const srcStr = String(targetUrl || iframeEl.getAttribute('src') || iframeEl.src || '').trim();
-    const showAds = localStorage.getItem('cinebase.showAds') === 'true';
-    const wantSandbox = Boolean(srcStr && srcStr !== 'about:blank' && !showAds && !isVidyUrl(srcStr));
+    const wantSandbox = Boolean(srcStr && srcStr !== 'about:blank' && !isShieldBypassed(srcStr) && !isVidyUrl(srcStr));
     const curSandbox = iframeEl.getAttribute('sandbox');
     const matches = wantSandbox ? curSandbox === AD_SANDBOX_FLAGS : curSandbox === null;
+    const rp = opts.referrerPolicy !== undefined ? opts.referrerPolicy : referrerPolicyFor(srcStr);
+
     if (matches) {
+      if (rp) iframeEl.referrerPolicy = rp;
       syncAllowAdsHint(srcStr);
       return iframeEl;
     }
@@ -90,7 +128,9 @@
       const fresh = iframeEl.cloneNode(false);
       if (wantSandbox) fresh.setAttribute('sandbox', AD_SANDBOX_FLAGS);
       else fresh.removeAttribute('sandbox');
-      fresh.removeAttribute('src');
+      if (rp) fresh.referrerPolicy = rp;
+      if (opts.assignSrc && srcStr && srcStr !== 'about:blank') fresh.src = srcStr;
+      else fresh.removeAttribute('src');
       iframeEl.parentNode.replaceChild(fresh, iframeEl);
       syncAllowAdsHint(srcStr);
       return fresh;
@@ -98,6 +138,8 @@
 
     if (wantSandbox) iframeEl.setAttribute('sandbox', AD_SANDBOX_FLAGS);
     else iframeEl.removeAttribute('sandbox');
+    if (rp) iframeEl.referrerPolicy = rp;
+    if (opts.assignSrc && srcStr && srcStr !== 'about:blank') iframeEl.src = srcStr;
     syncAllowAdsHint(srcStr);
     return iframeEl;
   }
@@ -105,16 +147,13 @@
   const allowAdsBtn = document.getElementById('btn-allow-ads-retry');
   if (allowAdsBtn) {
     allowAdsBtn.addEventListener('click', () => {
-      localStorage.setItem('cinebase.showAds', 'true');
-      const t = document.getElementById('toggle-show-ads');
-      if (t) t.checked = false;
-      const activeIframe = document.querySelector('#player iframe');
+      const activeIframe = getActiveIframe();
       if (activeIframe) {
         const currentSrc = activeIframe.getAttribute('src') || activeIframe.src;
-        const updated = applyAdSandbox(activeIframe, currentSrc);
-        if (updated && currentSrc && currentSrc !== 'about:blank' && updated !== activeIframe) {
-          updated.src = currentSrc;
-        }
+        allowAdsForHost(currentSrc);
+        const updated = applyAdSandbox(activeIframe, currentSrc, { assignSrc: Boolean(currentSrc && currentSrc !== 'about:blank') });
+        if (updated !== activeIframe) setActiveIframe(updated);
+        else if (currentSrc && currentSrc !== 'about:blank') updated.src = currentSrc;
       }
       allowAdsBtn.hidden = true;
     });
@@ -123,13 +162,14 @@
   const adsToggle = document.getElementById('toggle-show-ads');
   if (adsToggle) {
     adsToggle.addEventListener('change', () => { // site.js has saved the choice
-      const activeIframe = document.querySelector('#player iframe');
+      if (adsToggle.checked) {
+        try { sessionStorage.removeItem(ALLOW_ADS_HOSTS_KEY); } catch {}
+      }
+      const activeIframe = getActiveIframe();
       if (activeIframe) {
         const currentSrc = activeIframe.getAttribute('src') || activeIframe.src;
-        const updated = applyAdSandbox(activeIframe, currentSrc);
-        if (updated && currentSrc && currentSrc !== 'about:blank' && updated !== activeIframe) {
-          updated.src = currentSrc;
-        }
+        const updated = applyAdSandbox(activeIframe, currentSrc, { assignSrc: Boolean(currentSrc && currentSrc !== 'about:blank') });
+        if (updated !== activeIframe) setActiveIframe(updated);
       }
       syncAllowAdsHint();
     });
@@ -140,13 +180,34 @@
   if (player) {
     const cfg = JSON.parse(player.dataset.cfg);
     const mainIframe = () => player.querySelector('iframe');
-    // A new address goes into a new frame: changing the old one would add a step to the browser's Back button.
+    // A new address goes into a new frame (single clone covering sandbox + referrerPolicy + src):
+    // changing the old one would add a step to the browser's Back button.
     // Only while the frame itself fills the screen is it kept, or full screen would end.
     function go(f, u) {
-      if (!player.contains(f) || document.fullscreenElement === f) { f.src = u; return; }
+      const rp = referrerPolicyFor(u);
+      const isPip = Boolean(pipFrame && f === pipFrame);
+      const fsEl = f.ownerDocument.fullscreenElement || f.ownerDocument.webkitFullscreenElement;
+      const canClone = (player.contains(f) || isPip) && fsEl !== f;
+      if (!canClone) {
+        const updated = applyAdSandbox(f, u, { assignSrc: true, referrerPolicy: rp });
+        if (updated === f) {
+          f.referrerPolicy = rp;
+          f.src = u;
+        } else if (isPip) {
+          pipFrame = updated;
+        }
+        return updated;
+      }
+      const wantSandbox = Boolean(u && u !== 'about:blank' && !isShieldBypassed(u) && !isVidyUrl(u));
       const fresh = f.cloneNode(false);
+      if (wantSandbox) fresh.setAttribute('sandbox', AD_SANDBOX_FLAGS);
+      else fresh.removeAttribute('sandbox');
+      fresh.referrerPolicy = rp;
       fresh.src = u;
       f.replaceWith(fresh);
+      if (isPip) pipFrame = fresh;
+      syncAllowAdsHint(u);
+      return fresh;
     }
     applyAdSandbox(mainIframe());
     const EP_KEY = `cinebase.ep.${cfg.key}`;
@@ -236,6 +297,8 @@
     let pipWin = null;   // the pop-out window
     let pipFrame = null; // player iframe inside a Document PiP window (null for a plain pop-up)
     const frame = () => pipFrame || mainIframe();
+    getActiveIframe = frame;
+    setActiveIframe = next => { if (pipFrame && next) pipFrame = next; };
 
     const mirror = document.getElementById('p-mirror');
     const MIRROR_KEY = `cinebase.player.${cfg.key}`;
@@ -274,12 +337,19 @@
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
       const best = Math.min(...all.map(s => languageTier(s, saved)));
       const equal = all.filter(s => languageTier(s, saved) === best);
-      // Of equally good ones first those that don't need Kari: see straighten. Unless only the others have the chosen size.
-      const asked = parseQualityHeight(saved), sizeOf = s => parseQualityHeight(s.quality);
-      const enough = Math.min(720, Math.max(...equal.map(sizeOf))); // nobody gets a bad picture to spare Kari
-      const free = equal.filter(s => isFree(s) && sizeOf(s) >= enough);
+      // Prefer Kari's proxy (s.url) when available so browsers don't hit WARP/IP or missing-Referer blocks.
+      // Only prefer straight host links (isFree) once Kari's monthly data guard enters 'none'.
+      if (kariVideo === 'none') {
+        const asked = parseQualityHeight(saved), sizeOf = s => parseQualityHeight(s.quality);
+        const enough = Math.min(720, Math.max(...equal.map(sizeOf)));
+        const free = equal.filter(s => isFree(s) && sizeOf(s) >= enough);
+        const has = list => !asked || list.some(s => parseQualityHeight(s.quality) === asked);
+        return pickBySize(free.length && (has(free) || !has(equal)) ? free : equal, saved);
+      }
+      const proxied = equal.filter(s => throughKari(s.url));
+      const asked = parseQualityHeight(saved);
       const has = list => !asked || list.some(s => parseQualityHeight(s.quality) === asked);
-      return pickBySize(free.length && (has(free) || !has(equal)) ? free : equal, saved);
+      return pickBySize(proxied.length && (has(proxied) || !has(equal)) ? proxied : equal, saved);
     }
     const isFree = s => Boolean(s.directUrl) && !s.hasReferer;
 
@@ -561,15 +631,19 @@
       const urls = [];
       const pushUrls = s => {
         if (!s) return;
+        const canUseKari = s.url && !(kariVideo === 'none' && throughKari(s.url));
+        // Proxy-first in browsers: Kari sends its own IP + Referer + Sec-Fetch-Site headers,
+        // avoiding "turn off WARP" and "go to the original site" blocks. Fall back to straight links.
+        if (kariVideo !== 'none' && canUseKari) urls.push(s.url);
         if (s.directUrl && !s.hasReferer) urls.push(s.directUrl);
-        if (s.url && !(kariVideo === 'none' && throughKari(s.url))) urls.push(s.url);
+        if (kariVideo === 'none' && canUseKari) urls.push(s.url);
         if (s.directUrl && s.hasReferer) urls.push(s.directUrl);
       };
       pushUrls(primary);
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
       sources.filter(s => s !== primary)
-        .sort((a, b) => languageTier(a, saved) - languageTier(b, saved) || isFree(b) - isFree(a))
+        .sort((a, b) => languageTier(a, saved) - languageTier(b, saved) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)))
         .forEach(pushUrls);
       return urls;
     }
@@ -1773,15 +1847,36 @@
       };
       (Array.isArray(streamData?.subtitles) ? streamData.subtitles : []).forEach(pushSub);
 
+      const ALLOWED_SFS = new Set(['same-origin', 'same-site', 'cross-site', 'none']);
+      const hdr = (headers, name) => {
+        if (!headers || typeof headers !== 'object') return '';
+        const k = Object.keys(headers).find(x => x.toLowerCase() === name.toLowerCase());
+        return k && typeof headers[k] === 'string' ? headers[k].trim() : '';
+      };
+      const fallbackProxy = (rawUrl, headers) => {
+        if (!headers || typeof headers !== 'object') return '';
+        const referer = hdr(headers, 'referer');
+        const origin = hdr(headers, 'origin');
+        const sfsRaw = hdr(headers, 'sec-fetch-site').toLowerCase();
+        const sfs = ALLOWED_SFS.has(sfsRaw) ? sfsRaw : '';
+        const ua = hdr(headers, 'user-agent');
+        if (!referer && !sfs && !ua) return '';
+        const qs = new URLSearchParams({ url: rawUrl });
+        if (referer && !/[\r\n\0]/.test(referer)) qs.set('referer', referer);
+        if (!origin) qs.set('suppressOrigin', '1');
+        if (sfs) qs.set('secFetchSite', sfs);
+        if (ua && !/[\r\n\0]/.test(ua) && ua.length <= 512) qs.set('ua', ua);
+        return `/api/anime/proxy?${qs.toString()}`;
+      };
+
       const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
       const sources = rawSources
         .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
         .map(s => {
           const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
-          const referer = s.headers?.Referer || s.headers?.referer || '';
-          // Without a proxy of Kari's own, a stream that wants a Referer has to go through the website's
+          // Without a proxy of Kari's own, a stream that wants headers has to go through the website's
           const proxied = absolutizeKariProxy(s.proxyUrl, KARI_API_URL)
-            || (referer ? `/api/anime/proxy?url=${encodeURIComponent(s.url)}&referer=${encodeURIComponent(referer)}` : '');
+            || (hasHeaders ? fallbackProxy(s.url, s.headers) : '');
           if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
           return {
             url: proxied || s.url,
@@ -1970,9 +2065,10 @@
       if (seen.language && s.marks && !languagesOf(s.marks).length) s.marks.language = seen.language;
       if (!heightOf(s) && seen.height) s.quality = `${Math.min(seen.height, realSizes()[hostOf(s.directUrl)] || Infinity)}p`;
     };
-    // Which of these also play straight from their own host? A film is 2 to 5 GB, and the free host Kari runs on sends
-    // 5 GB a month before it is switched off. So Kari only passes on what a browser can't get otherwise.
+    // Probe straight host URLs only when Kari's proxy is disabled ('none') so browsers stay proxy-first
+    // and avoid hitting upstream hosts directly with WARP IPs or missing Referer/Sec-Fetch-Site headers.
     async function straighten(streams) {
+      if (kariVideo !== 'none') return;
       const all = streams.filter(s => s.straight).map(async s => {
         const address = s.straight;
         s.straight = ''; // one look is enough
@@ -1981,7 +2077,7 @@
         Object.assign(s, { directUrl: address, hasReferer: false });
         learn(s, seen);
       });
-      await Promise.race([Promise.all(all), pause(kariVideo === 'none' ? 4000 : 1500)]);
+      await Promise.race([Promise.all(all), pause(4000)]);
     }
     const savedQuality = () => { try { return localStorage.getItem(QUALITY_KEY) || ''; } catch { return ''; } };
     const remember = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {} };
@@ -2013,8 +2109,10 @@
       let startAt = 0;               // the second to go on from
       let art = null;
 
-      const alive = s => s.isM3U8 && !dead.has(s.url) && !isBlocked(s);
-      const add = sources => { const known = new Set(links.map(s => s.url)); links = [...links, ...sources.filter(s => !known.has(s.url))]; };
+      const streamKey = s => s.url || s.directUrl || s.straight || '';
+      const playableInBrowser = s => Boolean((s.directUrl && !s.hasReferer) || s.url || s.straight || s.directUrl);
+      const alive = s => s.isM3U8 && playableInBrowser(s) && !dead.has(streamKey(s)) && !isBlocked(s);
+      const add = sources => { const known = new Set(links.map(streamKey)); links = [...links, ...sources.filter(s => !known.has(streamKey(s)))]; };
       const say = text => { if (art && !signal.aborted) art.notice.show = text; };
 
       // Looks at the start of a few streams at once: do they play, and what are those in that don't say it?
@@ -2024,14 +2122,14 @@
         const all = streams.filter(s => !s.plays).map(async s => {
           const seen = await look(s.url, within(4000));
           if (!waiting) return;
-          if (seen.plays) learn(s, seen); else dead.add(s.url);
+          if (seen.plays) learn(s, seen); else dead.add(streamKey(s));
         });
         await Promise.race([Promise.all(all), pause(3000)]);
         waiting = false;
         return streams.filter(alive);
       }
 
-      // VidRift's answer. Its best stream starts at once if it is surely right; otherwise a few are looked at first.
+      // VidRift's answer. Its best stream starts at once if it is surely right (after a quick clip/liveness probe for unchecked ones).
       async function quick() {
         if (!(Number(wanted.tmdbId) > 0)) return null;
         const data = await askVidRift(query);
@@ -2040,12 +2138,30 @@
         const right = !chosenLanguage() && languageCode(cfg.language) === 'en' ? 2 : 1;
         const sure = data.sources.filter(s => alive(s) && heightOf(s) > 0 && rankOf(s) < right);
         // Small ones only stand behind a larger one: perhaps there is something better among those without a mark
-        return sure.some(s => languageTier(s, savedQuality()) < right) ? { ...data, sources: sure } : others(data);
+        if (sure.some(s => languageTier(s, savedQuality()) < right)) {
+          const unchecked = sure.filter(s => !s.plays && s.url).slice(0, 4);
+          if (unchecked.length) {
+            let waiting = true;
+            const probes = unchecked.map(async s => {
+              const seen = await look(s.url, within(2500));
+              if (!waiting) return;
+              if (seen.plays) learn(s, seen);
+              else dead.add(streamKey(s));
+            });
+            await Promise.race([Promise.all(probes), pause(1800)]);
+            waiting = false;
+          }
+          const verified = sure.filter(alive);
+          if (verified.some(s => languageTier(s, savedQuality()) < right)) {
+            return { ...data, sources: verified };
+          }
+        }
+        return others(data);
       }
       // English instead of the title's own language will do, and so will a language that nobody knows: see improve().
       // But when the viewer has chosen a language, nothing else will.
       async function others(data) {
-        const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3).sort((a, b) => isFree(b) - isFree(a)).slice(0, 5));
+        const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3).sort((a, b) => (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url))).slice(0, 5));
         const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
         const best = Math.min(...good.map(rankOf));
         return good.length ? { ...data, sources: good.filter(s => rankOf(s) === best || rankOf(s) < 2) } : null;
@@ -2091,7 +2207,7 @@
       }
 
       function start(data, at = resumeAt()) {
-        const sources = data.sources.filter(s => !dead.has(s.url) && !isBlocked(s));
+        const sources = data.sources.filter(s => playableInBrowser(s) && !dead.has(streamKey(s)) && !isBlocked(s));
         if (!sources.length) {
           quickAnswers.delete(query);
           data.failed?.();
@@ -2170,7 +2286,7 @@
 
       // The same moment of the film from another stream. If none of these plays, the one before comes back.
       function change(streams, undo) {
-        const others = streams.filter(s => s !== now).sort((a, b) => rankOf(a) - rankOf(b) || isFree(b) - isFree(a));
+        const others = streams.filter(s => s !== now).sort((a, b) => rankOf(a) - rankOf(b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)));
         const best = pickBySize(others, savedQuality());
         if (!best || !art) {
           undo?.();
@@ -2454,7 +2570,9 @@
         const path = pCfg.path.replace('{id}', encodeURIComponent(pCfg.id)).replace('{s}', sn).replace('{e}', ep).split('?')[0];
         return buildPStreamEmbedUrl(path, t, null);
       }
-      const pCfg = (cfg.players && cfg.players[domain]) || { id: cfg.id, path: cfg.path, events: domain.includes('vidy') };
+      const domainLower = String(domain || '').toLowerCase();
+      const isVidyDomain = domainLower === 'vidy.st' || domainLower.endsWith('.vidy.st');
+      const pCfg = (cfg.players && cfg.players[domain]) || { id: cfg.id, path: cfg.path, events: isVidyDomain, startParam: isVidyDomain ? 'progress' : null };
       const u = new URL(`https://${domain}` + pCfg.path
         .replace('{id}', encodeURIComponent(pCfg.id)).replace('{s}', sn).replace('{e}', ep));
       if (pCfg.startParam) {
@@ -2478,14 +2596,12 @@
     const animeBackupPill = document.getElementById('btn-anime-backup');
     if (animeBackupPill) {
       animeBackupPill.addEventListener('click', () => {
-        if (animeProvider === 'vidy') animeProvider = 'pstream';
-        else if (animeProvider === 'pstream') animeProvider = 'auto';
-        else if (animeServerSel) {
+        if (animeServerSel && animeServerSel.options.length) {
           const opts = [...animeServerSel.options];
           const idx = opts.findIndex(o => o.value === animeProvider);
-          animeProvider = opts[(idx + 1) % opts.length]?.value || 'auto';
+          animeProvider = opts[(idx + 1) % opts.length].value;
         } else {
-          animeProvider = 'auto';
+          animeProvider = animeProvider === 'vidy' ? 'pstream' : (animeProvider === 'pstream' ? 'auto' : 'vidy');
         }
         try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
         if (animeServerSel) animeServerSel.value = animeProvider;
@@ -2654,10 +2770,11 @@
             opt.textContent = p.id === data.provider ? `${p.label} ★` : p.label;
             animeServerSel.append(opt);
           });
-          animeServerSel.value = keepAuto ? 'auto' : (data.provider || 'auto');
+          const nextSel = keepAuto ? 'auto' : (data.provider || 'auto');
+          animeServerSel.value = [...animeServerSel.options].some(o => o.value === nextSel) ? nextSel : 'auto';
         }
 
-        const sources = data.sources.filter(s => !isBlocked(s));
+        const sources = data.sources.filter(s => (s.url || s.directUrl) && !isBlocked(s));
         if (!sources.length) throw new Error(USED_UP);
         const primary = pickPreferredSource(sources);
         const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
@@ -2765,12 +2882,14 @@
       }
       const u = url();
       if (pipWin && !pipFrame) { try { pipWin.location.href = u; } catch {} return; } // plain pop-up
-      let f = frame();
+      const f = frame();
       if (!f) return;
-      f = applyAdSandbox(f, u);
-      if (pipFrame && f !== pipFrame) pipFrame = f;
-      f.referrerPolicy = u.includes('embed.pstream.cfd') ? 'strict-origin' : 'no-referrer'; // the site's name only: the address can hold a party code
-      if (force || f.src !== u) go(f, u);
+      if (force || f.src !== u) {
+        go(f, u);
+      } else {
+        const updated = applyAdSandbox(f, u, { assignSrc: true, referrerPolicy: referrerPolicyFor(u) });
+        if (pipFrame && updated !== f) pipFrame = updated;
+      }
     };
 
     // Playback events posted by Vidy / P-Stream players. Only trust our own iframe.
@@ -3020,17 +3139,19 @@
         } catch { pipWin = null; }
       }
       if (pipWin) {
+        installWindowShield(pipWin);
         const d = pipWin.document;
         d.title = cfg.title || 'CineBase';
         const style = d.createElement('style');
         style.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}';
         d.head.append(style);
         const curFrame = mainIframe();
+        const rp = referrerPolicyFor(u);
         pipFrame = d.createElement('iframe');
-        for (const a of ['allow', 'referrerpolicy', 'allowfullscreen', 'title']) {
+        for (const a of ['allow', 'allowfullscreen', 'title']) {
           if (curFrame?.hasAttribute(a)) pipFrame.setAttribute(a, curFrame.getAttribute(a));
         }
-        pipFrame = applyAdSandbox(pipFrame, u);
+        pipFrame = applyAdSandbox(pipFrame, u, { referrerPolicy: rp });
         pipFrame.src = u;
         d.body.append(pipFrame);
         pipWin.addEventListener('message', onPlayerMessage); // the player now reports to the pop-out window
@@ -3046,6 +3167,7 @@
       player.classList.add('popped');
       popped.hidden = false;
       popLabel.textContent = 'Bring back';
+      syncAllowAdsHint(u);
     }
 
     if (popBtn && mainIframe()) popBtn.addEventListener('click', popOut);

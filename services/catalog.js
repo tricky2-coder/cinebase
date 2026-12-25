@@ -272,7 +272,7 @@ async function suggest(q) {
 function playerOptions(player) {
   if (!player) return [];
   const fill = (tpl, id) => tpl.replace('{id}', encodeURIComponent(id));
-  return (player.options || []).map(o => {
+  const mapped = (player.options || []).map(o => {
     if (o.domain === 'artplayer') return { key: 'direct', label: 'Direct (Auto)', kind: 'direct', id: o.id };
     return {
       key: o.domain,
@@ -283,7 +283,11 @@ function playerOptions(player) {
       urlTemplate: `https://${o.domain}${fill(o.path || '', o.id)}`,
       startParam: o.startParam || null
     };
-  }).concat(player.isAnime ? [{ key: 'direct', label: 'Direct (Auto)', kind: 'direct', id: player.cfg?.id || null }] : []);
+  });
+  const hasDirect = mapped.some(o => o.kind === 'direct');
+  return player.isAnime && !hasDirect
+    ? mapped.concat([{ key: 'direct', label: 'Direct (Auto)', kind: 'direct', id: player.cfg?.id || null }])
+    : mapped;
 }
 
 // ---------------------------------------------------------------- EPISODES / PEOPLE

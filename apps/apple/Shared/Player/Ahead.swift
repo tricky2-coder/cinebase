@@ -70,9 +70,25 @@ extension TitlePage {
         return (season(ofEpisode: e, given: p?.s ?? first?.n ?? 1), e)
     }
 
-    func streams(_ season: Int, _ episode: Int, dub: Bool) -> Ahead.Question {
+    func streams(
+        _ season: Int,
+        _ episode: Int,
+        dub: Bool,
+        quality: String? = nil,
+        audioLang: String? = nil,
+        subLang: String? = nil
+    ) -> Ahead.Question {
         var q = ["title": card.title, "type": card.isSeries || isSeries ? "Series" : "Movie"]
         q["year"] = card.year; q["tmdbId"] = tmdbID
+        if let quality = quality?.trimmingCharacters(in: .whitespacesAndNewlines), !quality.isEmpty, quality.lowercased() != "auto" {
+            q["quality"] = quality
+        }
+        if let audioLang = audioLang?.trimmingCharacters(in: .whitespacesAndNewlines), !audioLang.isEmpty {
+            q["audioLang"] = audioLang
+        }
+        if let subLang = subLang?.trimmingCharacters(in: .whitespacesAndNewlines), !subLang.isEmpty {
+            q["subLang"] = subLang
+        }
         if let anime = anilistID {
             q["audio"] = dub ? "dub" : "sub"
             return .init(path: "streams/anime/\(anime)/\(episode)", query: q)
@@ -81,10 +97,28 @@ extension TitlePage {
         return .init(path: "streams/media", query: q)
     }
     /// The same from all sources together, for titles the quick one doesn't know. Nil for anime, where they are few and always asked
-    func allStreams(_ season: Int, _ episode: Int) -> Ahead.Question? {
+    func allStreams(
+        _ season: Int,
+        _ episode: Int,
+        dub: Bool = false,
+        quality: String? = nil,
+        audioLang: String? = nil,
+        subLang: String? = nil
+    ) -> Ahead.Question? {
         guard anilistID == nil else { return nil }
-        let q = streams(season, episode, dub: false)
+        let q = streams(season, episode, dub: dub, quality: quality, audioLang: audioLang, subLang: subLang)
         return .init(path: q.path, query: q.query.merging(["all": "1"]) { $1 }, patience: 65)
+    }
+    func findSubtitles(_ season: Int, _ episode: Int, lang: String = "en") async throws -> SubtitlesResponse {
+        let mode = card.isAnime ? "anime" : (card.isSeries || isSeries ? "tv" : "movies")
+        return try await API.shared.findSubtitles(
+            mode: mode,
+            title: card.title,
+            tmdbId: tmdbID,
+            season: mode == "tv" ? season : nil,
+            episode: mode == "movies" ? nil : episode,
+            lang: lang
+        )
     }
 }
 

@@ -342,13 +342,50 @@ struct OptionsButton: UIViewRepresentable {
 
     static func menu(_ m: PlayerModel) -> [UIMenuElement] {
         var out: [UIMenuElement] = []
-        if !m.subtitles.isEmpty {
-            let off = UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }
-            out.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: [off] + m.subtitles.map { s in UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) } }))
+        var subtitleItems: [UIMenuElement] = [
+            UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }
+        ]
+        subtitleItems += m.subtitles.map { s in
+            UIAction(title: s.name, subtitle: s.providerName, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) }
         }
-        if m.tracks.count > 1 {
+        var findItems: [UIMenuElement] = [
+            UIAction(
+                title: m.isFindingSubtitles ? "Finding subtitles…" : "Find online subtitles",
+                image: UIImage(systemName: "magnifyingglass"),
+                attributes: m.isFindingSubtitles ? .disabled : []
+            ) { _ in m.findOnlineSubtitles() }
+        ]
+        if let status = m.subtitleStatus {
+            findItems.append(UIAction(title: status, attributes: .disabled) { _ in })
+        }
+        subtitleItems.append(UIMenu(options: .displayInline, children: findItems))
+        out.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: subtitleItems))
+
+        let hasEmbeddedTracks = m.tracks.count > 1
+        let embeddedCodes = Set(hasEmbeddedTracks ? m.tracks.compactMap(\.code) : [])
+        let extraServerAudio = hasEmbeddedTracks
+            ? m.serverAudioChoices.filter { !embeddedCodes.contains($0.code) }
+            : m.serverAudioChoices
+        if hasEmbeddedTracks || m.serverAudioChoices.count > 1 {
+            var soundItems: [UIMenuElement] = []
             let now = m.track?.option
-            out.append(UIMenu(title: "Sound", image: UIImage(systemName: "waveform"), children: m.tracks.map { t in UIAction(title: t.name, state: t.option == now ? .on : .off) { _ in m.choose(t) } }))
+            let embeddedActions = hasEmbeddedTracks ? m.tracks.map { t in
+                UIAction(title: t.name, state: t.option == now ? .on : .off) { _ in m.choose(t) }
+            } : []
+            let serverActive = m.activeServerAudioCode
+            let serverActions = extraServerAudio.map { choice in
+                let isSelected = (!hasEmbeddedTracks || now == nil) && choice.code == serverActive
+                return UIAction(title: choice.label, state: isSelected ? .on : .off) { _ in m.switchServerAudio(choice.code) }
+            }
+            if !embeddedActions.isEmpty && !serverActions.isEmpty {
+                soundItems.append(UIMenu(title: "In this stream", options: .displayInline, children: embeddedActions))
+                soundItems.append(UIMenu(title: "Other sources", options: .displayInline, children: serverActions))
+            } else {
+                soundItems = embeddedActions + serverActions
+            }
+            if !soundItems.isEmpty {
+                out.append(UIMenu(title: "Sound", image: UIImage(systemName: "waveform"), children: soundItems))
+            }
         }
         if m.page?.card.isAnime == true {
             let sub = UIAction(title: "Sub", state: m.isDub ? .off : .on) { _ in m.switchAudio(dub: false) }
@@ -356,7 +393,8 @@ struct OptionsButton: UIViewRepresentable {
             out.append(UIMenu(title: "Audio", image: UIImage(systemName: "speaker.wave.2"), children: [sub, dub]))
         }
         if m.qualities.count > 1 {
-            out.append(UIMenu(title: "Quality", image: UIImage(systemName: "sparkles.tv"), children: m.qualities.map { q in UIAction(title: q, state: q == m.link?.quality ? .on : .off) { _ in m.change(to: q) } }))
+            let activeQ = m.activeQuality
+            out.append(UIMenu(title: "Quality", image: UIImage(systemName: "sparkles.tv"), children: m.qualities.map { q in UIAction(title: q, state: q == activeQ ? .on : .off) { _ in m.change(to: q) } }))
         }
         if m.party.isOn {
             let who = UIAction(title: m.party.people.map(\.name).formatted(), attributes: .disabled) { _ in }

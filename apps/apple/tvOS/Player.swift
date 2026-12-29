@@ -13,7 +13,25 @@ struct PlayerScreen: View {
             Color.black.ignoresSafeArea()
             if let model {
                 switch model.phase {
-                case .app: SystemPlayer(model: model, skip: model.skip, countdown: model.countdown, party: model.party.isOn, people: model.party.people.count, tracks: model.tracks.count, activeTrack: model.track?.name, qualities: model.qualities, activeQuality: model.link?.quality).ignoresSafeArea()
+                case .app:
+                    SystemPlayer(
+                        model: model,
+                        skip: model.skip,
+                        countdown: model.countdown,
+                        party: model.party.isOn,
+                        people: model.party.people.count,
+                        tracks: model.tracks.count,
+                        activeTrack: model.track?.name,
+                        serverAudio: model.serverAudioChoices,
+                        activeServerAudio: model.activeServerAudioCode,
+                        isDub: model.isDub,
+                        subtitles: model.subtitles,
+                        activeSubtitle: model.subtitle?.url,
+                        findingSubtitles: model.isFindingSubtitles,
+                        subtitleStatus: model.subtitleStatus,
+                        qualities: model.qualities,
+                        activeQuality: model.activeQuality
+                    ).ignoresSafeArea()
                 case .finding, .web:
                     VStack(spacing: 30) { ProgressView(); Text(model.title).font(.title3.weight(.semibold)); Text(model.asksAll ? "Asking all sources. This can take up to a minute." : (model.subtitleLine ?? "Looking for the best stream")).foregroundStyle(Color.muted) }
                 case .failed(let why):
@@ -39,6 +57,7 @@ struct PlayerScreen: View {
                 }
             }
         }
+        .overlay(alignment: .bottom) { ToastView().allowsHitTesting(false) }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true; if model == nil { let m = PlayerModel(request, preferences: preferences, session: session); model = m; m.start() } }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false; model?.stop() }
         .accessibilityIdentifier("player")
@@ -69,8 +88,15 @@ struct SystemPlayer: UIViewControllerRepresentable {
     let people: Int
     let tracks: Int
     let activeTrack: String?
+    let serverAudio: [PlayerModel.AudioChoice]
+    let activeServerAudio: String?
+    let isDub: Bool
+    let subtitles: [Streams.Subtitle]
+    let activeSubtitle: String?
+    let findingSubtitles: Bool
+    let subtitleStatus: String?
     let qualities: [String]
-    let activeQuality: String?
+    let activeQuality: String
 
     func makeUIViewController(context: Context) -> AVPlayerViewController { let c = AVPlayerViewController(); c.player = model.player; return c }
     func updateUIViewController(_ c: AVPlayerViewController, context: Context) {
@@ -80,18 +106,61 @@ struct SystemPlayer: UIViewControllerRepresentable {
         } else if let s = skip { c.contextualActions = [UIAction(title: s.type == "outro" && m.next != nil ? "Next episode" : s.label, image: UIImage(systemName: "forward.end")) { _ in m.jump(over: s) }] }
         else { c.contextualActions = [] }
         var items: [UIMenuElement] = []
-        if !m.subtitles.isEmpty {
-            items.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), options: .singleSelection, children:
-                [UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }] + m.subtitles.map { s in UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) } }))
+        var subtitleItems: [UIMenuElement] = [
+            UIAction(title: "Off", state: m.subtitle == nil ? .on : .off) { _ in m.choose(nil) }
+        ]
+        subtitleItems += m.subtitles.map { s in
+            UIAction(title: s.name, state: s == m.subtitle ? .on : .off) { _ in m.choose(s) }
         }
-        if m.tracks.count > 1 {
+        var findItems: [UIMenuElement] = [
+            UIAction(
+                title: m.isFindingSubtitles ? "Finding subtitles…" : "Find online subtitles",
+                image: UIImage(systemName: "magnifyingglass"),
+                attributes: m.isFindingSubtitles ? .disabled : []
+            ) { _ in m.findOnlineSubtitles() }
+        ]
+        if let status = m.subtitleStatus {
+            findItems.append(UIAction(title: status, attributes: .disabled) { _ in })
+        }
+        subtitleItems.append(UIMenu(options: .displayInline, children: findItems))
+        items.append(UIMenu(title: "Subtitles", image: UIImage(systemName: "captions.bubble"), children: subtitleItems))
+
+        let hasEmbeddedTracks = m.tracks.count > 1
+        let embeddedCodes = Set(hasEmbeddedTracks ? m.tracks.compactMap(\.code) : [])
+        let extraServerAudio = hasEmbeddedTracks
+            ? m.serverAudioChoices.filter { !embeddedCodes.contains($0.code) }
+            : m.serverAudioChoices
+        if hasEmbeddedTracks || m.serverAudioChoices.count > 1 {
+            var soundItems: [UIMenuElement] = []
             let now = m.track?.option
-            items.append(UIMenu(title: "Sound", image: UIImage(systemName: "waveform"), options: .singleSelection, children:
-                m.tracks.map { t in UIAction(title: t.name, state: t.option == now ? .on : .off) { _ in m.choose(t) } }))
+            let embeddedActions = hasEmbeddedTracks ? m.tracks.map { t in
+                UIAction(title: t.name, state: t.option == now ? .on : .off) { _ in m.choose(t) }
+            } : []
+            let serverActive = m.activeServerAudioCode
+            let serverActions = extraServerAudio.map { choice in
+                let isSelected = (!hasEmbeddedTracks || now == nil) && choice.code == serverActive
+                return UIAction(title: choice.label, state: isSelected ? .on : .off) { _ in m.switchServerAudio(choice.code) }
+            }
+            if !embeddedActions.isEmpty && !serverActions.isEmpty {
+                soundItems.append(UIMenu(title: "In this stream", options: .displayInline, children: embeddedActions))
+                soundItems.append(UIMenu(title: "Other sources", options: .displayInline, children: serverActions))
+                items.append(UIMenu(title: "Sound", image: UIImage(systemName: "waveform"), children: soundItems))
+            } else {
+                soundItems = embeddedActions + serverActions
+                if !soundItems.isEmpty {
+                    items.append(UIMenu(title: "Sound", image: UIImage(systemName: "waveform"), options: .singleSelection, children: soundItems))
+                }
+            }
+        }
+        if m.page?.card.isAnime == true {
+            let sub = UIAction(title: "Sub", state: m.isDub ? .off : .on) { _ in m.switchAudio(dub: false) }
+            let dub = UIAction(title: "Dub", state: m.isDub ? .on : .off) { _ in m.switchAudio(dub: true) }
+            items.append(UIMenu(title: "Audio", image: UIImage(systemName: "speaker.wave.2"), options: .singleSelection, children: [sub, dub]))
         }
         if m.qualities.count > 1 {
+            let activeQ = m.activeQuality
             items.append(UIMenu(title: "Quality", image: UIImage(systemName: "sparkles.tv"), options: .singleSelection, children:
-                m.qualities.map { q in UIAction(title: q, state: q == m.link?.quality ? .on : .off) { _ in m.change(to: q) } }))
+                m.qualities.map { q in UIAction(title: q, state: q == activeQ ? .on : .off) { _ in m.change(to: q) } }))
         }
         if m.party.isOn {
             let who = UIAction(title: m.party.people.map(\.name).formatted(), attributes: .disabled) { _ in }

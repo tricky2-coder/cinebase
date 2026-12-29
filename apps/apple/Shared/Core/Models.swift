@@ -399,15 +399,33 @@ struct Markers: Decodable, Sendable {
 
 struct Streams: Decodable, Sendable {
     struct Source: Decodable, Hashable, Sendable {
+        struct Marks: Decodable, Hashable, Sendable {
+            let preferredAudio: String?
+            let language: String?
+            let audioLabel: String?
+            init(from decoder: Decoder) throws {
+                let f = try Fields(decoder)
+                preferredAudio = f.text("preferredAudio")
+                language = f.text("language")
+                audioLabel = f.text("audioLabel")
+            }
+        }
         let url: String, direct: String?, needsProxy: Bool, label: String
+        let isM3U8: Bool
         /// "1080p", or nil when nobody said
         let quality: String?
+        let language: String?
+        let audioLabel: String?
+        let preferredAudio: String?
+        let audio: String?
+        let marks: Marks?
         /// The same stream at its own host, and the headers that host wants to see. Without it the video goes through a small
         /// server, which is slower and may only pass on a few films a month
         let own: String?, headers: [String: String]
         init(from decoder: Decoder) throws {
             let f = try Fields(decoder)
             url = f.text("url") ?? ""; direct = f.text("directUrl"); needsProxy = f.flag("hasReferer")
+            isM3U8 = f.flag("isM3U8")
             label = f.text("label") ?? f.text("quality") ?? "Auto"
             quality = f.text("quality").flatMap { raw in
                 let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -415,6 +433,11 @@ struct Streams: Decodable, Sendable {
                 let lower = trimmed.lowercased()
                 return lower == "4k" || lower == "uhd" ? "4K" : lower
             }
+            language = f.text("language")
+            audioLabel = f.text("audioLabel")
+            preferredAudio = f.text("preferredAudio")
+            audio = f.text("audio")
+            marks = f.object("marks", as: Marks.self)
             let at: Own? = f.object("withHeaders")
             own = at?.url; headers = at?.headers ?? [:]
             guard !url.isEmpty else { throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "No address")) }
@@ -423,11 +446,34 @@ struct Streams: Decodable, Sendable {
     private struct Own: Decodable { let url: String, headers: [String: String] }
     struct Subtitle: Decodable, Hashable, Identifiable, Sendable {
         let url: String, name: String, isDefault: Bool
+        let code: String?, label: String?, providerName: String?
         var id: String { url }
-        init(from decoder: Decoder) throws { let f = try Fields(decoder); url = f.text("url") ?? ""; name = f.text("label") ?? f.text("lang") ?? "Subtitles"; isDefault = f.flag("default") }
+        init(from decoder: Decoder) throws {
+            let f = try Fields(decoder)
+            url = f.text("url") ?? ""
+            let rawLabel = f.text("label")
+            let rawLang = f.text("lang")
+            label = rawLabel
+            code = f.text("code")
+            providerName = f.text("providerName")
+            name = rawLabel ?? rawLang ?? "Subtitles"
+            isDefault = f.flag("default")
+        }
     }
     let sources: [Source], subtitles: [Subtitle]
     init(from decoder: Decoder) throws { let f = try Fields(decoder); sources = f.list("sources"); subtitles = f.list("subtitles", of: Subtitle.self).filter { !$0.url.isEmpty }.unique() }
+}
+
+struct SubtitlesResponse: Decodable, Sendable {
+    let configured: Bool
+    let lang: String
+    let subtitles: [Streams.Subtitle]
+    init(from decoder: Decoder) throws {
+        let f = try Fields(decoder)
+        configured = f.flag("configured")
+        lang = f.text("lang") ?? "en"
+        subtitles = f.list("subtitles", of: Streams.Subtitle.self).filter { !$0.url.isEmpty }.unique()
+    }
 }
 
 // MARK: - People

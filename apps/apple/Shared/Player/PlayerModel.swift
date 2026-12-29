@@ -22,9 +22,19 @@ struct PlayRequest: Identifiable, Equatable {
 @MainActor @Observable
 final class PlayerModel {
     enum Phase: Equatable { case finding, app, web(URL), failed(String) }
-    struct Link: Equatable { let url: URL, quality: String?, headers: [String: String], label: String }
+    struct Link: Equatable {
+        let url: URL, quality: String?, headers: [String: String], label: String
+        var audioCode: String? = nil, audioLabel: String? = nil, preferredAudio: String? = nil, audioDisplay: String? = nil
+    }
     /// One of the languages inside a link
     struct Track { let option: AVMediaSelectionOption, name: String, code: String? }
+    /// One of the audio languages offered by backend-tagged stream sources
+    struct AudioChoice: Equatable, Identifiable {
+        let code: String
+        let label: String
+        var id: String { code }
+    }
+    private static let qualityKey = "preferredQuality"
 
     private(set) var phase = Phase.finding
     private(set) var page: TitlePage?
@@ -33,7 +43,10 @@ final class PlayerModel {
     private(set) var episodeName: String?
     private(set) var subtitles: [Streams.Subtitle] = []
     private(set) var subtitle: Streams.Subtitle?
+    private(set) var subtitleStatus: String?
+    private(set) var isFindingSubtitles = false
     private(set) var line: String?
+    private(set) var preferredQuality: String?
     private(set) var skip: Marker?
     /// Seconds until the next episode starts by itself
     private(set) var countdown: Int?
@@ -89,10 +102,14 @@ final class PlayerModel {
     @ObservationIgnored private var heard: String?
     @ObservationIgnored private var askedForNext = false
     @ObservationIgnored private var didSave = false
+    @ObservationIgnored private var subtitleSearchTask: Task<Void, Never>?
+    @ObservationIgnored private var subtitleSearchID: UUID?
 
     init(_ request: PlayRequest, preferences: Preferences, session: Session) {
         self.request = request; self.preferences = preferences; self.session = session
         page = request.title
+        let savedQuality = UserDefaults.standard.string(forKey: Self.qualityKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        preferredQuality = (savedQuality?.isEmpty == false && savedQuality?.lowercased() != "auto") ? savedQuality : nil
         #if DEBUG
         if Frames.isOn { player.isMuted = true } // a real iPad may lie next to somebody who sleeps
         #endif
@@ -139,7 +156,7 @@ final class PlayerModel {
     }
 
     func stop() {
-        work?.cancel(); counting?.cancel(); looking?.cancel(); further?.cancel(); mending = nil
+        work?.cancel(); counting?.cancel(); looking?.cancel(); further?.cancel(); subtitleSearchTask?.cancel(); subtitleSearchTask = nil; subtitleSearchID = nil; isFindingSubtitles = false; mending = nil
         party.leave()
         save(force: true)
         player.pause()
@@ -169,7 +186,7 @@ final class PlayerModel {
     func retry() { work?.cancel(); work = Task { await find(from: position, again: true) } }
     /// Ask all stream sources (`?all=1`) on demand for movies and series
     func tryAllSources() {
-        guard !fromAll, page?.allStreams(season, episode) != nil else { return }
+        guard !fromAll, page?.allStreams(season, episode, dub: preferences.dub) != nil else { return }
         save(force: true)
         counting?.cancel(); countdown = nil
         work?.cancel()
@@ -183,6 +200,9 @@ final class PlayerModel {
     func switchAudio(dub: Bool) {
         guard let page, page.card.isAnime, preferences.dub != dub else { return }
         preferences.dub = dub
+        if let existing = Sound.chosen(page.card.href), (dub && existing == "ja") || (!dub && existing == "en") {
+            Sound.choose(dub ? "en" : "ja", for: page.card.href)
+        }
         save(force: true)
         let at = position
         #if !os(tvOS)
@@ -199,7 +219,8 @@ final class PlayerModel {
     /// inApp: somebody asked for the app's own player
     private func find(from start: Double, inApp: Bool = false, again: Bool = false, all: Bool = false) async {
         phase = .finding
-        further?.cancel(); isReadyInApp = false; switching = nil; asksAll = all; foundAt = .distantPast; fromAll = all; spare = nil; renewedAt = .distantPast
+        further?.cancel(); subtitleSearchTask?.cancel(); subtitleSearchTask = nil; subtitleSearchID = nil; isFindingSubtitles = false; subtitleStatus = nil
+        isReadyInApp = false; switching = nil; asksAll = all; foundAt = .distantPast; fromAll = all; spare = nil; renewedAt = .distantPast
         mending = nil; stuck = nil; breaks = (-100, 0); runs = true; askedForNext = false; link = nil; activeSourceLabel = nil; links = []; group = nil; tracks = []; heard = nil
         position = start; duration = 0; lastSaved = -100; line = nil; skip = nil; markers = []; skipped = []; cues = nil; subtitle = nil; subtitles = []; episodeName = nil
         if page?.isSeries == true { Task { await nameEpisode() } }
@@ -220,7 +241,8 @@ final class PlayerModel {
             }
         } catch { why = error }
         if Task.isCancelled { return }
-        guard !fromAll, let everybody = page?.allStreams(season, episode), (why as? APIError)?.noNetwork != true else { asksAll = false; fallBack(why); return }
+        let wantedAudio = page.flatMap { Sound.chosen($0.card.href) }
+        guard !fromAll, let everybody = page?.allStreams(season, episode, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio), (why as? APIError)?.noNetwork != true else { asksAll = false; fallBack(why); return }
         #if os(tvOS)
         _ = everybody
         #else
@@ -250,8 +272,18 @@ final class PlayerModel {
     @discardableResult
     private func streams(again: Bool) async throws -> Streams {
         guard let page else { throw APIError(kind: .server, message: "This title can’t be played.") }
-        let s = season, e = episode, quick = page.streams(s, e, dub: preferences.dub)
-        let answer = try await Ahead.shared.ask(fromAll ? page.allStreams(s, e) ?? quick : quick, again: again)
+        let s = season, e = episode
+        let wantedAudio = Sound.chosen(page.card.href)
+        let quick = page.streams(s, e, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio)
+        let question = fromAll ? page.allStreams(s, e, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio) ?? quick : quick
+        let answer: Ahead.Answer
+        do {
+            answer = try await Ahead.shared.ask(question, again: again)
+        } catch let err as APIError where err.kind == .server && !err.noNetwork && (preferredQuality != nil || wantedAudio != nil) {
+            let fallbackQuick = page.streams(s, e, dub: preferences.dub)
+            let fallbackQuestion = fromAll ? page.allStreams(s, e, dub: preferences.dub) ?? fallbackQuick : fallbackQuick
+            answer = try await Ahead.shared.ask(fallbackQuestion, again: again)
+        }
         guard !Task.isCancelled, s == season, e == episode else { throw CancellationError() }
         use(answer)
         return answer.streams
@@ -261,19 +293,90 @@ final class PlayerModel {
         links = []; foundAt = answer.at
         // From its own host when that is possible, and only otherwise with a detour
         for s in answer.streams.sources {
-            if !s.needsProxy, let direct = s.direct, let u = URL(string: direct) { add(u, s.quality, label: s.label) }
-            if let own = s.own, let u = URL(string: own) { add(u, s.quality, s.headers, label: s.label) }
+            if !s.needsProxy, let direct = s.direct, let u = URL(string: direct) { add(u, s.quality, label: s.label, source: s) }
+            if let own = s.own, let u = URL(string: own) { add(u, s.quality, s.headers, label: s.label, source: s) }
             if s.own == nil || (!s.url.isEmpty && s.url != s.own) {
-                add(API.shared.url(s.url), s.quality, label: s.label)
+                add(API.shared.url(s.url), s.quality, label: s.label, source: s)
             }
+        }
+        let wantedAudio = page.flatMap { Sound.chosen($0.card.href) }
+        if wantedAudio != nil || preferredQuality != nil {
+            links = Self.prioritize(links, audioCode: wantedAudio, quality: preferredQuality)
         }
     }
 
-    private func add(_ u: URL, _ quality: String?, _ headers: [String: String] = [:], label: String = "Auto") {
-        let new = Link(url: u, quality: quality, headers: headers, label: label)
+    private func add(_ u: URL, _ quality: String?, _ headers: [String: String] = [:], label: String = "Auto", source: Streams.Source? = nil) {
+        let meta = source.map(Self.audioMetadata(for:))
+        let new = Link(
+            url: u,
+            quality: quality,
+            headers: headers,
+            label: label,
+            audioCode: meta?.code,
+            audioLabel: meta?.label,
+            preferredAudio: meta?.preferred,
+            audioDisplay: meta?.display
+        )
         // Containers AVPlayer can't open would only cost time
         guard ["http", "https"].contains(u.scheme ?? ""), !["mkv", "avi", "webm"].contains(u.pathExtension.lowercased()), !links.contains(where: { $0.url == u && $0.headers == headers }) else { return }
         links.append(new)
+    }
+
+    private static func prioritize(_ list: [Link], audioCode: String?, quality: String?) -> [Link] {
+        func score(_ l: Link) -> Int {
+            var s = 0
+            if let audioCode, l.audioCode == audioCode { s += 2 }
+            if let quality, l.quality == quality { s += 1 }
+            return s
+        }
+        return list.sorted { score($0) > score($1) }
+    }
+
+    private static func orderedForAuto(_ list: [Link]) -> [Link] {
+        guard list.first?.quality != nil else { return list }
+        return list.sorted {
+            let a = $0.quality.map(qualityRank) ?? 0
+            let b = $1.quality.map(qualityRank) ?? 0
+            return a > b
+        }
+    }
+
+    private static func sortByPreferredQuality(_ list: [Link], preferred: String?) -> [Link] {
+        if let preferred {
+            return list.sorted { ($0.quality == preferred ? 1 : 0) > ($1.quality == preferred ? 1 : 0) }
+        }
+        return orderedForAuto(list)
+    }
+
+    private static func languageCode(_ raw: String?) -> String? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        if let c = Sound.code(raw) { return c }
+        if let base = raw.split(separator: "-").first.map(String.init), base != raw {
+            return Sound.code(base)
+        }
+        if let base = raw.split(separator: "_").first.map(String.init), base != raw {
+            return Sound.code(base)
+        }
+        return nil
+    }
+
+    private static func languageName(code: String, fallback: String?) -> String {
+        if let fallback = fallback?.trimmingCharacters(in: .whitespacesAndNewlines), !fallback.isEmpty, fallback.lowercased() != code.lowercased() {
+            return fallback
+        }
+        if let localized = Locale(identifier: "en").localizedString(forLanguageCode: code), !localized.isEmpty {
+            return localized
+        }
+        return code.uppercased()
+    }
+
+    private static func audioMetadata(for s: Streams.Source) -> (code: String?, label: String?, preferred: String?, display: String?) {
+        let preferred = s.preferredAudio ?? s.marks?.preferredAudio
+        let rawLang = s.language ?? s.marks?.language
+        let rawLabel = s.audioLabel ?? s.marks?.audioLabel ?? s.audio
+        let code = languageCode(preferred) ?? languageCode(rawLang) ?? languageCode(rawLabel)
+        let display = rawLabel ?? rawLang ?? preferred
+        return (code, rawLabel, preferred, display)
     }
 
     private func openOne(of some: some Sequence<Link>, until end: Date, again: Bool = false) async -> Bool {
@@ -294,6 +397,10 @@ final class PlayerModel {
     private func load(_ l: Link, until end: Date) async -> Bool {
         let item = AVPlayerItem(asset: AVURLAsset(url: l.url, options: l.headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": l.headers]))
         item.preferredForwardBufferDuration = 30
+        if preferredQuality == nil {
+            item.preferredMaximumResolution = .zero
+            item.preferredPeakBitRate = 0
+        }
         item.externalMetadata = metadata()
         // Left running, it would start from the beginning before we are at the right place
         player.pause()
@@ -442,7 +549,11 @@ final class PlayerModel {
         if let now, preferences.skipIntros, !party.isOn, now.type != "outro", skipped.insert(now).inserted { jump(over: now) }
         if player.timeControlStatus == .playing { save() }
         // The next episode starts at once when its links are here already
-        if !askedForNext, duration > 0, duration - t < 150, let next, let page { askedForNext = true; Task { await Ahead.shared.getReady(page.streams(next.s, next.e, dub: preferences.dub), page.allStreams(next.s, next.e)) } }
+        if !askedForNext, duration > 0, duration - t < 150, let next, let page {
+            askedForNext = true
+            let wantedAudio = Sound.chosen(page.card.href)
+            Task { await Ahead.shared.getReady(page.streams(next.s, next.e, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio), page.allStreams(next.s, next.e, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio)) }
+        }
     }
 
     func jump(over m: Marker) {
@@ -503,7 +614,9 @@ final class PlayerModel {
         return links.filter { $0 != dead } + links.filter { $0 == dead }
     }
     private func renew(_ page: TitlePage) {
-        let old = foundAt, quick = page.streams(season, episode, dub: preferences.dub), q = fromAll ? page.allStreams(season, episode) ?? quick : quick
+        let old = foundAt, wantedAudio = Sound.chosen(page.card.href)
+        let quick = page.streams(season, episode, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio)
+        let q = fromAll ? page.allStreams(season, episode, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio) ?? quick : quick
         Task { if let new = try? await Ahead.shared.ask(q, again: true), old == foundAt { spare = new } }
     }
 
@@ -513,23 +626,91 @@ final class PlayerModel {
         default: return Int(q.dropLast()) ?? 0
         }
     }
-    /// The sizes there are links for, the biggest first
+    /// "Auto" followed by distinct resolution labels offered by the server, biggest first
     var qualities: [String] {
-        Set(links.compactMap(\.quality)).sorted {
+        let server = Set(links.compactMap(\.quality)).sorted {
             let a = Self.qualityRank($0), b = Self.qualityRank($1)
             return a == b ? $0 > $1 : a > b
         }
+        guard !server.isEmpty else { return [] }
+        return ["Auto"] + server
     }
-    /// Chosen by hand. If none of that size works, the film goes on as it was
+    var activeQuality: String {
+        if let q = preferredQuality, qualities.contains(q) { return q }
+        return "Auto"
+    }
+    /// Chosen by hand. "Auto" clears bitrate/resolution limits and picks the default highest reliable link;
+    /// otherwise switches to a matching quality link at the current position and persists the choice.
     func change(to quality: String) {
-        guard phase == .app, !isMending, link?.quality != quality else { return }
-        let before = link, wanted = links.filter { $0.quality == quality }
+        guard phase == .app, !isMending else { return }
+        let isAuto = quality.lowercased() == "auto"
+        if isAuto {
+            guard activeQuality != "Auto" || preferredQuality != nil else { return }
+            let previousPreferred = preferredQuality
+            preferredQuality = nil
+            UserDefaults.standard.removeObject(forKey: Self.qualityKey)
+            if let item = player.currentItem {
+                item.preferredMaximumResolution = .zero
+                item.preferredPeakBitRate = 0
+            }
+            let current = player.currentTime().seconds
+            if current.isFinite, current > 1 { position = current }
+            let before = link
+            let best = Self.orderedForAuto(links)
+            if previousPreferred == nil || (best.first != nil && best.first != link && Set(links.compactMap(\.quality)).count > 1) {
+                guard let top = best.first, top != link else { return }
+                runs = player.timeControlStatus != .paused
+                mending = UUID()
+                work?.cancel()
+                work = Task {
+                    if await openOne(of: best.prefix(4), until: .now + 20, again: true) { return }
+                    if Task.isCancelled { return }
+                    if let before, await open(before, until: .now + 15, again: true) { return }
+                    if !Task.isCancelled { fallBack() }
+                }
+                return
+            }
+            runs = player.timeControlStatus != .paused
+            let me = UUID()
+            mending = me
+            work?.cancel()
+            work = Task {
+                let refetched = (try? await streams(again: true)) != nil
+                if Task.isCancelled { return }
+                let candidates = Self.orderedForAuto(links)
+                if refetched, let top = candidates.first, top != before {
+                    if await openOne(of: candidates.prefix(4), until: .now + 20, again: true) { return }
+                    if Task.isCancelled { return }
+                    if let before, await open(before, until: .now + 15, again: true) { return }
+                    if !Task.isCancelled { fallBack() }
+                } else if mending == me {
+                    mending = nil
+                }
+            }
+            return
+        }
+        guard activeQuality != quality || link?.quality != quality else { return }
+        let current = player.currentTime().seconds
+        if current.isFinite, current > 1 { position = current }
+        let before = link
+        let previousPreferred = preferredQuality
+        let wanted = links.filter { $0.quality == quality }
+        guard !wanted.isEmpty else {
+            session?.toast = .init(text: "There is no working link in \(quality) right now.")
+            return
+        }
+        preferredQuality = quality
+        UserDefaults.standard.set(quality, forKey: Self.qualityKey)
+        if link?.quality == quality { return }
         runs = player.timeControlStatus != .paused
         mending = UUID()
         work?.cancel()
         work = Task {
             if await openOne(of: wanted.prefix(3), until: .now + 20, again: true) { return }
             if Task.isCancelled { return }
+            preferredQuality = previousPreferred
+            if let previousPreferred { UserDefaults.standard.set(previousPreferred, forKey: Self.qualityKey) }
+            else { UserDefaults.standard.removeObject(forKey: Self.qualityKey) }
             session?.toast = .init(text: "There is no working link in \(quality) right now.")
             if let before, await open(before, until: .now + 15, again: true) { return }
             if !Task.isCancelled { fallBack() }
@@ -537,6 +718,86 @@ final class PlayerModel {
     }
 
     // MARK: Sound
+
+    /// Distinct language codes tagged by the backend across available links
+    var serverAudioLanguages: [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for l in links {
+            guard let code = l.audioCode, seen.insert(code).inserted else { continue }
+            out.append(code)
+        }
+        return out
+    }
+    /// Human-friendly backend audio language choices derived from `links`
+    var serverAudioChoices: [AudioChoice] {
+        var seen = Set<String>()
+        var out: [AudioChoice] = []
+        for l in links {
+            guard let code = l.audioCode, seen.insert(code).inserted else { continue }
+            let label = Self.languageName(code: code, fallback: l.audioLabel ?? l.audioDisplay ?? l.preferredAudio)
+            out.append(AudioChoice(code: code, label: label))
+        }
+        return out
+    }
+    var activeServerAudioCode: String? {
+        if let code = link?.audioCode { return code }
+        if let chosen = page.flatMap({ Sound.chosen($0.card.href) }), serverAudioLanguages.contains(chosen) {
+            return chosen
+        }
+        return nil
+    }
+    /// Switch to the best matching backend-tagged audio source at the current playback time and save the choice
+    func switchServerAudio(_ code: String) {
+        let targetCode = Self.languageCode(code) ?? code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !targetCode.isEmpty, phase == .app, !isMending else { return }
+        let current = player.currentTime().seconds
+        if current.isFinite, current > 1 { position = current }
+        if link?.audioCode == targetCode {
+            if let page { Sound.choose(targetCode, for: page.card.href) }
+            preferSound()
+            heard = targetCode
+            return
+        }
+        let before = link
+        let matching = Self.sortByPreferredQuality(links.filter { $0.audioCode == targetCode }, preferred: preferredQuality)
+        runs = player.timeControlStatus != .paused
+        let me = UUID()
+        mending = me
+        work?.cancel()
+        work = Task {
+            if !matching.isEmpty {
+                if await openOne(of: matching.prefix(4), until: .now + 20, again: true) {
+                    if let page { Sound.choose(targetCode, for: page.card.href) }
+                    preferSound()
+                    heard = targetCode
+                    return
+                }
+            } else if let page {
+                let s = season, e = episode
+                let q = fromAll
+                    ? (page.allStreams(s, e, dub: preferences.dub, quality: preferredQuality, audioLang: targetCode) ?? page.streams(s, e, dub: preferences.dub, quality: preferredQuality, audioLang: targetCode))
+                    : page.streams(s, e, dub: preferences.dub, quality: preferredQuality, audioLang: targetCode)
+                let prevLinks = links, prevFoundAt = foundAt
+                if let answer = try? await Ahead.shared.ask(q, again: true), !Task.isCancelled, s == season, e == episode {
+                    use(answer)
+                    let freshMatching = Self.sortByPreferredQuality(links.filter { $0.audioCode == targetCode }, preferred: preferredQuality)
+                    if !freshMatching.isEmpty, await openOne(of: freshMatching.prefix(4), until: .now + 25, again: true) {
+                        Sound.choose(targetCode, for: page.card.href)
+                        preferSound()
+                        heard = targetCode
+                        return
+                    }
+                    links = prevLinks
+                    foundAt = prevFoundAt
+                }
+            }
+            if Task.isCancelled { return }
+            session?.toast = .init(text: "There is no working link in \(Self.languageName(code: targetCode, fallback: nil)) right now.")
+            if let before, await open(before, until: .now + 15, again: true) { return }
+            if !Task.isCancelled { fallBack() }
+        }
+    }
 
     /// The film's own language, or the one this viewer chose for it. The system would take the iPad's
     private var wantedSound: [String] {
@@ -623,6 +884,50 @@ final class PlayerModel {
         let s = season, e = episode
         let m: Markers? = try? await API.shared.get("skip", q)
         if s == season, e == episode { markers = m?.markers ?? [] }
+    }
+
+    func findOnlineSubtitles(lang: String = "en") {
+        guard let page, !isFindingSubtitles else { return }
+        let s = season, e = episode
+        let id = UUID()
+        subtitleSearchID = id
+        isFindingSubtitles = true
+        subtitleStatus = nil
+        subtitleSearchTask?.cancel()
+        subtitleSearchTask = Task {
+            defer { if subtitleSearchID == id { isFindingSubtitles = false; subtitleSearchTask = nil } }
+            do {
+                let answer = try await page.findSubtitles(s, e, lang: lang)
+                guard !Task.isCancelled, subtitleSearchID == id, s == season, e == episode else { return }
+                if !answer.configured {
+                    let msg = "Online subtitle search isn't set up"
+                    subtitleStatus = msg
+                    session?.toast = .init(text: msg)
+                    return
+                }
+                let existing = Set(subtitles.map(\.url))
+                let added = answer.subtitles.filter { !$0.url.isEmpty && !existing.contains($0.url) }
+                if added.isEmpty {
+                    let msg = "No extra subtitles found"
+                    subtitleStatus = msg
+                    session?.toast = .init(text: msg)
+                    return
+                }
+                subtitles.append(contentsOf: added)
+                let first = added[0]
+                choose(first)
+                let msg = added.count == 1 ? "Added \(first.name)" : "Added \(added.count) subtitles"
+                subtitleStatus = msg
+                session?.toast = .init(text: msg)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard subtitleSearchID == id, s == season, e == episode else { return }
+                let msg = error.localizedDescription
+                subtitleStatus = msg
+                session?.toast = .init(text: msg)
+            }
+        }
     }
 
     func choose(_ s: Streams.Subtitle?) {

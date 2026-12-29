@@ -95,6 +95,14 @@ final class API: @unchecked Sendable {
         try await call("GET", path, query: query, fresh: fresh, patience: patience)
     }
 
+    func findSubtitles(mode: String, title: String, tmdbId: String? = nil, season: Int? = nil, episode: Int? = nil, lang: String = "en") async throws -> SubtitlesResponse {
+        var q: [String: String] = ["mode": mode, "title": title, "lang": lang]
+        q["tmdbId"] = tmdbId
+        if let season { q["season"] = String(season) }
+        if let episode { q["episode"] = String(episode) }
+        return try await get("subtitles", q, fresh: true)
+    }
+
     /// Changes something and reads the answer
     func ask<T: Decodable>(_ method: String, _ path: String, _ body: [String: JSON]? = nil, query: [String: String] = [:]) async throws -> T {
         try await call(method, path, query: query, body: body)

@@ -30,7 +30,7 @@ suspend fun CineApi.savedPlace(ref: TitleRef): SavedPlace? = client.get<SavedSta
 @Serializable
 data class SkipMarker(val type: String = "intro", val start: Double = 0.0, val end: Double = 0.0) {
     val isCredits: Boolean get() = type == "outro"
-    val label: String get() = when (type) { "outro" -> "Skip credits"; "recap" -> "Skip recap"; else -> "Skip intro" }
+    val label: String get() = when (type) { "outro" -> "Skip credits"; "recap" -> "Skip recap"; "preview" -> "Skip preview"; else -> "Skip intro" }
 }
 
 @Serializable

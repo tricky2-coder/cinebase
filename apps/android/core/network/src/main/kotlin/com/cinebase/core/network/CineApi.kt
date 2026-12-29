@@ -17,6 +17,7 @@ import com.cinebase.core.model.ProgressResponse
 import com.cinebase.core.model.SearchResponse
 import com.cinebase.core.model.SignInResponse
 import com.cinebase.core.model.StreamsResponse
+import com.cinebase.core.model.SubtitlesResponse
 import com.cinebase.core.model.SwitchProfileResponse
 import com.cinebase.core.model.TitleDetail
 import com.cinebase.core.model.TitleRef
@@ -177,6 +178,8 @@ class CineApi(val client: ApiClient) {
         episode: Int?,
         all: Boolean = false,
         quality: String? = null,
+        audioLang: String? = null,
+        subLang: String? = null,
     ): StreamsResponse =
         client.get(
             "streams/media",
@@ -189,6 +192,8 @@ class CineApi(val client: ApiClient) {
                 "episode" to episode?.toString(),
                 "all" to if (all) "1" else null,
                 "quality" to quality,
+                "audioLang" to audioLang,
+                "subLang" to subLang,
             ),
         )
 
@@ -201,6 +206,8 @@ class CineApi(val client: ApiClient) {
         year: String?,
         tmdbId: String? = null,
         quality: String? = null,
+        audioLang: String? = null,
+        subLang: String? = null,
     ): StreamsResponse =
         client.get(
             "streams/anime/$anilistId/$episode",
@@ -210,6 +217,29 @@ class CineApi(val client: ApiClient) {
                 "year" to year,
                 "tmdbId" to tmdbId,
                 "quality" to quality,
+                "audioLang" to audioLang,
+                "subLang" to subLang,
+            ),
+        )
+
+    /** Online subtitle lookup. [mode] is "movies", "tv", or "anime". */
+    suspend fun subtitles(
+        mode: String,
+        title: String? = null,
+        tmdbId: String? = null,
+        season: Int? = null,
+        episode: Int? = null,
+        lang: String = "en",
+    ): SubtitlesResponse =
+        client.get(
+            "subtitles",
+            mapOf(
+                "mode" to mode,
+                "title" to title,
+                "tmdbId" to tmdbId,
+                "season" to season?.toString(),
+                "episode" to episode?.toString(),
+                "lang" to lang,
             ),
         )
 }

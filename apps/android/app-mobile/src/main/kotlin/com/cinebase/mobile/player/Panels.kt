@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -157,6 +158,7 @@ private fun Heading(text: String) = Text(text, Modifier.padding(start = 12.dp, t
 
 @Composable
 fun TracksPanel(vm: PhonePlayerViewModel) {
+    val accent = LocalCineTheme.current.accent
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
         if (vm.isAnimeTitle) {
             Heading("Version")
@@ -169,9 +171,76 @@ fun TracksPanel(vm: PhonePlayerViewModel) {
             Choice("Off", vm.texts.none { it.chosen }, { vm.choose(C.TRACK_TYPE_TEXT, null) })
             vm.texts.forEach { t -> Choice(t.label, t.chosen, { vm.choose(C.TRACK_TYPE_TEXT, t.id) }) }
         }
-        if (vm.audios.isNotEmpty()) {
-            Heading("Audio")
-            vm.audios.forEach { t -> Choice(t.label, t.chosen, { vm.choose(C.TRACK_TYPE_AUDIO, t.id) }) }
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(Corners.Panel))
+                .clickable(enabled = !vm.subtitleSearchBusy) { vm.findOnlineSubtitles() }
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .alpha(if (vm.subtitleSearchBusy) .7f else 1f),
+            Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically,
+        ) {
+            if (vm.subtitleSearchBusy) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = accent, strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Rounded.Subtitles, null, Modifier.size(22.dp), tint = accent)
+            }
+            Text(
+                if (vm.subtitleSearchBusy) "Searching online subtitles…" else "Find online subtitles",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White,
+            )
+        }
+        vm.subtitleSearchMessage?.let { msg ->
+            Text(msg, Modifier.padding(horizontal = 12.dp, vertical = 2.dp), style = MaterialTheme.typography.bodySmall, color = Tones.Muted)
+        }
+
+        Heading("Audio")
+        val hasEmbeddedMultiple = vm.audios.size > 1
+        val hasSourceMultiple = vm.sourceAudios.size >= 2
+        when {
+            hasEmbeddedMultiple -> {
+                vm.audios.forEach { t -> Choice(t.label, t.chosen, { vm.choose(C.TRACK_TYPE_AUDIO, t.id) }) }
+                if (hasSourceMultiple) {
+                    Heading("Source language")
+                    vm.sourceAudios.forEach { option ->
+                        Choice(option.label, vm.isSourceAudioSelected(option), { vm.switchSourceAudio(option) })
+                    }
+                }
+            }
+            hasSourceMultiple -> {
+                vm.sourceAudios.forEach { option ->
+                    Choice(option.label, vm.isSourceAudioSelected(option), { vm.switchSourceAudio(option) })
+                }
+            }
+            vm.audios.isNotEmpty() -> {
+                val single = vm.audios.first()
+                val label = if (single.label == "Default" || single.label.startsWith("Track ")) {
+                    vm.sourceAudios.firstOrNull()?.label ?: single.label
+                } else single.label
+                Choice(label, true, { vm.choose(C.TRACK_TYPE_AUDIO, single.id) })
+            }
+            else -> {
+                Choice(vm.sourceAudios.firstOrNull()?.label ?: "Default", true, {})
+            }
+        }
+    }
+}
+
+@Composable
+fun QualityPanel(vm: PhonePlayerViewModel) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp).padding(bottom = 16.dp)) {
+        vm.qualities.forEach { option ->
+            Choice(option.label, option.chosen, { vm.switchQuality(option) })
+        }
+        if (vm.qualities.size <= 1) {
+            Text(
+                "Adaptive quality — this stream doesn’t list separate resolutions.",
+                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = Tones.Muted,
+            )
         }
     }
 }

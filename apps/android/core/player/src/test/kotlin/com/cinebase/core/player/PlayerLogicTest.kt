@@ -287,6 +287,28 @@ class PlayerLogicTest {
     }
 
     @Test
+    fun `buildCandidates carries quality and audio metadata including marks fallbacks`() {
+        val resolve: (String?) -> String? = { if (it.isNullOrBlank()) null else "https://app.example$it" }
+        val json = """{
+            "url":"/api/v1/streams/proxy?u=hi",
+            "directUrl":"https://cdn.example/hi-1080.m3u8",
+            "isM3U8":true,
+            "quality":"1080p",
+            "audioInfo":{"languages":["hi","en"]},
+            "marks":{"preferredAudio":"hi","audioLabel":"Hindi"}
+        }"""
+        val src = CineJson.decodeFromString<StreamSource>(json)
+        val built = DirectStreamResolver.buildCandidates(src, "UA/1.0", emptyList(), resolve)
+        assertEquals(2, built.size)
+        for (item in built) {
+            assertEquals("1080p", item.quality)
+            assertEquals("Hindi", item.audioLabel)
+            assertEquals("hi", item.language)
+            assertEquals("hi", item.preferredAudio)
+        }
+    }
+
+    @Test
     fun `preview subtitles are detected and skipped by isSubtitle`() {
         assertTrue(SniffRules.isPreviewSubtitle("https://cdn.example/vtt/thumbs.vtt"))
         assertTrue(SniffRules.isPreviewSubtitle("https://cdn.example/thumbnails-0.vtt"))

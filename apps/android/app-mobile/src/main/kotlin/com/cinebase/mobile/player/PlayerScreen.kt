@@ -105,6 +105,7 @@ import kotlinx.coroutines.delay
 enum class Panel(val title: String) {
     EPISODES("Episodes"),
     TRACKS("Subtitles & audio"),
+    QUALITY("Quality"),
     SPEED("Speed"),
     SERVERS("Server"),
     PARTY("Watch party"),
@@ -252,12 +253,13 @@ fun PlayerScreen(ref: TitleRef, season: Int?, episode: Int?) {
                 when (p) {
                     Panel.EPISODES -> EpisodesPanel(vm) { s, e -> panel = null; vm.play(s, e) }
                     Panel.TRACKS -> TracksPanel(vm)
+                    Panel.QUALITY -> QualityPanel(vm)
                     Panel.SPEED -> SpeedPanel(vm)
                     Panel.SERVERS -> ServersPanel(vm) { panel = null }
                     Panel.PARTY -> PartyPanel(vm)
                 }
             }
-            val note = vm.party.notice ?: vm.party.waitingFor
+            val note = vm.notice ?: vm.party.notice ?: vm.party.waitingFor
             AnimatedVisibility(note != null, Modifier.align(Alignment.TopCenter), enter = fadeIn(Motion.normal()), exit = fadeOut(Motion.normal())) {
                 val shown = remember { mutableStateOf("") }.apply { if (note != null) value = note }
                 Text(

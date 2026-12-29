@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
@@ -144,6 +145,7 @@ fun AnimatedVisibilityScope.Controls(vm: PhonePlayerViewModel, onBack: () -> Uni
                 if (vm.detail?.isSeries == true) Labelled(Icons.Rounded.VideoLibrary, "Episodes", wide) { onPanel(Panel.EPISODES) }
                 if (vm.sources.size > 1) Labelled(Icons.Rounded.Dns, "Server", wide) { onPanel(Panel.SERVERS) }
                 Labelled(Icons.Rounded.Subtitles, "Subtitles & audio", wide) { onPanel(Panel.TRACKS) }
+                Labelled(Icons.Rounded.HighQuality, if (vm.activeQuality == "Auto") "Quality" else vm.activeQuality, wide) { onPanel(Panel.QUALITY) }
                 if (vm.next != null) Labelled(Icons.Rounded.SkipNext, "Next episode", wide) { vm.playNext() }
             }
         }

@@ -15,6 +15,10 @@ data class ResolvedStream(
     val headers: Map<String, String> = emptyMap(),
     val userAgent: String? = null,
     val subtitles: List<SubtitleTrack> = emptyList(),
+    val quality: String? = null,
+    val audioLabel: String? = null,
+    val language: String? = null,
+    val preferredAudio: String? = null,
 )
 
 data class SubtitleTrack(val url: String, val label: String?, val isDefault: Boolean)
@@ -47,6 +51,8 @@ class DirectStreamResolver(
         episode: Int?,
         all: Boolean = false,
         quality: String? = null,
+        audioLang: String? = null,
+        subLang: String? = null,
     ): List<ResolvedStream> {
         val item = detail.item
         val response = if (detail.isAnime) {
@@ -58,6 +64,8 @@ class DirectStreamResolver(
                 year = item.releaseYear,
                 tmdbId = item.tmdbId,
                 quality = quality,
+                audioLang = audioLang,
+                subLang = subLang,
             )
         } else {
             val isSeries = item.type == "Series"
@@ -71,12 +79,14 @@ class DirectStreamResolver(
                 episode = if (isSeries) episode ?: 1 else null,
                 all = all,
                 quality = quality,
+                audioLang = audioLang,
+                subLang = subLang,
             )
         }
         val subtitles = response.subtitles.mapNotNull { s ->
             if (SniffRules.isPreviewSubtitle(s.url)) return@mapNotNull null
             apiClient.resolve(s.url)?.takeUnless(SniffRules::isPreviewSubtitle)?.let {
-                SubtitleTrack(it, s.lang, s.default)
+                SubtitleTrack(it, s.label?.takeIf(String::isNotBlank) ?: s.lang, s.default)
             }
         }
         return response.sources.flatMap { s ->
@@ -103,6 +113,16 @@ class DirectStreamResolver(
             val isHls = source.isM3U8 ||
                 (direct != null && SniffRules.isHls(direct)) ||
                 (withHeaders != null && SniffRules.isHls(withHeaders.url))
+            val quality = source.quality?.takeIf { it.isNotBlank() }
+            val audioLabel = source.audioLabel?.takeIf { it.isNotBlank() }
+                ?: source.marks?.audioLabel?.takeIf { it.isNotBlank() }
+                ?: source.audio?.takeIf { it.isNotBlank() }
+                ?: source.marks?.audio?.takeIf { it.isNotBlank() }
+            val language = source.language?.takeIf { it.isNotBlank() }
+                ?: source.marks?.language?.takeIf { it.isNotBlank() }
+                ?: source.audioInfo?.languages?.firstOrNull { it.isNotBlank() }
+            val preferredAudio = source.preferredAudio?.takeIf { it.isNotBlank() }
+                ?: source.marks?.preferredAudio?.takeIf { it.isNotBlank() }
 
             val out = ArrayList<ResolvedStream>(3)
             if (direct != null) {
@@ -112,6 +132,10 @@ class DirectStreamResolver(
                     headers = emptyMap(),
                     userAgent = userAgent,
                     subtitles = subtitles,
+                    quality = quality,
+                    audioLabel = audioLabel,
+                    language = language,
+                    preferredAudio = preferredAudio,
                 )
             }
             if (withHeaders != null) {
@@ -127,6 +151,10 @@ class DirectStreamResolver(
                         headers = whHeaders,
                         userAgent = whUserAgent,
                         subtitles = subtitles,
+                        quality = quality,
+                        audioLabel = audioLabel,
+                        language = language,
+                        preferredAudio = preferredAudio,
                     )
                 }
             }
@@ -141,6 +169,10 @@ class DirectStreamResolver(
                     headers = emptyMap(),
                     userAgent = userAgent,
                     subtitles = subtitles,
+                    quality = quality,
+                    audioLabel = audioLabel,
+                    language = language,
+                    preferredAudio = preferredAudio,
                 )
             }
             return out

@@ -101,4 +101,45 @@ class PeopleParsingTest {
         assertFalse(n.notifications.first().isRead)
         assertEquals(TitleRef(TitleSource.MOVIE, "55"), n.notifications.first().titleRef)
     }
+
+    @Test
+    fun `extended stream source, subtitle and subtitles response parse leniently`() {
+        val src = CineJson.decodeFromString<StreamSource>(
+            """{
+              "url": "/api/v1/streams/proxy?u=1",
+              "directUrl": "https://cdn.example/1080.m3u8",
+              "isM3U8": true,
+              "quality": "1080p",
+              "label": "Server A",
+              "language": "hi",
+              "audioLabel": "Hindi",
+              "preferredAudio": "hi",
+              "audio": "Hindi 5.1",
+              "audioInfo": {"languages": ["hi", "en"], "track": "Hindi"},
+              "marks": {"preferredAudio": "hi", "language": "hi", "audioLabel": "Hindi", "audio": "Hindi 5.1"},
+              "extraFutureField": 42
+            }"""
+        )
+        assertEquals("Server A", src.label)
+        assertEquals("hi", src.language)
+        assertEquals("Hindi", src.audioLabel)
+        assertEquals("hi", src.preferredAudio)
+        assertEquals("Hindi 5.1", src.audio)
+        assertEquals(listOf("hi", "en"), src.audioInfo?.languages)
+        assertEquals("Hindi", src.marks?.audioLabel)
+
+        val subs = CineJson.decodeFromString<SubtitlesResponse>(
+            """{"configured":1,"lang":"en","subtitles":[{"url":"/subs/en.vtt","lang":"English","code":"en","label":"English (CC)","default":true,"providerName":"OpenSubtitles"}]}"""
+        )
+        assertTrue(subs.configured)
+        assertEquals("en", subs.lang)
+        assertEquals("en", subs.subtitles.first().code)
+        assertEquals("English (CC)", subs.subtitles.first().label)
+        assertEquals("OpenSubtitles", subs.subtitles.first().providerName)
+
+        val legacy = CineJson.decodeFromString<StreamSource>("""{"url":"/api/v1/streams/proxy?u=2"}""")
+        assertNull(legacy.label)
+        assertNull(legacy.marks)
+        assertNull(legacy.audioInfo)
+    }
 }

@@ -25,7 +25,10 @@ import com.cinebase.core.player.EpisodeRef
 import com.cinebase.core.player.PlaybackSource
 import com.cinebase.core.player.PlaybackSources
 import com.cinebase.core.player.ResolvedStream
+import com.cinebase.core.player.StreamOptions
+import com.cinebase.core.player.SubtitleTrack
 import com.cinebase.core.player.UserAgents
+import com.cinebase.core.player.mapSubtitles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,6 +68,12 @@ sealed interface Stage {
 
 data class TrackOption(val id: String, val label: String, val selected: Boolean)
 
+data class QualityOption(val id: String, val label: String, val selected: Boolean)
+
+data class ServerAudioOption(val code: String, val label: String, val selected: Boolean)
+
+data class AnimeAudioOption(val audio: String, val label: String, val selected: Boolean)
+
 data class PlayerUiState(
     val stage: Stage,
     val title: String,
@@ -80,6 +89,12 @@ data class PlayerUiState(
     val speed: Float = 1f,
     val textTracks: List<TrackOption> = emptyList(),
     val audioTracks: List<TrackOption> = emptyList(),
+    val serverAudioOptions: List<ServerAudioOption> = emptyList(),
+    val animeAudioOptions: List<AnimeAudioOption> = emptyList(),
+    val qualityOptions: List<QualityOption> = emptyList(),
+    val selectedQuality: String = QUALITY_AUTO_LABEL,
+    val onlineSubtitlesSearching: Boolean = false,
+    val onlineSubtitlesStatus: String? = null,
     val next: EpisodeRef? = null,
     val nextLabel: String? = null,
     /** "Next episode" card is showing. */
@@ -88,7 +103,12 @@ data class PlayerUiState(
     val countdown: Int? = null,
     /** Movie / last episode ended: the screen should close. */
     val finished: Boolean = false,
-)
+) {
+    companion object {
+        const val QUALITY_AUTO = "auto"
+        const val QUALITY_AUTO_LABEL = "Auto"
+    }
+}
 
 /**
  * Hybrid playback (plan.md §3.3):
@@ -125,7 +145,10 @@ class PlayerViewModel(
     private var attempt = 0
     private var current: PlaybackSource? = null
     private val tried = mutableSetOf<String>()
+    private var allCandidates: List<ResolvedStream> = emptyList()
     private var candidates = ArrayDeque<ResolvedStream>()
+    private var currentStream: ResolvedStream? = null
+    private var extraSubtitles: List<SubtitleTrack> = emptyList()
     private var nativeFromEmbed: PlaybackSource.Embed? = null
 
     private var webPositionMs = 0L
@@ -137,10 +160,20 @@ class PlayerViewModel(
     private var endedHandled = false
     private var directJob: Job? = null
     private var prefetchJob: Job? = null
+    private var onlineSubtitlesJob: Job? = null
     private var prefetched: Pair<EpisodeRef, List<ResolvedStream>>? = null
     private var countdownJob: Job? = null
+
     private var subtitleLabel: String? = null
+    private var preferredSubLang: String? = null
     private var restoreSubtitle = false
+    private var audioTrackLabel: String? = null
+    private var preferredAudioCode: String? = null
+    private var restoreAudio = false
+    private var preferredAnimeAudio: String = (sources.firstOrNull() as? PlaybackSource.Direct)?.audio
+        ?: PlaybackSource.AUDIO_SUB
+    private var preferredQuality: String? = null
+    private var selectedQuality: String = PlayerUiState.QUALITY_AUTO_LABEL
 
     private val _state = MutableStateFlow(
         PlayerUiState(
@@ -148,6 +181,7 @@ class PlayerViewModel(
             title = detail.item.title,
             episodeLabel = EpisodeNavigator.label(detail, season, episode),
             sources = sources,
+            animeAudioOptions = buildAnimeAudioOptions(),
         ).withNext()
     )
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -195,8 +229,84 @@ class PlayerViewModel(
             null
         }
 
+    private fun apiAudioLang(): String? =
+        if (!detail.isAnime && StreamOptions.isApiAudioCode(preferredAudioCode)) preferredAudioCode else null
+
+    private fun buildAnimeAudioOptions(): List<AnimeAudioOption> =
+        if (!detail.isAnime) emptyList() else listOf(
+            AnimeAudioOption(PlaybackSource.AUDIO_SUB, "Sub", preferredAnimeAudio != PlaybackSource.AUDIO_DUB),
+            AnimeAudioOption(PlaybackSource.AUDIO_DUB, "Dub", preferredAnimeAudio == PlaybackSource.AUDIO_DUB),
+        )
+
+    private fun buildServerAudioOptions(): List<ServerAudioOption> {
+        val activeCode = preferredAudioCode ?: currentStream?.let { StreamOptions.audioChoice(it)?.code }
+        return StreamOptions.serverAudioChoices(allCandidates).map { choice ->
+            ServerAudioOption(
+                code = choice.code,
+                label = choice.label,
+                selected = activeCode != null && choice.code.equals(activeCode, ignoreCase = true),
+            )
+        }
+    }
+
+    private fun buildQualityOptions(tracks: Tracks): Pair<List<QualityOption>, String> {
+        data class EmbeddedVideo(val id: String, val height: Int, val bitrate: Int, val selected: Boolean)
+        val embeddedByHeight = LinkedHashMap<Int, EmbeddedVideo>()
+        tracks.groups.forEachIndexed { gi, group ->
+            if (group.type != C.TRACK_TYPE_VIDEO) return@forEachIndexed
+            for (i in 0 until group.length) {
+                if (!group.isTrackSupported(i)) continue
+                val format = group.getTrackFormat(i)
+                if (format.height <= 0) continue
+                val entry = EmbeddedVideo("$gi:$i", format.height, format.bitrate, group.isTrackSelected(i))
+                val existing = embeddedByHeight[format.height]
+                if (existing == null || (entry.selected && !existing.selected) ||
+                    (entry.selected == existing.selected && entry.bitrate > existing.bitrate)
+                ) {
+                    embeddedByHeight[format.height] = entry
+                }
+            }
+        }
+        val embeddedSorted = embeddedByHeight.values.sortedByDescending { it.height }
+        val seenRanks = embeddedSorted.map { it.height }.toMutableSet()
+        val seenLabels = embeddedSorted.map { "${it.height}p".lowercase() }.toMutableSet()
+
+        val rawOptions = buildList {
+            embeddedSorted.forEach { v ->
+                add(QualityOption("track:${v.id}", "${v.height}p", false))
+            }
+            StreamOptions.serverQualities(allCandidates).forEach { q ->
+                val rank = StreamOptions.qualityRank(q)
+                val isDuplicate = if (rank > 0) rank in seenRanks else q.lowercase() in seenLabels
+                if (!isDuplicate) {
+                    if (rank > 0) seenRanks += rank else seenLabels += q.lowercase()
+                    add(QualityOption("server:$q", q, false))
+                }
+            }
+        }
+        val wantAuto = selectedQuality.equals(PlayerUiState.QUALITY_AUTO_LABEL, ignoreCase = true)
+        val matchedIndex = if (wantAuto) -1 else rawOptions.indexOfFirst {
+            StreamOptions.qualitiesMatch(it.label, selectedQuality)
+        }
+        val autoSelected = matchedIndex < 0
+        val options = listOf(
+            QualityOption(PlayerUiState.QUALITY_AUTO, PlayerUiState.QUALITY_AUTO_LABEL, autoSelected)
+        ) + rawOptions.mapIndexed { index, opt -> opt.copy(selected = index == matchedIndex) }
+        val effectiveLabel = if (autoSelected) PlayerUiState.QUALITY_AUTO_LABEL else rawOptions[matchedIndex].label
+        return options to effectiveLabel
+    }
+
     private suspend fun resolveDirect(source: PlaybackSource.Direct, all: Boolean): List<ResolvedStream> = try {
-        resolver.resolve(detail, source, season, episode, all = all)
+        resolver.resolve(
+            detail = detail,
+            source = source,
+            season = season,
+            episode = episode,
+            all = all,
+            quality = preferredQuality,
+            audioLang = apiAudioLang(),
+            subLang = preferredSubLang,
+        )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -207,48 +317,81 @@ class PlayerViewModel(
         countdownJob?.cancel()
         directJob?.cancel()
         directJob = null
+        onlineSubtitlesJob?.cancel()
+        onlineSubtitlesJob = null
         endedHandled = false
         if (source == null) return fail("No server can play this title.")
-        if (source != current) {
+        val effectiveSource = if (detail.isAnime && source is PlaybackSource.Embed) {
+            source.copy(audio = preferredAnimeAudio)
+        } else {
+            source
+        }
+        if (effectiveSource.id != current?.id) {
             prefetchJob?.cancel()
             prefetchJob = null
             prefetched = null
         }
-        current = source
-        tried += source.id
+        current = effectiveSource
+        tried += effectiveSource.id
         startPositionMs = positionMs.coerceAtLeast(0)
         nativeFromEmbed = null
+        allCandidates = emptyList()
         candidates.clear()
+        currentStream = null
         attempt++
         cine.stop()
-        _state.update { it.copy(current = source, nextOffered = false, countdown = null, isPlaying = false) }
+        _state.update {
+            it.copy(
+                current = effectiveSource,
+                nextOffered = false,
+                countdown = null,
+                isPlaying = false,
+                serverAudioOptions = emptyList(),
+                animeAudioOptions = buildAnimeAudioOptions(),
+                qualityOptions = emptyList(),
+                onlineSubtitlesSearching = false,
+            )
+        }
 
-        when (source) {
+        when (effectiveSource) {
             is PlaybackSource.Embed -> {
-                val url = EmbedUrls.build(source.option, season, episode, startPositionMs / 1000, forWebView = false, audio = embedAudio(source))
-                    ?: return fallbackToNext("${source.label} can't play this title.")
-                _state.update { it.copy(stage = Stage.Sniffing(attempt, url, source.label, referer = embedReferer(source.option))) }
+                val url = EmbedUrls.build(
+                    effectiveSource.option,
+                    season,
+                    episode,
+                    startPositionMs / 1000,
+                    forWebView = false,
+                    audio = embedAudio(effectiveSource),
+                ) ?: return fallbackToNext("${effectiveSource.label} can't play this title.")
+                _state.update { it.copy(stage = Stage.Sniffing(attempt, url, effectiveSource.label, referer = embedReferer(effectiveSource.option))) }
             }
             is PlaybackSource.Direct -> {
                 val myAttempt = attempt
                 directJob = viewModelScope.launch {
                     val streams = if (forceAll && !detail.isAnime) {
                         _state.update { it.copy(stage = Stage.Loading("Searching all servers…")) }
-                        resolveDirect(source, all = true)
+                        resolveDirect(effectiveSource, all = true)
                     } else {
-                        _state.update { it.copy(stage = Stage.Loading("Finding a stream on ${source.label}…")) }
-                        val quick = takePrefetched() ?: resolveDirect(source, all = false)
+                        _state.update { it.copy(stage = Stage.Loading("Finding a stream on ${effectiveSource.label}…")) }
+                        val quick = takePrefetched() ?: resolveDirect(effectiveSource, all = false)
                         if (myAttempt != attempt) return@launch
                         if (quick.isEmpty() && !detail.isAnime) {
                             _state.update { it.copy(stage = Stage.Loading("Searching all servers…")) }
-                            resolveDirect(source, all = true)
+                            resolveDirect(effectiveSource, all = true)
                         } else {
                             quick
                         }
                     }
                     if (myAttempt != attempt) return@launch
-                    candidates = ArrayDeque(streams)
-                    playNextCandidate()
+                    allCandidates = streams
+                    val first = StreamOptions.findBestCandidate(streams, audioCode = preferredAudioCode, quality = preferredQuality)
+                        ?: streams.firstOrNull()
+                    if (first == null) {
+                        fallbackToNext("${current?.label ?: "This server"} has no stream for this title right now.")
+                    } else {
+                        candidates = StreamOptions.remainingCandidates(streams, first, preferredAudioCode)
+                        playNative(first)
+                    }
                 }
             }
         }
@@ -261,9 +404,23 @@ class PlayerViewModel(
     }
 
     private fun playNative(stream: ResolvedStream) {
+        val merged = if (extraSubtitles.isEmpty()) stream else stream.copy(
+            subtitles = (stream.subtitles + extraSubtitles).distinctBy { it.url }
+        )
+        currentStream = merged
         restoreSubtitle = subtitleLabel != null
-        _state.update { it.copy(stage = Stage.Native) }
-        cine.play(stream, startPositionMs)
+        restoreAudio = audioTrackLabel != null || preferredAudioCode != null
+        val (qualityOptions, effectiveQuality) = buildQualityOptions(Tracks.EMPTY)
+        _state.update {
+            it.copy(
+                stage = Stage.Native,
+                serverAudioOptions = buildServerAudioOptions(),
+                animeAudioOptions = buildAnimeAudioOptions(),
+                qualityOptions = qualityOptions,
+                selectedQuality = effectiveQuality,
+            )
+        }
+        cine.play(merged, startPositionMs)
     }
 
     /** Result of Stage A, delivered by the sniffer host on the screen. */
@@ -272,6 +429,7 @@ class PlayerViewModel(
         val source = current as? PlaybackSource.Embed ?: return
         if (stream != null) {
             nativeFromEmbed = source
+            allCandidates = listOf(stream)
             playNative(stream)
         } else {
             showWeb(source)
@@ -279,12 +437,15 @@ class PlayerViewModel(
     }
 
     private fun showWeb(source: PlaybackSource.Embed) {
+        onlineSubtitlesJob?.cancel()
+        onlineSubtitlesJob = null
         cine.stop()
         val url = EmbedUrls.build(source.option, season, episode, startPositionMs / 1000, forWebView = true, audio = embedAudio(source))
             ?: return fallbackToNext("${source.label} can't play this title.")
         attempt++
         webPositionMs = startPositionMs
         webDurationMs = 0
+        currentStream = null
         _state.update {
             it.copy(
                 stage = Stage.Web(attempt, url, referer = embedReferer(source.option)),
@@ -292,6 +453,11 @@ class PlayerViewModel(
                 buffering = false,
                 textTracks = emptyList(),
                 audioTracks = emptyList(),
+                serverAudioOptions = emptyList(),
+                animeAudioOptions = buildAnimeAudioOptions(),
+                qualityOptions = emptyList(),
+                onlineSubtitlesSearching = false,
+                onlineSubtitlesStatus = null,
             )
         }
     }
@@ -318,10 +484,201 @@ class PlayerViewModel(
 
     /** Server picked in the menu: continue from the current position. */
     fun switchSource(source: PlaybackSource) {
+        if (detail.isAnime && source is PlaybackSource.Direct) {
+            preferredAnimeAudio = source.audio
+        }
         val position = livePositionMs()
         saveNow()
         tried.clear()
         start(source, position)
+    }
+
+    /** Anime Sub/Dub picked in the Audio & subtitles menu (applies to Direct and P-Stream embed). */
+    fun selectAnimeAudio(audio: String) {
+        if (!detail.isAnime) return
+        val target = if (audio == PlaybackSource.AUDIO_DUB) PlaybackSource.AUDIO_DUB else PlaybackSource.AUDIO_SUB
+        val changed = target != preferredAnimeAudio
+        preferredAnimeAudio = target
+        _state.update { it.copy(animeAudioOptions = buildAnimeAudioOptions()) }
+        val cur = current ?: return
+        when (cur) {
+            is PlaybackSource.Direct -> {
+                if (cur.audio == target) return
+                val nextSource = sources.firstOrNull { it is PlaybackSource.Direct && it.audio == target }
+                    ?: PlaybackSource.Direct(target, anime = true)
+                val position = livePositionMs()
+                saveNow()
+                tried.clear()
+                start(nextSource, position)
+            }
+            is PlaybackSource.Embed -> {
+                if (!changed && cur.audio == target) return
+                val position = livePositionMs()
+                saveNow()
+                tried.clear()
+                start(cur.copy(audio = target), position)
+            }
+        }
+    }
+
+    /** Switches server stream source audio language (e.g. "en", "hi") at the current position. */
+    fun selectServerAudio(code: String) {
+        val targetCode = StreamOptions.normalizeAudioCode(code) ?: code.trim().lowercase()
+        if (targetCode.isEmpty()) return
+        preferredAudioCode = targetCode
+        audioTrackLabel = null
+        restoreAudio = true
+        if (StreamOptions.isApiAudioCode(targetCode)) {
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setPreferredAudioLanguage(targetCode)
+                .build()
+        }
+        val target = StreamOptions.findBestCandidate(allCandidates, audioCode = targetCode, quality = preferredQuality)
+        when {
+            target != null && target !== currentStream && target != currentStream -> {
+                startPositionMs = livePositionMs()
+                candidates = StreamOptions.remainingCandidates(allCandidates, target, targetCode)
+                playNative(target)
+            }
+            target == null && current is PlaybackSource.Direct && StreamOptions.isApiAudioCode(targetCode) -> {
+                val position = livePositionMs()
+                saveNow()
+                tried.clear()
+                start(current, position)
+            }
+            else -> _state.update { it.copy(serverAudioOptions = buildServerAudioOptions()) }
+        }
+    }
+
+    /** Picks "Auto", an embedded video height track ("track:<gi>:<ti>"), or a server quality ("server:<label>"). */
+    fun selectQuality(id: String) {
+        when {
+            id == PlayerUiState.QUALITY_AUTO -> {
+                selectedQuality = PlayerUiState.QUALITY_AUTO_LABEL
+                preferredQuality = null
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .build()
+                val (options, effective) = buildQualityOptions(exoPlayer.currentTracks)
+                _state.update { it.copy(qualityOptions = options, selectedQuality = effective) }
+            }
+            id.startsWith("track:") -> {
+                val (groupIndex, trackIndex) = id.removePrefix("track:")
+                    .split(':')
+                    .mapNotNull { it.toIntOrNull() }
+                    .takeIf { it.size == 2 } ?: return
+                val group = exoPlayer.currentTracks.groups.getOrNull(groupIndex) ?: return
+                if (group.type != C.TRACK_TYPE_VIDEO || trackIndex !in 0 until group.length || !group.isTrackSupported(trackIndex)) return
+                val format = group.getTrackFormat(trackIndex)
+                val label = if (format.height > 0) "${format.height}p" else PlayerUiState.QUALITY_AUTO_LABEL
+                selectedQuality = label
+                preferredQuality = if (format.height > 0) label else null
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+                    .build()
+                val (options, effective) = buildQualityOptions(exoPlayer.currentTracks)
+                _state.update { it.copy(qualityOptions = options, selectedQuality = effective) }
+            }
+            id.startsWith("server:") -> {
+                val label = id.removePrefix("server:").trim()
+                if (label.isEmpty()) return
+                selectedQuality = label
+                preferredQuality = label
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+                    .build()
+                val target = StreamOptions.findBestCandidate(allCandidates, audioCode = preferredAudioCode, quality = label)
+                if (target != null && target !== currentStream && target != currentStream) {
+                    startPositionMs = livePositionMs()
+                    candidates = StreamOptions.remainingCandidates(allCandidates, target, preferredAudioCode)
+                    playNative(target)
+                } else {
+                    val (options, effective) = buildQualityOptions(exoPlayer.currentTracks)
+                    _state.update { it.copy(qualityOptions = options, selectedQuality = effective) }
+                }
+            }
+        }
+    }
+
+    /** Queries Kari `/api/v1/subtitles` and merges any newly found caption tracks into ExoPlayer. */
+    fun findOnlineSubtitles() {
+        if (_state.value.stage != Stage.Native || _state.value.onlineSubtitlesSearching) return
+        val active = currentStream ?: return
+        val mode = when {
+            detail.isAnime -> "anime"
+            detail.isSeries -> "tv"
+            else -> "movies"
+        }
+        val tmdbId = detail.item.tmdbId?.takeIf { it.all(Char::isDigit) }
+            ?: if (!detail.isAnime) detail.item.id?.takeIf { it.all(Char::isDigit) } else null
+        val reqSeason = if (detail.isSeries && !detail.isAnime) season ?: 1 else null
+        val reqEpisode = if (detail.isSeries || detail.isAnime) episode ?: 1 else null
+        val reqLang = preferredSubLang ?: "en"
+
+        onlineSubtitlesJob?.cancel()
+        _state.update { it.copy(onlineSubtitlesSearching = true, onlineSubtitlesStatus = "Looking for subtitles…") }
+        onlineSubtitlesJob = viewModelScope.launch {
+            try {
+                val response = deps.api.subtitles(
+                    mode = mode,
+                    title = detail.item.title,
+                    tmdbId = tmdbId,
+                    season = reqSeason,
+                    episode = reqEpisode,
+                    lang = reqLang,
+                )
+                if (!response.configured) {
+                    _state.update {
+                        it.copy(
+                            onlineSubtitlesSearching = false,
+                            onlineSubtitlesStatus = "Online subtitle search isn't set up",
+                        )
+                    }
+                    return@launch
+                }
+                val fetched = mapSubtitles(response.subtitles, deps.apiClient::resolve)
+                val latest = currentStream ?: active
+                val existingUrls = (latest.subtitles + extraSubtitles).map { it.url }.toSet()
+                val added = fetched.filter { it.url !in existingUrls }
+                if (added.isEmpty()) {
+                    _state.update {
+                        it.copy(
+                            onlineSubtitlesSearching = false,
+                            onlineSubtitlesStatus = "No extra subtitles found",
+                        )
+                    }
+                    return@launch
+                }
+                extraSubtitles = (extraSubtitles + added).distinctBy { it.url }
+                val merged = latest.copy(subtitles = (latest.subtitles + added).distinctBy { it.url })
+                currentStream = merged
+                val pos = livePositionMs()
+                val wasPlaying = exoPlayer.playWhenReady
+                restoreSubtitle = subtitleLabel != null
+                restoreAudio = audioTrackLabel != null || preferredAudioCode != null
+                cine.play(merged, pos)
+                if (!wasPlaying) exoPlayer.pause()
+                val countLabel = if (added.size == 1) "1 subtitle" else "${added.size} subtitles"
+                _state.update {
+                    it.copy(
+                        onlineSubtitlesSearching = false,
+                        onlineSubtitlesStatus = "Added $countLabel",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        onlineSubtitlesSearching = false,
+                        onlineSubtitlesStatus = "Couldn't load online subtitles",
+                    )
+                }
+            }
+        }
     }
 
     fun retry() {
@@ -375,26 +732,43 @@ class PlayerViewModel(
             if (type == C.TRACK_TYPE_TEXT) {
                 subtitleLabel = null
                 restoreSubtitle = false
+            } else if (type == C.TRACK_TYPE_AUDIO) {
+                audioTrackLabel = null
+                preferredAudioCode = null
+                restoreAudio = false
             }
             builder.clearOverridesOfType(type).setTrackTypeDisabled(type, true)
         } else {
             val (groupIndex, trackIndex) = id.split(':').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 } ?: return
             val group = exoPlayer.currentTracks.groups.getOrNull(groupIndex) ?: return
             if (group.type != type || trackIndex !in 0 until group.length || !group.isTrackSupported(trackIndex)) return
+            val format = group.getTrackFormat(trackIndex)
             if (type == C.TRACK_TYPE_TEXT) {
-                val format = group.getTrackFormat(trackIndex)
                 subtitleLabel = format.label?.takeIf { it.isNotBlank() }
+                preferredSubLang = StreamOptions.normalizeAudioCode(format.language)?.takeIf(StreamOptions::isApiAudioCode)
+                    ?: preferredSubLang
                 restoreSubtitle = false
                 builder.setPreferredTextLanguage(format.language)
+            } else if (type == C.TRACK_TYPE_AUDIO) {
+                audioTrackLabel = format.label?.takeIf { it.isNotBlank() }
+                preferredAudioCode = StreamOptions.normalizeAudioCode(format.language)
+                    ?: StreamOptions.normalizeAudioCode(format.label)
+                    ?: preferredAudioCode
+                restoreAudio = false
+                builder.setPreferredAudioLanguage(format.language)
             }
             builder.setTrackTypeDisabled(type, false)
                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
         }
         exoPlayer.trackSelectionParameters = builder.build()
+        if (type == C.TRACK_TYPE_AUDIO) {
+            _state.update { it.copy(serverAudioOptions = buildServerAudioOptions()) }
+        }
     }
 
     private fun publishTracks(tracks: Tracks) {
-        fun list(type: Int): List<TrackOption> = buildList {
+        data class RawTrack(val option: TrackOption, val language: String?)
+        fun list(type: Int): List<RawTrack> = buildList {
             tracks.groups.forEachIndexed { gi, group ->
                 if (group.type != type) return@forEachIndexed
                 for (i in 0 until group.length) {
@@ -403,18 +777,49 @@ class PlayerViewModel(
                     val language = format.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
                         ?.let { Locale.forLanguageTag(it).displayLanguage.ifBlank { it } }
                     val label = format.label ?: language ?: "Track ${size + 1}"
-                    add(TrackOption("$gi:$i", label, group.isTrackSelected(i)))
+                    add(RawTrack(TrackOption("$gi:$i", label, group.isTrackSelected(i)), format.language))
                 }
             }
         }
-        val textTracks = list(C.TRACK_TYPE_TEXT)
-        _state.update { it.copy(textTracks = textTracks, audioTracks = list(C.TRACK_TYPE_AUDIO)) }
+        val rawText = list(C.TRACK_TYPE_TEXT)
+        val rawAudio = list(C.TRACK_TYPE_AUDIO)
+        val textTracks = rawText.map { it.option }
+        val audioTracks = rawAudio.map { it.option }
+        val (qualityOptions, effectiveQuality) = buildQualityOptions(tracks)
+        _state.update {
+            it.copy(
+                textTracks = textTracks,
+                audioTracks = audioTracks,
+                serverAudioOptions = buildServerAudioOptions(),
+                animeAudioOptions = buildAnimeAudioOptions(),
+                qualityOptions = qualityOptions,
+                selectedQuality = effectiveQuality,
+            )
+        }
         // Media3 overrides are group-specific. Sidecar tracks often only have a label,
         // so a language preference alone cannot restore them on the next episode.
         if (restoreSubtitle) {
-            val match = textTracks.firstOrNull { it.label.equals(subtitleLabel, ignoreCase = true) } ?: return
-            restoreSubtitle = false
-            if (!match.selected) selectTrack(C.TRACK_TYPE_TEXT, match.id)
+            val match = textTracks.firstOrNull { it.label.equals(subtitleLabel, ignoreCase = true) }
+            if (match != null) {
+                restoreSubtitle = false
+                if (!match.selected) selectTrack(C.TRACK_TYPE_TEXT, match.id)
+            }
+        }
+        if (restoreAudio) {
+            val byLabel = audioTrackLabel?.let { wanted ->
+                rawAudio.firstOrNull { it.option.label.equals(wanted, ignoreCase = true) }?.option
+            }
+            val byCode = preferredAudioCode?.let { wanted ->
+                rawAudio.firstOrNull { raw ->
+                    StreamOptions.normalizeAudioCode(raw.language).equals(wanted, ignoreCase = true) ||
+                        StreamOptions.normalizeAudioCode(raw.option.label).equals(wanted, ignoreCase = true)
+                }?.option
+            }
+            val match = byLabel ?: byCode
+            if (match != null) {
+                restoreAudio = false
+                if (!match.selected) selectTrack(C.TRACK_TYPE_AUDIO, match.id)
+            }
         }
     }
 
@@ -436,6 +841,9 @@ class PlayerViewModel(
         val next = _state.value.next ?: return
         saveNow()
         countdownJob?.cancel()
+        onlineSubtitlesJob?.cancel()
+        onlineSubtitlesJob = null
+        extraSubtitles = emptyList()
         season = next.season
         episode = next.episode
         nextDismissed = false
@@ -443,7 +851,13 @@ class PlayerViewModel(
         prefetchJob = null
         tried.clear()
         _state.update {
-            it.copy(episodeLabel = EpisodeNavigator.label(detail, season, episode), positionMs = 0, durationMs = 0).withNext()
+            it.copy(
+                episodeLabel = EpisodeNavigator.label(detail, season, episode),
+                positionMs = 0,
+                durationMs = 0,
+                onlineSubtitlesSearching = false,
+                onlineSubtitlesStatus = null,
+            ).withNext()
         }
         start(current ?: sources.firstOrNull(), 0)
     }
@@ -487,7 +901,15 @@ class PlayerViewModel(
         val source = current as? PlaybackSource.Direct ?: return
         prefetchJob = viewModelScope.launch {
             try {
-                val streams = resolver.resolve(detail, source, next.season, next.episode)
+                val streams = resolver.resolve(
+                    detail = detail,
+                    source = source,
+                    season = next.season,
+                    episode = next.episode,
+                    quality = preferredQuality,
+                    audioLang = apiAudioLang(),
+                    subLang = preferredSubLang,
+                )
                 if (streams.isNotEmpty()) prefetched = next to streams
             } catch (e: CancellationException) {
                 throw e
@@ -586,6 +1008,7 @@ class PlayerViewModel(
     }
 
     override fun onCleared() {
+        onlineSubtitlesJob?.cancel()
         saveNow()
         exoPlayer.removeListener(listener)
         cine.release()

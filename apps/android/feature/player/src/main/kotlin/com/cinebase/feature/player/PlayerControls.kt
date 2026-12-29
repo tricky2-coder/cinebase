@@ -38,10 +38,17 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.cinebase.core.player.PlaybackSource
 import com.cinebase.core.presentation.PlayerUiState
+import com.cinebase.core.presentation.Stage
 import com.cinebase.core.ui.CineColors
 import com.cinebase.core.ui.ReduceMotion
 
 internal enum class Menu { LANGUAGES, SETTINGS }
+
+internal fun hasLanguageOptions(state: PlayerUiState): Boolean =
+    state.audioTracks.isNotEmpty() ||
+        state.textTracks.isNotEmpty() ||
+        state.serverAudioOptions.isNotEmpty() ||
+        state.animeAudioOptions.isNotEmpty()
 
 /** Space the controls take at the bottom of the screen, without the shade above the title. */
 internal val DOCK_HEIGHT = 156.dp
@@ -62,6 +69,12 @@ internal fun PlaybackDock(
     onNext: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val showLanguages = hasLanguageOptions(state) || state.stage == Stage.Native
+    val settingsMeta = buildList {
+        if (state.speed != 1f) add("${state.speed}×")
+        if (!state.selectedQuality.equals("Auto", ignoreCase = true)) add(state.selectedQuality)
+    }
+    val settingsLabel = if (settingsMeta.isEmpty()) "Settings" else "Settings  ·  ${settingsMeta.joinToString(" · ")}"
     Column(Modifier.fillMaxWidth().background(shade)
         .padding(start = 44.dp, end = 44.dp, top = 74.dp, bottom = 26.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -102,7 +115,7 @@ internal fun PlaybackDock(
             Spacer(Modifier.weight(1f))
             Row(Modifier.focusRequester(actions).focusProperties { up = timeline }.focusGroup(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (state.audioTracks.isNotEmpty() || state.textTracks.isNotEmpty()) {
+                if (showLanguages) {
                     Action("Audio & subtitles", { onMenu(Menu.LANGUAGES) }) { tint ->
                         Canvas(Modifier.size(18.dp, 14.dp)) {
                             drawRoundRect(tint, cornerRadius = CornerRadius(2.dp.toPx()), style = Stroke(1.5.dp.toPx()))
@@ -112,8 +125,7 @@ internal fun PlaybackDock(
                         }
                     }
                 }
-                Action(if (state.speed == 1f) "Settings" else "Settings  ·  ${state.speed}×",
-                    { onMenu(Menu.SETTINGS) }) { tint ->
+                Action(settingsLabel, { onMenu(Menu.SETTINGS) }) { tint ->
                     Icon(Icons.Default.Settings, null, Modifier.size(18.dp), tint)
                 }
                 if (state.next != null) Action("Next episode", onNext) { tint ->
@@ -214,84 +226,179 @@ internal fun SeekFeedback(state: PlayerUiState, seconds: Int, showTimeline: Bool
     }
 }
 
-private class Choice(val label: String, val selected: Boolean, val select: () -> Unit)
+private sealed interface PanelRow {
+    data class Header(val title: String) : PanelRow
+    data class Option(val label: String, val selected: Boolean, val select: () -> Unit) : PanelRow
+}
 
 @Composable
 internal fun OptionsPanel(
     menu: Menu,
     state: PlayerUiState,
     onSelectTrack: (Int, String?) -> Unit,
+    onSelectServerAudio: (String) -> Unit,
+    onSelectAnimeAudio: (String) -> Unit,
+    onSelectQuality: (String) -> Unit,
+    onFindOnlineSubtitles: () -> Unit,
     onSelectSource: (PlaybackSource) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onClose: () -> Unit,
 ) {
     val languages = menu == Menu.LANGUAGES
-    val left = if (languages) state.audioTracks.mapIndexed { index, track ->
-        val label = track.label.takeIf { it.any(Char::isLetterOrDigit) }
-            ?: if (state.audioTracks.size == 1) "Original" else "Audio ${index + 1}"
-        Choice(label, track.selected) { onSelectTrack(C.TRACK_TYPE_AUDIO, track.id) }
-    } else listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f).map {
-        Choice(if (it == 1f) "Normal" else "$it×", it == state.speed) { onSelectSpeed(it) }
-    }
-    val right = if (languages) {
-        if (state.textTracks.isEmpty()) emptyList() else
-            listOf(Choice("Off", state.textTracks.none { it.selected }) { onSelectTrack(C.TRACK_TYPE_TEXT, null) }) +
-                state.textTracks.mapIndexed { index, track ->
-                    val label = track.label.takeIf { it.any(Char::isLetterOrDigit) } ?: "Subtitle ${index + 1}"
-                    Choice(label, track.selected) { onSelectTrack(C.TRACK_TYPE_TEXT, track.id) }
-                }
-    } else state.sources.map {
-        Choice(it.label, it == state.current) { if (it == state.current) onClose() else onSelectSource(it) }
-    }
-    val initial = remember { FocusRequester() }
-    val startRight = languages && right.isNotEmpty()
-    val empty = left.isEmpty() && right.isEmpty()
+    val initial = remember(menu) { FocusRequester() }
+    val audioRows: List<PanelRow> = if (languages) buildList {
+        val groupCount = listOf(
+            state.animeAudioOptions.isNotEmpty(),
+            state.audioTracks.isNotEmpty(),
+            state.serverAudioOptions.isNotEmpty(),
+        ).count { it }
+        if (state.animeAudioOptions.isNotEmpty()) {
+            if (groupCount > 1) add(PanelRow.Header("ANIME AUDIO"))
+            state.animeAudioOptions.forEach { opt ->
+                add(PanelRow.Option(opt.label, opt.selected) { onSelectAnimeAudio(opt.audio) })
+            }
+        }
+        if (state.audioTracks.isNotEmpty()) {
+            if (groupCount > 1) add(PanelRow.Header("EMBEDDED"))
+            state.audioTracks.forEachIndexed { index, track ->
+                val label = track.label.takeIf { it.any(Char::isLetterOrDigit) }
+                    ?: if (state.audioTracks.size == 1) "Original" else "Audio ${index + 1}"
+                add(PanelRow.Option(label, track.selected) { onSelectTrack(C.TRACK_TYPE_AUDIO, track.id) })
+            }
+        }
+        if (state.serverAudioOptions.isNotEmpty()) {
+            if (groupCount > 1) add(PanelRow.Header("STREAM SOURCES"))
+            state.serverAudioOptions.forEach { opt ->
+                add(PanelRow.Option(opt.label, opt.selected) { onSelectServerAudio(opt.code) })
+            }
+        }
+    } else emptyList()
+    val subtitleRows: List<PanelRow> = if (languages && state.textTracks.isNotEmpty()) {
+        listOf(PanelRow.Option("Off", state.textTracks.none { it.selected }) { onSelectTrack(C.TRACK_TYPE_TEXT, null) }) +
+            state.textTracks.mapIndexed { index, track ->
+                val label = track.label.takeIf { it.any(Char::isLetterOrDigit) } ?: "Subtitle ${index + 1}"
+                PanelRow.Option(label, track.selected) { onSelectTrack(C.TRACK_TYPE_TEXT, track.id) }
+            }
+    } else emptyList()
+    val speedRows: List<PanelRow> = if (!languages) listOf(.5f, .75f, 1f, 1.25f, 1.5f, 2f).map {
+        PanelRow.Option(if (it == 1f) "Normal" else "$it×", it == state.speed) { onSelectSpeed(it) }
+    } else emptyList()
+    val qualityRows: List<PanelRow> = if (!languages) state.qualityOptions.map {
+        PanelRow.Option(it.label, it.selected) { onSelectQuality(it.id) }
+    } else emptyList()
+    val serverRows: List<PanelRow> = if (!languages) state.sources.map {
+        val isCurrent = it.id == state.current?.id
+        PanelRow.Option(it.label, isCurrent) { if (isCurrent) onClose() else onSelectSource(it) }
+    } else emptyList()
+
+    val hasSubtitles = subtitleRows.any { it is PanelRow.Option }
+    val hasAudio = audioRows.any { it is PanelRow.Option }
+    val startSubtitles = languages && hasSubtitles
+    val startAudio = languages && !hasSubtitles && hasAudio
+    val startFindButton = languages && !hasSubtitles && !hasAudio
+    val startSpeed = !languages
+
     Box(Modifier.fillMaxSize().background(shade), contentAlignment = Alignment.BottomCenter) {
         val shape = RoundedCornerShape(16.dp)
         Column(Modifier.padding(horizontal = 40.dp, vertical = 24.dp)
             .fillMaxWidth().background(Color(0xF50D0D11), shape).border(1.dp, Color.White.copy(.14f), shape)
             .padding(horizontal = 24.dp, vertical = 20.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                Choices(if (languages) "Audio" else "Playback speed", left,
-                    if (!startRight) initial else null, Modifier.weight(1f))
-                Choices(if (languages) "Subtitles" else "Server", right,
-                    if (startRight) initial else null, Modifier.weight(1f))
+            if (languages) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                    Choices("Audio", audioRows, if (startAudio) initial else null, Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Choices(
+                            title = "Subtitles",
+                            rows = subtitleRows,
+                            initial = if (startSubtitles) initial else null,
+                            modifier = Modifier.fillMaxWidth(),
+                            maxListHeight = 194.dp,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        val findModifier = if (startFindButton) Modifier.focusRequester(initial) else Modifier
+                        Action(
+                            label = if (state.onlineSubtitlesSearching) "Looking for subtitles…" else "Find online subtitles",
+                            onClick = { if (!state.onlineSubtitlesSearching) onFindOnlineSubtitles() },
+                            modifier = findModifier,
+                        ) { tint ->
+                            Icon(Icons.Default.Search, null, Modifier.size(16.dp), tint)
+                        }
+                        state.onlineSubtitlesStatus?.let { status ->
+                            Text(
+                                status,
+                                color = subtle,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    Choices("Playback speed", speedRows, if (startSpeed) initial else null, Modifier.weight(0.85f))
+                    Choices("Quality", qualityRows, null, Modifier.weight(0.9f))
+                    Choices("Server", serverRows, null, Modifier.weight(1.25f))
+                }
             }
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Action("Back to video", onClose, if (empty) Modifier.focusRequester(initial) else Modifier) {
+                Action("Back to video", onClose) {
                     Icon(Icons.Default.ArrowBack, null, Modifier.size(17.dp), it)
                 }
             }
         }
     }
-    LaunchedEffect(empty) { initial.requestFocus() }
+    LaunchedEffect(menu) { initial.requestFocus() }
 }
 
 @Composable
-private fun Choices(title: String, choices: List<Choice>, initial: FocusRequester?, modifier: Modifier) {
-    val selected = choices.indexOfFirst { it.selected }.coerceAtLeast(0)
+private fun Choices(
+    title: String,
+    rows: List<PanelRow>,
+    initial: FocusRequester?,
+    modifier: Modifier,
+    maxListHeight: androidx.compose.ui.unit.Dp = 238.dp,
+) {
+    val selected = rows.indexOfFirst { it is PanelRow.Option && it.selected }
+        .takeIf { it >= 0 }
+        ?: rows.indexOfFirst { it is PanelRow.Option }.coerceAtLeast(0)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = selected)
     Column(modifier) {
         Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
-        if (choices.isEmpty()) Text("Unavailable for this video", color = CineColors.Muted, fontSize = 14.sp)
-        LazyColumn(Modifier.heightIn(max = 238.dp), state = list, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            itemsIndexed(choices) { index, choice ->
-                var focused by remember { mutableStateOf(false) }
-                val tint = if (focused) Color.Black else if (choice.selected) Color.White else subtle
-                Row(Modifier.fillMaxWidth()
-                    .then(if (initial != null && index == selected) Modifier.focusRequester(initial) else Modifier)
-                    .onFocusChanged { focused = it.isFocused }
-                    .clip(RoundedCornerShape(6.dp)).background(when {
-                        focused -> Color.White
-                        choice.selected -> Color.White.copy(.11f)
-                        else -> Color.Transparent
-                    })
-                    .clickable(onClick = choice.select).padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(choice.label, color = tint, modifier = Modifier.weight(1f), fontSize = 14.sp,
-                        fontWeight = if (focused || choice.selected) FontWeight.Bold else FontWeight.Normal,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (choice.selected) Icon(Icons.Default.Check, "Selected", Modifier.size(18.dp), tint)
+        if (rows.none { it is PanelRow.Option }) Text("Unavailable for this video", color = CineColors.Muted, fontSize = 14.sp)
+        LazyColumn(Modifier.heightIn(max = maxListHeight), state = list, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            itemsIndexed(rows) { index, row ->
+                when (row) {
+                    is PanelRow.Header -> {
+                        Text(
+                            row.title,
+                            color = CineColors.Muted,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(start = 14.dp, top = if (index == 0) 0.dp else 8.dp, bottom = 2.dp),
+                        )
+                    }
+                    is PanelRow.Option -> {
+                        var focused by remember { mutableStateOf(false) }
+                        val tint = if (focused) Color.Black else if (row.selected) Color.White else subtle
+                        Row(Modifier.fillMaxWidth()
+                            .then(if (initial != null && index == selected) Modifier.focusRequester(initial) else Modifier)
+                            .onFocusChanged { focused = it.isFocused }
+                            .clip(RoundedCornerShape(6.dp)).background(when {
+                                focused -> Color.White
+                                row.selected -> Color.White.copy(.11f)
+                                else -> Color.Transparent
+                            })
+                            .clickable(onClick = row.select).padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(row.label, color = tint, modifier = Modifier.weight(1f), fontSize = 14.sp,
+                                fontWeight = if (focused || row.selected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (row.selected) Icon(Icons.Default.Check, "Selected", Modifier.size(18.dp), tint)
+                        }
+                    }
                 }
             }
         }

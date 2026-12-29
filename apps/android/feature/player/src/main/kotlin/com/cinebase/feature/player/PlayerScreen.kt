@@ -206,7 +206,7 @@ private fun NativePlayer(vm: PlayerViewModel, state: PlayerUiState, onExit: () -
         }
         if (menu != null || state.nextOffered) return false
         if (event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_CAPTIONS &&
-            (state.audioTracks.isNotEmpty() || state.textTracks.isNotEmpty())) {
+            (hasLanguageOptions(state) || state.stage == Stage.Native)) {
             poke()
             menu = Menu.LANGUAGES
             return true
@@ -298,6 +298,10 @@ private fun NativePlayer(vm: PlayerViewModel, state: PlayerUiState, onExit: () -
                 menu = m,
                 state = state,
                 onSelectTrack = { type, id -> vm.selectTrack(type, id); closeMenu() },
+                onSelectServerAudio = { code -> vm.selectServerAudio(code); closeMenu() },
+                onSelectAnimeAudio = { audio -> vm.selectAnimeAudio(audio); closeMenu() },
+                onSelectQuality = { id -> vm.selectQuality(id); closeMenu() },
+                onFindOnlineSubtitles = vm::findOnlineSubtitles,
                 onSelectSource = { vm.switchSource(it); closeMenu() },
                 onSelectSpeed = { vm.setSpeed(it); closeMenu() },
                 onClose = ::closeMenu,
@@ -341,6 +345,7 @@ private fun WebPlayer(vm: PlayerViewModel, stage: Stage.Web, state: PlayerUiStat
         WebMenu(
             state = state,
             onSource = { menuOpen = false; vm.switchSource(it) },
+            onSelectAnimeAudio = { menuOpen = false; vm.selectAnimeAudio(it) },
             onExit = onExit,
             onClose = { menuOpen = false; web.view.requestFocus() },
             modifier = Modifier.fillMaxSize(),
@@ -352,6 +357,7 @@ private fun WebPlayer(vm: PlayerViewModel, stage: Stage.Web, state: PlayerUiStat
 private fun WebMenu(
     state: PlayerUiState,
     onSource: (PlaybackSource) -> Unit,
+    onSelectAnimeAudio: (String) -> Unit,
     onExit: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier,
@@ -369,6 +375,12 @@ private fun WebMenu(
                     style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = onClose, modifier = Modifier.focusRequester(first)) { Text("Back to video") }
+                    if (state.animeAudioOptions.isNotEmpty()) {
+                        val currentAnime = state.animeAudioOptions.firstOrNull { it.selected }?.audio ?: PlaybackSource.AUDIO_SUB
+                        val nextAnime = if (currentAnime == PlaybackSource.AUDIO_DUB) PlaybackSource.AUDIO_SUB else PlaybackSource.AUDIO_DUB
+                        val label = if (nextAnime == PlaybackSource.AUDIO_DUB) "Switch to Dub" else "Switch to Sub"
+                        OutlinedButton(onClick = { onSelectAnimeAudio(nextAnime) }) { Text(label) }
+                    }
                     state.current?.let { current ->
                         OutlinedButton(onClick = { onSource(current) }) { Text("Reload") }
                     }
@@ -388,9 +400,10 @@ private fun ServerPicker(state: PlayerUiState, onSource: (PlaybackSource) -> Uni
         Text("Change server", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 10.dp))
         LazyColumn(Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(state.sources) { i, source ->
-                ListItem(selected = source == state.current, onClick = { onSource(source) },
+                val selected = source.id == state.current?.id
+                ListItem(selected = selected, onClick = { onSource(source) },
                     headlineContent = { Text(source.label) },
-                    trailingContent = { if (source == state.current) Text("✓") },
+                    trailingContent = { if (selected) Text("✓") },
                     modifier = if (i == 0) Modifier.focusRequester(first) else Modifier)
             }
         }

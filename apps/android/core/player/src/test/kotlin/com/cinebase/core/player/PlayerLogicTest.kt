@@ -4,6 +4,8 @@ import com.cinebase.core.data.PreferredServer
 import com.cinebase.core.model.CineJson
 import com.cinebase.core.model.PlayerOption
 import com.cinebase.core.model.StreamSource
+import com.cinebase.core.model.StreamMarks
+import com.cinebase.core.model.StreamSubtitle
 import com.cinebase.core.model.StreamWithHeaders
 import com.cinebase.core.model.StreamsResponse
 import com.cinebase.core.model.TitleDetail
@@ -337,5 +339,62 @@ class PlayerLogicTest {
         assertTrue(embedRequestHeaders("https://vidrock.net/movie/27205", "https://cinebase-ui.vercel.app/").isEmpty())
         assertTrue(embedRequestHeaders("https://embed.pstream.cfd/tv/1396/1/1", " ").isEmpty())
         assertEquals(8_000L, MediaSniffer.DEFAULT_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `streamCandidates carries audio and quality metadata including marks fallback`() {
+        val source = StreamSource(
+            directUrl = "https://cdn.example/hi.m3u8",
+            isM3U8 = true,
+            quality = "1080p",
+            marks = StreamMarks(preferredAudio = "hi", language = "hi", audioLabel = "Hindi"),
+        )
+        val c = streamCandidates(source, emptyList(), "UA") { it }.single()
+        assertEquals("1080p", c.quality)
+        assertEquals("hi", c.language)
+        assertEquals("Hindi", c.audioLabel)
+        assertEquals("hi", c.preferredAudio)
+    }
+
+    @Test
+    fun `mapSubtitles filters previews, prefers label over lang, and deduplicates URLs`() {
+        val mapped = mapSubtitles(
+            listOf(
+                StreamSubtitle(url = "https://cdn.example/thumbs/sprite.vtt", label = "English"),
+                StreamSubtitle(url = "https://cdn.example/subs/1.vtt", label = "Storyboard"),
+                StreamSubtitle(url = "/api/v1/streams/proxy?s=1", lang = "English", label = "English (CC)", code = "en", default = true),
+                StreamSubtitle(url = "/api/v1/streams/proxy?s=1", lang = "English", code = "en"),
+                StreamSubtitle(url = "/api/v1/streams/proxy?s=2", lang = "Spanish", code = "es"),
+            )
+        ) { "https://cinebase.example$it" }
+        assertEquals(2, mapped.size)
+        assertEquals("https://cinebase.example/api/v1/streams/proxy?s=1", mapped[0].url)
+        assertEquals("English (CC)", mapped[0].label)
+        assertEquals("en", mapped[0].code)
+        assertTrue(mapped[0].isDefault)
+        assertEquals("Spanish", mapped[1].label)
+    }
+
+    @Test
+    fun `StreamOptions deduplicates server audio and quality and picks best candidate`() {
+        val sEn1080 = ResolvedStream("https://a/en1080.m3u8", true, quality = "1080p", language = "en", audioLabel = "English")
+        val sEn720 = ResolvedStream("https://a/en720.m3u8", true, quality = "720p", language = "eng", audioLabel = "English")
+        val sHi1080 = ResolvedStream("https://a/hi1080.m3u8", true, quality = "1080p", language = "hi", audioLabel = "Hindi")
+        val sHi4k = ResolvedStream("https://a/hi4k.m3u8", true, quality = "4K", audioLabel = "Hindi")
+        val all = listOf(sEn1080, sEn720, sHi1080, sHi4k)
+
+        val audioChoices = StreamOptions.serverAudioChoices(all)
+        assertEquals(listOf(StreamAudioChoice("en", "English"), StreamAudioChoice("hi", "Hindi")), audioChoices)
+
+        val qualities = StreamOptions.serverQualities(all)
+        assertEquals(listOf("4K", "1080p", "720p"), qualities)
+        assertTrue(StreamOptions.qualitiesMatch("4K", "2160p"))
+
+        assertEquals(sHi1080, StreamOptions.findBestCandidate(all, audioCode = "hi", quality = "1080p"))
+        assertEquals(sHi1080, StreamOptions.findBestCandidate(all, audioCode = "hi", quality = "480p"))
+        assertEquals(sEn720, StreamOptions.findBestCandidate(all, audioCode = null, quality = "720p"))
+
+        val remaining = StreamOptions.remainingCandidates(all, sHi1080, audioCode = "hi")
+        assertEquals(listOf(sHi4k, sEn1080, sEn720), remaining.toList())
     }
 }

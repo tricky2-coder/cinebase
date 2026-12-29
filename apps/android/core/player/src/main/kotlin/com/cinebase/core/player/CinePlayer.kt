@@ -52,6 +52,7 @@ class CinePlayer(context: Context, httpClient: OkHttpClient) {
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(t.url))
                 .setMimeType(if (t.url.contains(".srt", ignoreCase = true)) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT)
                 .setLabel(t.label)
+                .apply { if (!t.code.isNullOrBlank()) setLanguage(t.code) }
                 .setSelectionFlags(if (t.isDefault) C.SELECTION_FLAG_DEFAULT else 0)
                 .build()
         }

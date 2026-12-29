@@ -360,6 +360,13 @@ data class StreamWithHeaders(
     val headers: Map<String, String> = emptyMap(),
 )
 
+@Serializable
+data class StreamMarks(
+    @Serializable(LenientString::class) val preferredAudio: String? = null,
+    @Serializable(LenientString::class) val language: String? = null,
+    @Serializable(LenientString::class) val audioLabel: String? = null,
+)
+
 /**
  * One playable stream from the /api/v1/streams endpoints. [url] is either a server-relative
  * `/api/v1/streams/proxy?...` URL (when the host needs a Referer, or the playlist is encrypted)
@@ -374,13 +381,29 @@ data class StreamSource(
     val hasReferer: Boolean = false,
     val isM3U8: Boolean = false,
     @Serializable(LenientString::class) val quality: String? = null,
+    @Serializable(LenientString::class) val label: String? = null,
+    @Serializable(LenientString::class) val language: String? = null,
+    @Serializable(LenientString::class) val audioLabel: String? = null,
+    @Serializable(LenientString::class) val preferredAudio: String? = null,
+    @Serializable(LenientString::class) val audio: String? = null,
+    val marks: StreamMarks? = null,
 )
 
 @Serializable
 data class StreamSubtitle(
     val url: String = "",
     val lang: String? = null,
+    val code: String? = null,
+    val label: String? = null,
     val default: Boolean = false,
+    val providerName: String? = null,
+)
+
+@Serializable
+data class SubtitlesResponse(
+    val configured: Boolean = false,
+    val lang: String = "en",
+    val subtitles: List<StreamSubtitle> = emptyList(),
 )
 
 @Serializable

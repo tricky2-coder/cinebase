@@ -101,4 +101,35 @@ class PeopleParsingTest {
         assertFalse(n.notifications.first().isRead)
         assertEquals(TitleRef(TitleSource.MOVIE, "55"), n.notifications.first().titleRef)
     }
+
+    @Test
+    fun `extended stream source and online subtitles parse`() {
+        val streams = CineJson.decodeFromString<StreamsResponse>(
+            """{"sources":[{"url":"/api/v1/streams/proxy?u=1","directUrl":"https://cdn.example/a.m3u8","hasReferer":false,"isM3U8":true,"quality":"1080p","label":"Server A","language":"hi","audioLabel":"Hindi","preferredAudio":"hi","audio":"Hindi hi","marks":{"preferredAudio":"hi","language":"hi","audioLabel":"Hindi","audio":{"lang":"hi"}}}],
+                "subtitles":[{"url":"/api/v1/streams/proxy?s=1","lang":"English","code":"en","label":"English (CC)","default":true,"providerName":"OpenSubtitles"}]}"""
+        )
+        val source = streams.sources.single()
+        assertEquals("1080p", source.quality)
+        assertEquals("Server A", source.label)
+        assertEquals("hi", source.language)
+        assertEquals("Hindi", source.audioLabel)
+        assertEquals("hi", source.preferredAudio)
+        assertEquals("Hindi hi", source.audio)
+        assertEquals("hi", source.marks?.language)
+        assertEquals("Hindi", source.marks?.audioLabel)
+        assertEquals("hi", source.marks?.preferredAudio)
+
+        val sub = streams.subtitles.single()
+        assertEquals("en", sub.code)
+        assertEquals("English (CC)", sub.label)
+        assertEquals("OpenSubtitles", sub.providerName)
+        assertTrue(sub.default)
+
+        val online = CineJson.decodeFromString<SubtitlesResponse>(
+            """{"configured":true,"lang":"en","subtitles":[{"url":"/api/v1/streams/proxy?s=2","label":"English","code":"en"}]}"""
+        )
+        assertTrue(online.configured)
+        assertEquals("en", online.lang)
+        assertEquals(1, online.subtitles.size)
+    }
 }

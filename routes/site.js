@@ -9,6 +9,7 @@ const anilist = require('../services/anilist');
 const mediaStreams = require('../services/media-streams');
 const jellyfin = require('../services/jellyfin');
 const providerResolver = require('../services/provider-resolver');
+const kariClient = require('../services/kari-client');
 const kariData = require('../services/kari-data');
 const party = require('../services/party');
 const { createProxyHandler } = require('../services/hls-proxy');
@@ -394,9 +395,14 @@ router.get('/api/media/watch', async (req, res) => {
   const season = parseInt(req.query.season, 10) || 1;
   const episode = parseInt(req.query.episode, 10) || 1;
   const preferredQuality = typeof req.query.quality === 'string' ? req.query.quality.trim() : '';
+  const audioLang = kariClient.cleanLangCode(req.query.audioLang);
+  const subLang = kariClient.cleanLangCode(req.query.subLang);
   if (!title) return res.status(400).json({ error: 'Title is required' });
   try {
-    const data = await providerResolver.getMediaStreams({ title, year, tmdbId, imdbId, type, season, episode, preferredQuality });
+    const data = await providerResolver.getMediaStreams({
+      title, year, tmdbId, imdbId, type, season, episode, preferredQuality,
+      audioLang, subLang, all: req.query.all === '1'
+    });
     res.set('Cache-Control', 'private, max-age=300');
     res.json(data);
   } catch (e) {
@@ -414,6 +420,7 @@ router.get('/api/anime/watch/:anilistId/:ep', async (req, res) => {
   const audio = req.query.audio === 'dub' ? 'dub' : 'sub';
   const provider = typeof req.query.provider === 'string' ? req.query.provider : null;
   const preferredQuality = typeof req.query.quality === 'string' ? req.query.quality.trim() : '';
+  const subLang = kariClient.cleanLangCode(req.query.subLang);
   let title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
   let year = typeof req.query.year === 'string' ? req.query.year.trim() : '';
   const tmdbId = typeof req.query.tmdbId === 'string' ? req.query.tmdbId.trim() : '';
@@ -425,7 +432,7 @@ router.get('/api/anime/watch/:anilistId/:ep', async (req, res) => {
     } catch {}
   }
   try {
-    const data = await providerResolver.getAnimeSources(anilistId, ep, audio, provider, { title, year, tmdbId, preferredQuality });
+    const data = await providerResolver.getAnimeSources(anilistId, ep, audio, provider, { title, year, tmdbId, preferredQuality, subLang });
     res.set('Cache-Control', 'private, max-age=300');
     res.json(data);
   } catch (e) {
@@ -452,6 +459,33 @@ router.get('/api/skip', async (req, res) => {
   } catch (e) {
     console.error('Skip markers error:', e.message);
     res.json({ markers: [] });
+  }
+});
+
+// External subtitles via Kari /api/subtitles (OpenSubtitles)
+router.get('/api/subtitles', async (req, res) => {
+  const rawMode = typeof req.query.mode === 'string' ? req.query.mode : (typeof req.query.type === 'string' ? req.query.type : '');
+  const modeNorm = rawMode.trim().toLowerCase();
+  const mode = modeNorm === 'anime' ? 'anime' : (modeNorm === 'tv' || modeNorm === 'series' ? 'tv' : 'movies');
+  const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 180) : '';
+  const tmdbId = typeof req.query.tmdbId === 'string' && /^\d+$/.test(req.query.tmdbId.trim()) ? req.query.tmdbId.trim() : '';
+  const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+  const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+  const subLang = kariClient.cleanLangCode(req.query.subLang);
+  const lang = kariClient.cleanLangCode(req.query.lang);
+  const id = typeof req.query.id === 'string' ? req.query.id.trim().slice(0, 200) : '';
+  const resolver = typeof req.query.resolver === 'string' ? req.query.resolver.trim().slice(0, 80) : '';
+  try {
+    const data = await providerResolver.getSubtitles({ mode, title, tmdbId, season, episode, lang, subLang, id, resolver });
+    res.set('Cache-Control', 'private, max-age=300');
+    res.json({
+      configured: Boolean(data?.configured),
+      lang: data?.lang || subLang || lang || 'en',
+      subtitles: Array.isArray(data?.subtitles) ? data.subtitles : []
+    });
+  } catch (e) {
+    console.error('Subtitles error:', e.message);
+    res.json({ configured: false, lang: subLang || lang || 'en', subtitles: [] });
   }
 });
 

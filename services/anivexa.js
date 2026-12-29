@@ -3,6 +3,38 @@
 
 const health = require('./provider-health');
 const { fanOutWithGrace, mergeRankedResults } = require('./stream-ranker');
+const { languageCode } = require('../public/js/stream-language');
+
+function finalizeSubtitles(rawSubs) {
+  if (!Array.isArray(rawSubs)) return [];
+  const seenUrls = new Set();
+  const items = [];
+  for (const t of rawSubs) {
+    if (!t || !t.url || seenUrls.has(t.url)) continue;
+    seenUrls.add(t.url);
+    const rawLang = String(t.srclang || t.lang || t.label || '').trim();
+    const code = rawLang ? (languageCode(rawLang) || rawLang.toLowerCase()) : '';
+    const label = String(t.label || t.lang || t.srclang || 'English').trim() || 'English';
+    items.push({
+      url: t.url,
+      code,
+      label,
+      lang: label,
+      explicitDefault: Boolean(t.default)
+    });
+  }
+  let defaultIdx = items.findIndex(item => item.explicitDefault);
+  if (defaultIdx < 0) {
+    defaultIdx = items.findIndex(item => /^(en|eng|english)\b/i.test(item.code) || /^(en|eng|english)\b/i.test(item.label));
+  }
+  return items.map((item, i) => ({
+    url: item.url,
+    code: item.code,
+    label: item.label,
+    lang: item.lang,
+    default: i === defaultIdx
+  }));
+}
 
 const DEFAULT_PROVIDERS = [
   { id: 'pstream', label: 'Server 1', local: true },
@@ -91,9 +123,8 @@ async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep, signal)
       for (const t of s.subtitles) {
         if (t && t.url) {
           collectedSubs.push({
-            url: `/api/anime/proxy?url=${encodeURIComponent(t.url)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}`,
-            lang: t.label || t.lang || t.srclang || 'English',
-            default: Boolean(t.default || /eng/i.test(t.label || t.lang || t.srclang || ''))
+            ...t,
+            url: `/api/anime/proxy?url=${encodeURIComponent(t.url)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}`
           });
         }
       }
@@ -116,9 +147,8 @@ async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep, signal)
   for (const t of topSubs) {
     if (t && t.url) {
       collectedSubs.push({
-        url: `/api/anime/proxy?url=${encodeURIComponent(t.url)}${fallbackRef ? `&referer=${encodeURIComponent(fallbackRef)}` : ''}`,
-        lang: t.label || t.lang || t.srclang || 'English',
-        default: Boolean(t.default || /eng/i.test(t.label || t.lang || t.srclang || ''))
+        ...t,
+        url: `/api/anime/proxy?url=${encodeURIComponent(t.url)}${fallbackRef ? `&referer=${encodeURIComponent(fallbackRef)}` : ''}`
       });
     }
   }
@@ -129,7 +159,7 @@ async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep, signal)
     providers: available(),
     audio: cleanAudio,
     sources,
-    subtitles: collectedSubs
+    subtitles: finalizeSubtitles(collectedSubs)
   };
 }
 
@@ -246,5 +276,6 @@ module.exports = {
   available,
   enabled,
   wakeUp,
+  finalizeSubtitles,
   getWatchSources
 };

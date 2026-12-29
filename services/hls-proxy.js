@@ -56,7 +56,29 @@ function isSafeProxyUrl(raw) {
 
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const ALLOWED_SEC_FETCH_SITE = new Set(['same-origin', 'same-site', 'cross-site', 'none']);
+const MAX_SUBTITLE_BYTES = 8 * 1024 * 1024;
 const hasControlChars = v => /[\r\n\0]/.test(v);
+
+function srtToVtt(input) {
+  const clean = String(input || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (/^\s*WEBVTT(?:\s|$)/.test(clean)) return clean.trimStart();
+  const blocks = clean.trim().split(/\n{2,}/);
+  const converted = blocks
+    .map(block => {
+      const lines = block.split('\n');
+      if (lines.length >= 2 && /^\d+$/.test(lines[0].trim()) && lineHasArrow(lines[1])) {
+        lines.shift();
+      }
+      return lines
+        .map(line => (lineHasArrow(line) ? line.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2') : line))
+        .join('\n');
+    })
+    .filter(Boolean)
+    .join('\n\n');
+  return converted ? `WEBVTT\n\n${converted}\n` : 'WEBVTT\n';
+}
+
+const lineHasArrow = line => line.includes('-->');
 
 function rewritePlaylist(decryptedText, targetUrl, prefix, extraParams) {
   const base = new URL(targetUrl);
@@ -84,7 +106,7 @@ function rewritePlaylist(decryptedText, targetUrl, prefix, extraParams) {
 function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = false } = {}) {
   return async function proxyHandler(req, res) {
     const rawStr = key => (typeof req.query[key] === 'string' ? req.query[key] : '');
-    for (const key of ['url', 'referer', 'key', 'suppressOrigin', 'secFetchSite', 'ua', 'userAgent', 'st']) {
+    for (const key of ['url', 'referer', 'key', 'suppressOrigin', 'secFetchSite', 'ua', 'userAgent', 'st', 'vtt', 'convert']) {
       if (hasControlChars(rawStr(key))) return res.status(400).send('Invalid header value');
     }
     const targetUrl = rawStr('url').trim();
@@ -94,6 +116,7 @@ function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = f
     const secFetchSiteRaw = rawStr('secFetchSite').trim().toLowerCase();
     const customUa = rawStr('ua').trim() || rawStr('userAgent').trim();
     const ticketVal = ticket ? rawStr('st').trim() : '';
+    const wantVtt = rawStr('vtt').trim() === '1' || rawStr('convert').trim().toLowerCase() === 'vtt';
 
     if (customUa.length > 512) return res.status(400).send('Invalid User-Agent');
     if (secFetchSiteRaw && !ALLOWED_SEC_FETCH_SITE.has(secFetchSiteRaw)) {
@@ -144,7 +167,13 @@ function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = f
         const out = hideUpstreamAuthErrors && (st === 401 || st === 403) ? 502 : st;
         return res.status(out).send(`Upstream error ${st}`);
       }
+      let urlPath = '';
+      try { urlPath = new URL(targetUrl).pathname.toLowerCase(); } catch {}
       const contentLen = Number(upstream.headers.get('content-length') || 0);
+      const isSrtHint = wantVtt || urlPath.endsWith('.srt');
+      if (isSrtHint && contentLen > MAX_SUBTITLE_BYTES) {
+        return res.status(413).send('Subtitle too large');
+      }
       if (contentLen > 50 * 1024 * 1024) {
         return res.status(413).send('Payload too large');
       }
@@ -173,6 +202,26 @@ function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = f
         return res.status(502).send('Upstream did not return a valid M3U8 playlist');
       }
 
+      const isSrt = isSrtHint || /subrip/i.test(contentType);
+      const isVtt = urlPath.endsWith('.vtt') || /text\/vtt/i.test(contentType);
+      const isAss = urlPath.endsWith('.ass') || urlPath.endsWith('.ssa');
+      if (isSrt) {
+        if (buf.length > MAX_SUBTITLE_BYTES) return res.status(413).send('Subtitle too large');
+        res.set('Cache-Control', 'private, max-age=300');
+        res.set('Content-Type', 'text/vtt; charset=utf-8');
+        return res.send(srtToVtt(buf.toString('utf8')));
+      }
+      if (isVtt) {
+        res.set('Cache-Control', 'private, max-age=300');
+        res.set('Content-Type', 'text/vtt; charset=utf-8');
+        return res.send(buf);
+      }
+      if (isAss) {
+        res.set('Cache-Control', 'private, max-age=300');
+        res.set('Content-Type', 'text/plain; charset=utf-8');
+        return res.send(buf);
+      }
+
       const seg = unwrapFlixSegment(buf);
       res.set('Cache-Control', 'private, max-age=300');
       res.set('Content-Type', seg.unwrapped ? 'video/mp2t' : contentType);
@@ -184,4 +233,4 @@ function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = f
   };
 }
 
-module.exports = { createProxyHandler, isSafeProxyUrl, rewritePlaylist, ALLOWED_SEC_FETCH_SITE };
+module.exports = { createProxyHandler, isSafeProxyUrl, rewritePlaylist, ALLOWED_SEC_FETCH_SITE, srtToVtt };

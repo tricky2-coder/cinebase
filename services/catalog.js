@@ -323,6 +323,10 @@ async function getPersonDetail(source, id) {
 // ---------------------------------------------------------------- DIRECT STREAMS
 
 const str = v => (typeof v === 'string' ? v.trim() : '');
+const langParam = v => {
+  const s = str(v).toLowerCase();
+  return s && s.length <= 12 && /^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/.test(s) ? s : '';
+};
 const badRequest = msg => Object.assign(new Error(msg), { status: 400 });
 
 // Movie/series direct sources (Stremio-compatible addons). Throws status 400 on bad input.
@@ -334,7 +338,21 @@ async function getMediaStreams(query = {}) {
   const episode = parseInt(query.episode, 10) || 1;
   const imdbRaw = str(query.imdbId);
   const imdbId = /^tt\d+$/i.test(imdbRaw) ? imdbRaw : '';
-  return providers.getMediaStreams({ title, year: str(query.year), tmdbId: str(query.tmdbId), imdbId, type, season, episode, preferredQuality: str(query.quality), all: query.all === '1' });
+  const openSubtitles = (query.openSubtitles === '0' || query.openSubtitles === 'false' || query.openSubtitles === false) ? false : undefined;
+  return providers.getMediaStreams({
+    title,
+    year: str(query.year),
+    tmdbId: str(query.tmdbId),
+    imdbId,
+    type,
+    season,
+    episode,
+    preferredQuality: str(query.quality),
+    audioLang: langParam(query.audioLang),
+    subLang: langParam(query.subLang),
+    openSubtitles,
+    all: query.all === '1'
+  });
 }
 
 // Anime direct sources (Anivexa servers). Throws status 400 on bad input.
@@ -353,7 +371,29 @@ async function getAnimeStreams(anilistId, ep, query = {}) {
       year = year || String(info?.item?.release_year || '');
     } catch {}
   }
-  return providers.getAnimeSources(anilistId, ep, audio, provider, { title, year, tmdbId: str(query.tmdbId), preferredQuality: str(query.quality) });
+  return providers.getAnimeSources(anilistId, ep, audio, provider, {
+    title,
+    year,
+    tmdbId: str(query.tmdbId),
+    preferredQuality: str(query.quality),
+    subLang: langParam(query.subLang)
+  });
+}
+
+async function getSubtitles(query = {}) {
+  const modeRaw = str(query.mode || query.type).toLowerCase();
+  const mode = modeRaw === 'anime' ? 'anime' : (modeRaw === 'tv' || modeRaw === 'series' ? 'tv' : 'movies');
+  return providers.getSubtitles({
+    mode,
+    title: str(query.title).slice(0, 180),
+    tmdbId: /^\d+$/.test(str(query.tmdbId)) ? str(query.tmdbId) : '',
+    season: Math.max(1, parseInt(query.season, 10) || 1),
+    episode: Math.max(1, parseInt(query.episode, 10) || 1),
+    lang: langParam(query.lang),
+    subLang: langParam(query.subLang),
+    id: str(query.id).slice(0, 200),
+    resolver: str(query.resolver).slice(0, 80)
+  });
 }
 
 async function isPersonFollowed(profileId, source, id) {
@@ -373,5 +413,5 @@ module.exports = {
   playerOptions,
   getSeasonEpisodes, getAnimeEpisodes,
   getPersonDetail, isPersonFollowed,
-  getMediaStreams, getAnimeStreams
+  getMediaStreams, getAnimeStreams, getSubtitles
 };

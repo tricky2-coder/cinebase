@@ -353,20 +353,27 @@
     }
     const isFree = s => Boolean(s.directUrl) && !s.hasReferer;
 
+    const preferredSourceUrl = s => (kariVideo !== 'none' && s.url) ? s.url : ((s.directUrl && !s.hasReferer) ? s.directUrl : s.url);
+
+    function sizeScore(quality) {
+      const h = parseQualityHeight(quality);
+      if (h === 1080) return 3000;
+      if (h >= 2160) return 2900;
+      if (h > 1080) return 2800 + Math.min(h - 1080, 99);
+      if (h === 720) return 2500;
+      if (h > 720) return 2500 + Math.min(h - 720, 99);
+      if (h > 0) return h;
+      return /auto|default/i.test(String(quality || '')) ? 100 : 0;
+    }
+
     function pickBySize(sources, saved) {
       const savedHeight = parseQualityHeight(saved);
       if (savedHeight > 0) {
         const exact = sources.find(s => parseQualityHeight(s.quality) === savedHeight);
         if (exact) return exact;
       }
-      // Prefer 1080p -> 720p -> highest >= 720p -> highest numeric -> default/first (avoid 360p start)
-      const ranked = [...sources].sort((a, b) => {
-        const ha = parseQualityHeight(a.quality);
-        const hb = parseQualityHeight(b.quality);
-        const sa = ha === 1080 ? 3000 : ha === 720 ? 2500 : ha >= 720 ? ha : (ha > 0 ? ha : (/auto|default/i.test(String(a.quality)) ? 100 : 0));
-        const sb = hb === 1080 ? 3000 : hb === 720 ? 2500 : hb >= 720 ? hb : (hb > 0 ? hb : (/auto|default/i.test(String(b.quality)) ? 100 : 0));
-        return sb - sa;
-      });
+      // Prefer 1080p -> 4K -> 1440p -> 720p -> highest numeric -> Auto/default (avoid 360p start)
+      const ranked = [...sources].sort((a, b) => sizeScore(b.quality) - sizeScore(a.quality));
       return ranked[0] || sources[0];
     }
 
@@ -409,7 +416,21 @@
             return refused > (plays ? 2 : 0);
           };
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
-          hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => film?.pickTrack(hls));
+          hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+            film?.pickTrack(hls);
+            art.emit?.('cb:hls-audio-updated', hls);
+          });
+          if (window.Hls.Events.AUDIO_TRACK_SWITCHED) {
+            hls.on(window.Hls.Events.AUDIO_TRACK_SWITCHED, () => {
+              film?.refresh?.();
+              art.emit?.('cb:hls-audio-updated', hls);
+            });
+          }
+          if (window.Hls.Events.SUBTITLE_TRACKS_UPDATED) {
+            hls.on(window.Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
+              art.emit?.('cb:hls-sub-updated', hls);
+            });
+          }
           // Some hosts promise 1080p and send 720p. A size that was picked is reported at once, but only seen from the next
           // piece on: so the picture is judged when a second piece of the same size plays.
           let piece = null;
@@ -418,8 +439,10 @@
               const second = piece?.level === frag.level && piece.sn !== frag.sn;
               piece = frag;
               if (second) setTimeout(() => {
+                if (piece !== frag || video.readyState < 2 || !(video.currentTime > 0)) return;
                 const real = levelHeight({ width: video.videoWidth, height: video.videoHeight });
-                if (real && piece === frag && levelHeight(hls.levels?.[frag.level]) > real) film.isSmaller(real);
+                const declared = levelHeight(hls.levels?.[frag.level]);
+                if (real >= 144 && declared > real) film.isSmaller(real);
               }, 1000);
             });
           }
@@ -438,25 +461,31 @@
             let bestIdx = -1;
             if (kariVideo === 'small' && !parseQualityHeight(saved) && throughKari(candidateUrls[attemptIdx])) {
               if (isAutoPref) hls.autoLevelCapping = smallLevel(levels); // a slow line goes on choosing less by itself
-              else bestIdx = smallLevel(levels);
-            } else if (!isAutoPref) {
-              // Exact saved height -> closest >= 720 (preferring 1080 then 720) -> highest height/bitrate (never default to 360p)
-              const indexed = levels.map((lvl, idx) => ({
-                idx,
-                h: levelHeight(lvl) || parseQualityHeight(lvl.name) || 0,
-                bw: Number(lvl.bitrate) || 0
-              }));
-              const exact = indexed.find(x => x.h === targetH);
-              if (exact) {
-                bestIdx = exact.idx;
-              } else {
-                const hd = indexed
-                  .filter(x => x.h >= 720)
-                  .sort((a, b) => (a.h === 1080 ? -1 : b.h === 1080 ? 1 : (b.h - a.h) || (b.bw - a.bw)));
-                if (hd.length) bestIdx = hd[0].idx;
-                else {
-                  indexed.sort((a, b) => (b.h - a.h) || (b.bw - a.bw));
-                  bestIdx = indexed[0].idx;
+              else {
+                hls.autoLevelCapping = -1;
+                bestIdx = smallLevel(levels);
+              }
+            } else {
+              hls.autoLevelCapping = -1;
+              if (!isAutoPref) {
+                // Exact saved height -> closest >= 720 (preferring 1080 then highest) -> highest height/bitrate (never default to 360p)
+                const indexed = levels.map((lvl, idx) => ({
+                  idx,
+                  h: levelHeight(lvl) || parseQualityHeight(lvl.name) || 0,
+                  bw: Number(lvl.bitrate) || 0
+                }));
+                const exact = indexed.find(x => x.h === targetH);
+                if (exact) {
+                  bestIdx = exact.idx;
+                } else {
+                  const hd = indexed
+                    .filter(x => x.h >= 720)
+                    .sort((a, b) => (a.h === 1080 ? -1 : b.h === 1080 ? 1 : (b.h - a.h) || (b.bw - a.bw)));
+                  if (hd.length) bestIdx = hd[0].idx;
+                  else {
+                    indexed.sort((a, b) => (b.h - a.h) || (b.bw - a.bw));
+                    bestIdx = indexed[0].idx;
+                  }
                 }
               }
             }
@@ -468,6 +497,7 @@
               hls.loadLevel = bestIdx;
             }
             hls.startLoad(film?.startAt() || -1);
+            film?.improve?.();
 
             if (levels.length > 1 && art.setting && typeof art.setting.update === 'function') {
               const items = levels
@@ -488,8 +518,10 @@
                   tooltip: currentLabel,
                   selector: items,
                   onSelect(item) {
+                    hls.autoLevelCapping = -1;
                     hls.currentLevel = item.idx;
                     hls.nextLevel = item.idx;
+                    hls.loadLevel = item.idx;
                     try {
                       localStorage.setItem(QUALITY_KEY, item.idx === -1 ? 'auto' : item.html);
                     } catch {}
@@ -706,8 +738,167 @@
       ];
     }
 
+    const SUB_ENABLED_KEY = 'cinebase.sub.enabled';
+    const SUB_LANG_KEY = 'cinebase.sub.lang';
+    const SUB_SIZE_KEY = 'cinebase.sub.size';
+    const SUB_COLOR_KEY = 'cinebase.sub.color';
+    const SUB_BG_KEY = 'cinebase.sub.bg';
+    const SUB_DELAY_KEY = 'cinebase.sub.delay';
+
+    const SUB_SIZE_OPTIONS = [
+      { id: 'small', label: 'Small' },
+      { id: 'normal', label: 'Normal' },
+      { id: 'large', label: 'Large' },
+      { id: 'xlarge', label: 'XL' }
+    ];
+    const SUB_COLOR_OPTIONS = [
+      { id: '#ffffff', label: 'White' },
+      { id: '#ffd54f', label: 'Yellow' },
+      { id: '#a8e6ff', label: 'Cyan' }
+    ];
+    const SUB_BG_OPTIONS = [
+      { id: 'shadow', label: 'Shadow' },
+      { id: 'box', label: 'Box' },
+      { id: 'none', label: 'None' }
+    ];
+    const ONLINE_SUB_LANGS = [
+      { code: 'en', label: 'English' },
+      { code: 'hi', label: 'Hindi' },
+      { code: 'es', label: 'Spanish' },
+      { code: 'fr', label: 'French' },
+      { code: 'ja', label: 'Japanese' }
+    ];
+
+    function getSubFontSize(sizeId) {
+      const compact = window.innerWidth <= 560;
+      if (sizeId === 'small') return compact ? '13px' : '16px';
+      if (sizeId === 'large') return compact ? '20px' : '26px';
+      if (sizeId === 'xlarge') return compact ? '24px' : '32px';
+      return compact ? '16px' : '20px';
+    }
+
+    function readSubPrefs() {
+      let enabled = null, lang = '', size = 'normal', color = '#ffffff', bg = 'shadow', delay = 0;
+      try {
+        const rawEnabled = localStorage.getItem(SUB_ENABLED_KEY);
+        if (rawEnabled === '0' || rawEnabled === '1') enabled = rawEnabled;
+        lang = String(localStorage.getItem(SUB_LANG_KEY) || '').trim();
+        const rawSize = String(localStorage.getItem(SUB_SIZE_KEY) || '').trim().toLowerCase();
+        if (SUB_SIZE_OPTIONS.some(o => o.id === rawSize)) size = rawSize;
+        const rawColor = String(localStorage.getItem(SUB_COLOR_KEY) || '').trim().toLowerCase();
+        if (SUB_COLOR_OPTIONS.some(o => o.id === rawColor)) color = rawColor;
+        const rawBg = String(localStorage.getItem(SUB_BG_KEY) || '').trim().toLowerCase();
+        if (SUB_BG_OPTIONS.some(o => o.id === rawBg)) bg = rawBg;
+        const rawDelay = Number(localStorage.getItem(SUB_DELAY_KEY));
+        if (Number.isFinite(rawDelay)) delay = Math.max(-5, Math.min(5, Math.round(rawDelay * 10) / 10));
+      } catch {}
+      return { enabled, lang, size, color, bg, delay };
+    }
+
+    function saveSubPref(key, value) {
+      try { localStorage.setItem(key, String(value)); } catch {}
+    }
+
+    function isSafeSubtitleUrl(rawUrl) {
+      const s = String(rawUrl || '').trim();
+      if (!s || /[\r\n\0]/.test(s)) return false;
+      if (s.startsWith('blob:')) return true;
+      if (s.startsWith('/') && !s.startsWith('//')) return true;
+      return /^https?:\/\//i.test(s);
+    }
+
+    function detectSubtitleType(url, hint = '') {
+      const u = String(url || '').trim();
+      const h = String(hint || '').trim().toLowerCase();
+      if (u.startsWith('blob:')) return 'vtt';
+      if (/[?&](vtt=1|convert=vtt)\b/i.test(u) || /\/api\/subtitles\/file\b/i.test(u) || /\.vtt([?#]|$)/i.test(u) || h === 'vtt') {
+        return 'vtt';
+      }
+      if (/\.(ass|ssa)([?#]|$)/i.test(u) || h === 'ass' || h === 'ssa') return 'ass';
+      if (/\.srt([?#]|$)/i.test(u) || h === 'srt') return 'srt';
+      return 'vtt';
+    }
+
+    function srtToVtt(text) {
+      const normalized = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      if (/^WEBVTT(?:[\t \n]|$)/.test(normalized)) return normalized;
+      const converted = normalized.replace(
+        /^(\s*(?:\d{1,2}:)?\d{2}:\d{2}),(\d{3})(\s*-->\s*(?:\d{1,2}:)?\d{2}:\d{2}),(\d{3}.*)$/gm,
+        '$1.$2$3.$4'
+      );
+      return `WEBVTT\n\n${converted.trimStart()}`;
+    }
+
+    function normalizeSubEntry(sub, source = 'api') {
+      if (!sub || !isSafeSubtitleUrl(sub.url)) return null;
+      const url = String(sub.url).trim();
+      const rawCode = String(sub.code || sub.lang || '').trim();
+      const code = languageCode(rawCode || sub.label || '') || rawCode.toLowerCase();
+      const label = String(sub.label || sub.lang || (code ? languageName(code) : '') || 'Subtitles').trim();
+      const providerName = typeof sub.providerName === 'string' ? sub.providerName.trim() : '';
+      return {
+        key: `${source}:${url}`,
+        url,
+        code,
+        label,
+        default: Boolean(sub.default),
+        providerName,
+        source,
+        type: detectSubtitleType(url, sub.format || sub.type)
+      };
+    }
+
+    function pickBestSubTrack(tracks, savedLang = '') {
+      if (!Array.isArray(tracks) || !tracks.length) return null;
+      const wantedRaw = String(savedLang || '').trim().toLowerCase();
+      if (wantedRaw) {
+        const wantedCode = languageCode(wantedRaw);
+        const byCode = wantedCode && tracks.find(t => (t.code && t.code.toLowerCase() === wantedCode) || (languageCode(t.label) === wantedCode));
+        if (byCode) return byCode;
+        const byExact = tracks.find(t => String(t.code || '').toLowerCase() === wantedRaw || String(t.label || '').toLowerCase() === wantedRaw);
+        if (byExact) return byExact;
+        if (wantedRaw.length >= 2) {
+          const byPart = tracks.find(t => String(t.label || '').toLowerCase().includes(wantedRaw));
+          if (byPart) return byPart;
+        }
+      }
+      return tracks.find(t => t.default) || tracks[0] || null;
+    }
+
+    function applySubtitleStyleToEl(art, prefs) {
+      if (!art) return;
+      const delay = Math.max(-5, Math.min(5, Number(prefs?.delay) || 0));
+      try { art.subtitleOffset = delay; } catch {}
+      const el = art.template?.$subtitle;
+      if (!el) return;
+      el.style.color = prefs?.color || '#ffffff';
+      el.style.fontSize = getSubFontSize(prefs?.size || 'normal');
+      el.style.textShadow = '';
+      el.style.background = '';
+      el.style.padding = '';
+      el.style.borderRadius = '';
+      const bg = prefs?.bg || 'shadow';
+      el.classList.remove('cb-sub-bg-shadow', 'cb-sub-bg-box', 'cb-sub-bg-none');
+      el.classList.add(`cb-sub-bg-${bg}`);
+    }
+
+    function showPlayerToast(text) {
+      if (!player || !text) return;
+      let toast = player.querySelector('.cb-player-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.className = 'cb-player-toast';
+        toast.setAttribute('role', 'status');
+        player.append(toast);
+      }
+      toast.textContent = text;
+      toast.classList.add('show');
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => toast.classList.remove('show'), 2800);
+    }
+
     function buildArtBaseOptions({ container, primary, sources, startUrl, candidateUrls, defaultSub, onFatalError, film, extra }) {
-      const isCompact = window.innerWidth <= 560;
+      const subPrefs = readSubPrefs();
       const opts = {
         container,
         url: startUrl,
@@ -724,25 +915,30 @@
         miniProgressBar: false,
         contextmenu: [], // Hide consumer-unfriendly ArtPlayer 5.4.0 / Video Info menu
         playsInline: true,
+        subtitleOffset: subPrefs.delay,
         controls: [...createArtSeekControls(), createArtWrapperFullscreenControl()],
-        quality: !film && sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
+        // Proxy-first for anime multi-quality entries too; cb-quality replaces the duplicate native bar button.
+        quality: !film && sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: preferredSourceUrl(s) })) : [],
         customType: {
           m3u8: createHlsM3u8Handler(candidateUrls, onFatalError, film)
         },
         ...extra
       };
-      if (defaultSub) {
+      if (defaultSub && isSafeSubtitleUrl(defaultSub.url)) {
         opts.subtitle = {
           url: defaultSub.url,
-          type: defaultSub.url.includes('.ass') ? 'ass' : (defaultSub.url.includes('.srt') ? 'srt' : 'vtt'),
+          name: defaultSub.label || defaultSub.lang || 'Subtitles',
+          type: detectSubtitleType(defaultSub.url, defaultSub.format || defaultSub.type),
           encoding: 'utf-8',
-          style: { color: '#ffffff', fontSize: isCompact ? '15px' : '20px', textShadow: '0 2px 6px rgba(0,0,0,0.9)' }
+          escape: true,
+          style: { color: subPrefs.color, fontSize: getSubFontSize(subPrefs.size) }
         };
       }
       return opts;
     }
 
-    function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film } = {}) {
+    function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film, sources = [], candidateUrls = null, currentSource = null, initialSubtitles = [], subtitleQuery = null, onSubtitleController = null } = {}) {
+      let activeAnimeSource = currentSource || sources[0] || null;
       for (const [name, event] of [['play', 'play'], ['pause', 'pause'], ['seeked', 'seeked'], ['timeupdate', 'time'], ['ended', 'ended']]) {
         art.on(`video:${name}`, () => tellParty(event, art.currentTime, art.duration));
       }
@@ -1373,19 +1569,357 @@
         artPlayerEl.append(panel);
 
         let panelOpen = false;
+        let activeSubView = 'main';
+        let panelRefresh = null;
         let sleepTimerId = null;
         let sleepLabel = 'Off';
         let sleepEndOfEp = false;
-        let subSize = 'Normal';
 
-        const SUB_SIZES = {
-          Small: '14px',
-          Normal: window.innerWidth <= 560 ? '16px' : '20px',
-          Large: window.innerWidth <= 560 ? '20px' : '26px'
+        // Shared Subtitle Controller (API + embedded HLS + online search + local .vtt/.srt + persisted style)
+        const subPrefs = readSubPrefs();
+        const apiTracks = [];
+        const hlsTracks = [];
+        const blobUrls = [];
+        let activeTrack = null;
+        let onlineStatus = '';
+        let searchingOnline = false;
+        let onlineAbort = null;
+        let onlineLang = ONLINE_SUB_LANGS.some(l => l.code === languageCode(subPrefs.lang))
+          ? languageCode(subPrefs.lang)
+          : 'en';
+        let subBarBtn = null;
+
+        const subFileInput = document.createElement('input');
+        subFileInput.type = 'file';
+        subFileInput.accept = '.vtt,.srt';
+        subFileInput.hidden = true;
+        subFileInput.style.display = 'none';
+        artPlayerEl.append(subFileInput);
+
+        const formatDelay = val => {
+          const n = Math.round((Number(val) || 0) * 10) / 10;
+          if (n === 0) return '0s';
+          return `${n > 0 ? '+' : ''}${n.toFixed(1).replace(/\.0$/, '')}s`;
         };
+
+        const subSizeLabel = id => SUB_SIZE_OPTIONS.find(o => o.id === id)?.label || 'Normal';
+        const getAllSubTracks = () => [...apiTracks, ...hlsTracks];
+
+        const decorateSubLabels = list => {
+          const extCounts = new Map();
+          const extLabels = new Set();
+          for (const t of list) {
+            if (t.source === 'hls') continue;
+            const k = t.label.toLowerCase();
+            extLabels.add(k);
+            extCounts.set(k, (extCounts.get(k) || 0) + 1);
+          }
+          const seenExt = new Map();
+          return list.map(t => {
+            const k = t.label.toLowerCase();
+            if (t.source === 'hls') {
+              return { track: t, displayLabel: extLabels.has(k) ? `${t.label} (Embedded)` : t.label };
+            }
+            if (t.source === 'local') {
+              return { track: t, displayLabel: `${t.label} (Local)` };
+            }
+            if ((extCounts.get(k) || 0) > 1) {
+              const n = (seenExt.get(k) || 0) + 1;
+              seenExt.set(k, n);
+              return { track: t, displayLabel: `${t.label} (${n})` };
+            }
+            return { track: t, displayLabel: t.label };
+          });
+        };
+
+        const applySubtitleStyle = () => applySubtitleStyleToEl(art, subPrefs);
+
+        const syncSubButton = () => {
+          if (subBarBtn) subBarBtn.classList.toggle('cb-sub-active', Boolean(activeTrack));
+        };
+
+        const redrawIfOpen = () => {
+          syncSubButton();
+          if (panelOpen && typeof panelRefresh === 'function') panelRefresh();
+        };
+
+        const mergeExternalSubtitles = (list, source = 'api') => {
+          if (!Array.isArray(list) || !list.length) return [];
+          const known = new Set(apiTracks.map(t => t.url));
+          const added = [];
+          for (const raw of list) {
+            const entry = normalizeSubEntry(raw, source);
+            if (!entry || known.has(entry.url)) continue;
+            known.add(entry.url);
+            apiTracks.push(entry);
+            added.push(entry);
+          }
+          if (added.length) redrawIfOpen();
+          return added;
+        };
+
+        const disableSubtitles = ({ persist = true } = {}) => {
+          activeTrack = null;
+          if (art.subtitle) art.subtitle.show = false;
+          if (art.hls) {
+            try {
+              art.hls.subtitleDisplay = false;
+              art.hls.subtitleTrack = -1;
+            } catch {}
+          }
+          if (persist) {
+            subPrefs.enabled = '0';
+            saveSubPref(SUB_ENABLED_KEY, '0');
+          }
+          syncSubButton();
+        };
+
+        const selectSubTrack = (track, { persist = true, persistLang = true, silent = false } = {}) => {
+          if (!track) {
+            disableSubtitles({ persist });
+            return false;
+          }
+          if (track.source === 'hls') {
+            if (art.subtitle) art.subtitle.show = false;
+            if (art.hls) {
+              try {
+                art.hls.subtitleDisplay = true;
+                art.hls.subtitleTrack = track.id;
+              } catch {}
+            }
+            activeTrack = track;
+          } else {
+            if (!isSafeSubtitleUrl(track.url)) return false;
+            if (art.hls) {
+              try {
+                art.hls.subtitleDisplay = false;
+                art.hls.subtitleTrack = -1;
+              } catch {}
+            }
+            activeTrack = track;
+            if (art.subtitle) {
+              const subType = detectSubtitleType(track.url, track.type);
+              const curUrl = art.option?.subtitle?.url || '';
+              if (art.option?.subtitle) {
+                art.option.subtitle.name = track.label;
+                art.option.subtitle.escape = true;
+              }
+              if (curUrl !== track.url) {
+                Promise.resolve(art.subtitle.switch(track.url, { name: track.label, type: subType, escape: true }))
+                  .then(() => {
+                    if (art.isDestroy || activeTrack !== track) return;
+                    art.subtitle.show = true;
+                    applySubtitleStyle();
+                  })
+                  .catch(() => {});
+              }
+              art.subtitle.show = true;
+            }
+          }
+          if (persist) {
+            subPrefs.enabled = '1';
+            saveSubPref(SUB_ENABLED_KEY, '1');
+            if (persistLang && (track.code || track.label)) {
+              subPrefs.lang = track.code || track.label;
+              saveSubPref(SUB_LANG_KEY, subPrefs.lang);
+            }
+          }
+          applySubtitleStyle();
+          syncSubButton();
+          if (!silent && art.notice) art.notice.show = `Subtitles: ${track.label}`;
+          return true;
+        };
+
+        const syncHlsSubTracks = hls => {
+          const list = Array.isArray(hls?.subtitleTracks) ? hls.subtitleTracks : [];
+          hlsTracks.length = 0;
+          const seenIds = new Set();
+          for (const t of list) {
+            if (!t || seenIds.has(t.id)) continue;
+            seenIds.add(t.id);
+            const code = languageCode(t.lang || t.name || '') || String(t.lang || '').trim().toLowerCase();
+            const label = String(t.name || (code ? languageName(code) : '') || `Track ${t.id + 1}`).trim();
+            hlsTracks.push({
+              key: `hls:${t.id}`,
+              id: t.id,
+              code,
+              label,
+              default: Boolean(t.default),
+              providerName: '',
+              source: 'hls',
+              type: 'vtt'
+            });
+          }
+          if (activeTrack?.source === 'hls' && !hlsTracks.some(t => t.id === activeTrack.id)) {
+            activeTrack = null;
+          }
+          if (!activeTrack && subPrefs.enabled !== '0' && hlsTracks.length) {
+            const best = pickBestSubTrack(hlsTracks, subPrefs.lang);
+            if (best) selectSubTrack(best, { persist: false, silent: true });
+          } else if (activeTrack?.source === 'hls' && hls) {
+            try {
+              hls.subtitleDisplay = true;
+              hls.subtitleTrack = activeTrack.id;
+            } catch {}
+          }
+          redrawIfOpen();
+        };
+
+        const findOnlineSubtitles = async (langCode = onlineLang) => {
+          if (searchingOnline) return;
+          const code = languageCode(langCode) || String(langCode || 'en').trim().toLowerCase() || 'en';
+          onlineLang = code;
+          if (!subtitleQuery || (!subtitleQuery.title && !subtitleQuery.tmdbId && !subtitleQuery.imdbId && !subtitleQuery.anilistId)) {
+            onlineStatus = 'No extra subtitles found';
+            redrawIfOpen();
+            return;
+          }
+          if (onlineAbort) try { onlineAbort.abort(); } catch {}
+          onlineAbort = new AbortController();
+          searchingOnline = true;
+          onlineStatus = 'Looking for subtitles...';
+          redrawIfOpen();
+
+          const qs = new URLSearchParams();
+          const mode = subtitleQuery.mode === 'anime' ? 'anime' : (subtitleQuery.mode === 'tv' ? 'tv' : 'movies');
+          qs.set('mode', mode);
+          qs.set('lang', code);
+          if (subtitleQuery.title) qs.set('title', String(subtitleQuery.title));
+          if (subtitleQuery.tmdbId) qs.set('tmdbId', String(subtitleQuery.tmdbId));
+          if (subtitleQuery.imdbId && /^tt\d+$/i.test(subtitleQuery.imdbId)) qs.set('imdbId', String(subtitleQuery.imdbId));
+          if (mode === 'tv' && subtitleQuery.season) qs.set('season', String(subtitleQuery.season));
+          if ((mode === 'tv' || mode === 'anime') && subtitleQuery.episode) qs.set('episode', String(subtitleQuery.episode));
+          if (mode === 'anime' && (subtitleQuery.anilistId || subtitleQuery.id)) qs.set('anilistId', String(subtitleQuery.anilistId || subtitleQuery.id));
+
+          const fetchFrom = async (base, absBase) => {
+            const res = await fetch(`${base}/api/subtitles?${qs.toString()}`, {
+              headers: { Accept: 'application/json' },
+              signal: onlineAbort.signal
+            });
+            const json = await res.json().catch(() => ({}));
+            if (!res.ok) return { ok: false, configured: json?.configured, list: [] };
+            const rawList = Array.isArray(json?.subtitles) ? json.subtitles : [];
+            const list = rawList.map(s => {
+              if (!s) return null;
+              const rawUrl = String(s.url || '').trim();
+              const resolvedUrl = s.proxyUrl
+                ? absolutizeKariProxy(s.proxyUrl, absBase)
+                : (absBase && rawUrl.startsWith('/api/') ? absolutizeKariProxy(rawUrl, absBase) : rawUrl);
+              return { ...s, url: resolvedUrl };
+            }).filter(Boolean);
+            return { ok: true, configured: json?.configured, list };
+          };
+
+          try {
+            let result = null;
+            if (KARI_API_URL) {
+              try {
+                result = await fetchFrom(KARI_API_URL, KARI_API_URL);
+              } catch (err) {
+                if (err?.name === 'AbortError') return;
+                result = null;
+              }
+            }
+            if (!result || !result.ok || !result.list.length) {
+              const localRes = await fetchFrom('', '');
+              if (localRes.list.length || !result || !result.ok || localRes.configured === false) {
+                result = localRes;
+              }
+            }
+            if (art.isDestroy) return;
+            if (result.list.length) {
+              const added = mergeExternalSubtitles(result.list, 'online');
+              const pool = added.length ? added : apiTracks.filter(t => t.source === 'online');
+              const best = pickBestSubTrack(pool.length ? pool : getAllSubTracks(), code);
+              if (best) selectSubTrack(best, { persist: true, silent: true });
+              onlineStatus = 'Subtitles loaded';
+              if (art.notice) art.notice.show = 'Subtitles loaded';
+            } else if (result.configured === false) {
+              onlineStatus = "Online subtitle search isn't set up right now";
+              if (art.notice) art.notice.show = onlineStatus;
+            } else {
+              onlineStatus = 'No extra subtitles found';
+              if (art.notice) art.notice.show = 'No extra subtitles found';
+            }
+          } catch (err) {
+            if (err?.name === 'AbortError') return;
+            onlineStatus = 'No extra subtitles found';
+            if (art.notice) art.notice.show = 'No extra subtitles found';
+          } finally {
+            searchingOnline = false;
+            redrawIfOpen();
+          }
+        };
+
+        const onSubFileChange = async () => {
+          const file = subFileInput.files?.[0];
+          subFileInput.value = '';
+          if (!file || art.isDestroy) return;
+          if (!/\.(vtt|srt)$/i.test(file.name)) {
+            if (art.notice) art.notice.show = 'Please choose a .vtt or .srt file';
+            return;
+          }
+          if (file.size > 5 * 1024 * 1024) {
+            if (art.notice) art.notice.show = 'Subtitle file is too large';
+            return;
+          }
+          try {
+            const rawText = await file.text();
+            if (art.isDestroy) return;
+            const vttText = srtToVtt(rawText);
+            const blobUrl = URL.createObjectURL(new Blob([vttText], { type: 'text/vtt;charset=utf-8' }));
+            blobUrls.push(blobUrl);
+            const cleanName = file.name.replace(/\.(vtt|srt)$/i, '').trim().slice(0, 40) || 'Subtitles';
+            const entry = {
+              key: `local:${blobUrl}`,
+              url: blobUrl,
+              code: '',
+              label: cleanName,
+              default: false,
+              providerName: '',
+              source: 'local',
+              type: 'vtt'
+            };
+            apiTracks.push(entry);
+            selectSubTrack(entry, { persist: true, persistLang: false, silent: false });
+            onlineStatus = 'Subtitles loaded';
+            redrawIfOpen();
+          } catch {
+            if (art.notice) art.notice.show = 'Could not load subtitle file';
+          }
+        };
+        subFileInput.addEventListener('change', onSubFileChange);
+
+        mergeExternalSubtitles(initialSubtitles, 'api');
+        if (subPrefs.enabled === '0') {
+          disableSubtitles({ persist: false });
+        } else if (apiTracks.length) {
+          const curUrl = art.option?.subtitle?.url || '';
+          const matched = pickBestSubTrack(apiTracks, subPrefs.lang) || apiTracks.find(t => t.url === curUrl) || apiTracks[0];
+          if (matched) {
+            if (matched.url === curUrl) {
+              activeTrack = matched;
+              if (art.subtitle) art.subtitle.show = true;
+              applySubtitleStyle();
+              syncSubButton();
+            } else {
+              selectSubTrack(matched, { persist: false, silent: true });
+            }
+          }
+        }
+        applySubtitleStyle();
+        if (art.hls) syncHlsSubTracks(art.hls);
+
+        const subController = {
+          mergeSubtitles: list => mergeExternalSubtitles(list, 'api'),
+          open: () => { openPanel(); openSubtitles(); }
+        };
+        if (typeof onSubtitleController === 'function') onSubtitleController(subController);
 
         const closePanel = () => {
           panelOpen = false;
+          activeSubView = 'main';
+          panelRefresh = null;
           if (film) film.refresh = null;
           panel.classList.remove('open');
           artPlayerEl.classList.remove('art-setting-show');
@@ -1413,9 +1947,17 @@
           if (real) return `${real}p`;
           if (art.hls && art.hls.levels?.length) {
             const idx = art.hls.currentLevel;
-            if (idx === -1) return 'Auto';
+            if (idx === -1) {
+              const vReal = levelHeight({ width: art.video.videoWidth, height: art.video.videoHeight });
+              return vReal ? `${vReal}p` : 'Auto';
+            }
             const lvl = art.hls.levels[idx];
             if (sizeOf(lvl)) return `${sizeOf(lvl)}p`;
+          }
+          if (!film && activeAnimeSource) {
+            const ah = heightOf(activeAnimeSource);
+            if (ah) return `${ah}p`;
+            if (activeAnimeSource.quality) return String(activeAnimeSource.quality);
           }
           try {
             const saved = localStorage.getItem(QUALITY_KEY);
@@ -1425,12 +1967,20 @@
         };
 
         const getCurrentSubLabel = () => {
-          if (!art.subtitle?.show) return 'Off';
-          return art.option?.subtitle?.name || 'On';
+          if (!activeTrack) return 'Off';
+          return activeTrack.label || 'On';
         };
 
         const getCurrentAudioLabel = () => {
-          if (cfg.anime) return animeAudio === 'dub' ? 'Dub' : 'Sub';
+          if (cfg.anime) {
+            const hlsAud = art.hls?.audioTracks || [];
+            if (hlsAud.length > 1) {
+              const cur = hlsAud.find(t => t.id === art.hls.audioTrack);
+              const code = cur ? (languageCode(cur.lang) || languageCode(cur.name)) : '';
+              if (cur?.name || code) return cur.name || languageName(code);
+            }
+            return animeAudio === 'dub' ? 'Dub' : 'Sub';
+          }
           return film ? film.audioLabel() : 'Default';
         };
 
@@ -1484,9 +2034,7 @@
           return b;
         };
 
-        const renderSubMenu = (title, items) => {
-          if (film) film.refresh = null;
-          panel.replaceChildren();
+        const renderSubHead = title => {
           const head = document.createElement('div');
           head.className = 'cb-set-subhead';
           const back = document.createElement('button');
@@ -1497,44 +2045,278 @@
           const ht = document.createElement('span');
           ht.textContent = title;
           head.append(back, ht);
-          panel.append(head);
+          return head;
+        };
+
+        const renderSubMenu = (title, items) => {
+          if (film) film.refresh = null;
+          panel.replaceChildren();
+          panel.append(renderSubHead(title));
           for (const item of items) {
             panel.append(mkRow(item.label, item.active ? '✓' : item.note || '', () => { if (item.pick() !== false) renderMain(); }, '', item.active));
           }
         };
         // A menu that is drawn again when a search has found more
-        const openMenu = (title, items) => {
+        const openMenu = (title, items, viewName = title.toLowerCase()) => {
           const draw = () => {
+            activeSubView = viewName;
             renderSubMenu(title, items());
+            panelRefresh = draw;
             if (film) film.refresh = draw;
           };
           draw();
         };
 
-        const openQuality = () => openMenu('Quality', () => {
-          const items = [{ label: 'Auto', active: !art.hls || art.hls.currentLevel === -1, pick: () => { film?.touched(); if (art.hls) { art.hls.currentLevel = -1; art.hls.nextLevel = -1; } try { localStorage.setItem(QUALITY_KEY, 'auto'); } catch {} } }];
-          if (art.hls?.levels?.length) {
-            const most = film?.realHeight() || Infinity, current = art.hls.currentLevel;
-            const lvls = art.hls.levels.map((l, idx) => ({ idx, h: Math.min(idx === current ? sizeOf(l) : levelHeight(l), most) }))
-              .sort((a, b) => b.h - a.h || (b.idx === current) - (a.idx === current))
-              .filter((l, i, all) => most === Infinity || all[i - 1]?.h !== l.h); // what is no larger than another one is listed once
-            for (const l of lvls) {
-              items.push({
-                label: l.h ? `${l.h}p` : `Level ${l.idx + 1}`,
-                active: art.hls.currentLevel === l.idx,
-                pick: () => {
-                  film?.touched();
-                  art.hls.currentLevel = l.idx;
-                  art.hls.nextLevel = l.idx;
-                  if (l.h) try { localStorage.setItem(QUALITY_KEY, `${l.h}p`); } catch {}
-                }
-              });
+        const mkChip = (label, active, onClick, swatchColor = '') => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = `cb-set-chip${active ? ' active' : ''}`;
+          if (swatchColor) {
+            const dot = document.createElement('span');
+            dot.className = 'cb-sub-swatch';
+            dot.style.background = swatchColor;
+            b.append(dot);
+          }
+          const t = document.createElement('span');
+          t.textContent = label;
+          b.append(t);
+          b.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
+          return b;
+        };
+
+        const openSubtitles = () => {
+          const draw = () => {
+            activeSubView = 'subtitles';
+            panelRefresh = draw;
+            if (film) film.refresh = null;
+            panel.replaceChildren(renderSubHead('Subtitles'));
+
+            const trackList = document.createElement('div');
+            trackList.className = 'cb-set-scroll';
+            trackList.append(mkRow('Off', !activeTrack ? '✓' : '', () => {
+              disableSubtitles({ persist: true });
+              draw();
+            }, '', !activeTrack));
+            const decorated = decorateSubLabels(getAllSubTracks());
+            for (const { track, displayLabel } of decorated) {
+              const isAct = Boolean(activeTrack && activeTrack.key === track.key);
+              trackList.append(mkRow(displayLabel, isAct ? '✓' : '', () => {
+                selectSubTrack(track, { persist: true, persistLang: track.source !== 'local' });
+                draw();
+              }, '', isAct));
+            }
+            if (!decorated.length) {
+              const emptyHint = document.createElement('div');
+              emptyHint.className = 'cb-set-status';
+              emptyHint.textContent = 'No subtitles loaded yet';
+              trackList.append(emptyHint);
+            }
+            panel.append(trackList);
+
+            const div1 = document.createElement('div');
+            div1.className = 'cb-set-divider';
+            panel.append(div1);
+
+            const searchRow = mkRow(
+              searchingOnline ? 'Looking for subtitles...' : 'Find online subtitles',
+              'Search',
+              () => { findOnlineSubtitles(onlineLang); }
+            );
+            if (searchingOnline) searchRow.disabled = true;
+            panel.append(searchRow);
+
+            const langChips = document.createElement('div');
+            langChips.className = 'cb-set-chips';
+            for (const l of ONLINE_SUB_LANGS) {
+              langChips.append(mkChip(l.label, onlineLang === l.code, () => {
+                findOnlineSubtitles(l.code);
+              }));
+            }
+            panel.append(langChips);
+
+            if (onlineStatus) {
+              const st = document.createElement('div');
+              st.className = 'cb-set-status';
+              st.textContent = onlineStatus;
+              panel.append(st);
+            }
+
+            panel.append(mkRow('Load .vtt / .srt', 'File', () => {
+              subFileInput.click();
+            }));
+
+            const div2 = document.createElement('div');
+            div2.className = 'cb-set-divider';
+            panel.append(div2);
+
+            const mkSecLabel = text => {
+              const el = document.createElement('div');
+              el.className = 'cb-set-section-label';
+              el.textContent = text;
+              return el;
+            };
+
+            panel.append(mkSecLabel('Size'));
+            const sizeChips = document.createElement('div');
+            sizeChips.className = 'cb-set-chips';
+            for (const o of SUB_SIZE_OPTIONS) {
+              sizeChips.append(mkChip(o.label, subPrefs.size === o.id, () => {
+                subPrefs.size = o.id;
+                saveSubPref(SUB_SIZE_KEY, o.id);
+                applySubtitleStyle();
+                draw();
+              }));
+            }
+            panel.append(sizeChips);
+
+            panel.append(mkSecLabel('Color'));
+            const colorChips = document.createElement('div');
+            colorChips.className = 'cb-set-chips';
+            for (const o of SUB_COLOR_OPTIONS) {
+              colorChips.append(mkChip(o.label, subPrefs.color === o.id, () => {
+                subPrefs.color = o.id;
+                saveSubPref(SUB_COLOR_KEY, o.id);
+                applySubtitleStyle();
+                draw();
+              }, o.id));
+            }
+            panel.append(colorChips);
+
+            panel.append(mkSecLabel('Background'));
+            const bgChips = document.createElement('div');
+            bgChips.className = 'cb-set-chips';
+            for (const o of SUB_BG_OPTIONS) {
+              bgChips.append(mkChip(o.label, subPrefs.bg === o.id, () => {
+                subPrefs.bg = o.id;
+                saveSubPref(SUB_BG_KEY, o.id);
+                applySubtitleStyle();
+                draw();
+              }));
+            }
+            panel.append(bgChips);
+
+            panel.append(mkSecLabel('Timing'));
+            const timingRow = document.createElement('div');
+            timingRow.className = 'cb-set-chips cb-set-timing';
+            const setDelay = next => {
+              subPrefs.delay = Math.max(-5, Math.min(5, Math.round(next * 10) / 10));
+              saveSubPref(SUB_DELAY_KEY, subPrefs.delay);
+              applySubtitleStyle();
+              draw();
+            };
+            timingRow.append(
+              mkChip('-0.5s', false, () => setDelay(subPrefs.delay - 0.5)),
+              mkChip(formatDelay(subPrefs.delay), subPrefs.delay === 0, () => setDelay(0)),
+              mkChip('+0.5s', false, () => setDelay(subPrefs.delay + 0.5))
+            );
+            panel.append(timingRow);
+          };
+          draw();
+        };
+
+        const animeQualityItems = hlsHeights => {
+          if (film || !Array.isArray(sources) || sources.length <= 1) return [];
+          const activeUrl = art.hls?.url || art.option?.url || '';
+          const liveActive = (activeUrl && sources.find(s => s.url === activeUrl || s.directUrl === activeUrl)) || activeAnimeSource;
+          const byKey = new Map();
+          for (const s of sources) {
+            const h = heightOf(s);
+            if (h > 0 && hlsHeights.has(h)) continue;
+            const key = h > 0 ? `h:${h}` : `q:${String(s.quality || 'Auto').toLowerCase()}`;
+            const prev = byKey.get(key);
+            if (!prev || s === liveActive || (prev !== liveActive && (kariVideo === 'none' ? isFree(s) && !isFree(prev) : throughKari(s.url) && !throughKari(prev.url)))) {
+              byKey.set(key, s);
             }
           }
-          return [...items, ...(film ? film.qualityItems() : [])];
+          const isSingleHls = Boolean(art.hls?.levels?.length === 1);
+          return [...byKey.values()]
+            .sort((a, b) => (heightOf(b) - heightOf(a)) || (sizeScore(b.quality) - sizeScore(a.quality)))
+            .map(s => {
+              const h = heightOf(s);
+              const label = h ? `${h}p` : String(s.quality || 'Auto');
+              return {
+                label,
+                active: s === liveActive && (!art.hls || art.hls.currentLevel === -1 || isSingleHls),
+                pick: () => {
+                  let targetUrl = preferredSourceUrl(s);
+                  if (Array.isArray(candidateUrls)) {
+                    const rest = sources.filter(x => x !== s);
+                    candidateUrls.splice(0, candidateUrls.length, ...buildCandidateUrls([s, ...rest], s));
+                    if (!candidateUrls.length) {
+                      if (art.notice) art.notice.show = USED_UP;
+                      return false;
+                    }
+                    targetUrl = candidateUrls[0];
+                  }
+                  if (!targetUrl) return false;
+                  activeAnimeSource = s;
+                  try { localStorage.setItem(QUALITY_KEY, label); } catch {}
+                  tellParty('switch');
+                  art.type = s.isM3U8 ? 'm3u8' : '';
+                  Promise.resolve(art.switchQuality(targetUrl)).catch(() => {});
+                }
+              };
+            });
+        };
+
+        const openQuality = () => openMenu('Quality', () => {
+          const items = [];
+          const hlsLevels = art.hls?.levels || [];
+          const hlsHeights = new Set();
+          const showAuto = Boolean(film || !Array.isArray(sources) || sources.length <= 1 || hlsLevels.length > 1);
+          if (showAuto) {
+            items.push({
+              label: 'Auto',
+              active: !art.hls || art.hls.currentLevel === -1,
+              pick: () => {
+                film?.touched();
+                if (art.hls) {
+                  art.hls.autoLevelCapping = -1;
+                  art.hls.currentLevel = -1;
+                  art.hls.nextLevel = -1;
+                  art.hls.loadLevel = -1;
+                }
+                try { localStorage.setItem(QUALITY_KEY, 'auto'); } catch {}
+              }
+            });
+          }
+          if (hlsLevels.length) {
+            const most = film?.realHeight() || Infinity, current = art.hls.currentLevel;
+            const skipSingleUnknown = !film && Array.isArray(sources) && sources.length > 1 && hlsLevels.length === 1 && !levelHeight(hlsLevels[0]);
+            if (!skipSingleUnknown) {
+              const lvls = hlsLevels
+                .map((l, idx) => {
+                  const rawH = levelHeight(l);
+                  const bw = Number(l.bitrate) || 0;
+                  const h = Math.min(idx === current ? sizeOf(l) : rawH, most);
+                  return { idx, rawH, h, bw };
+                })
+                .sort((a, b) => b.h - a.h || (b.idx === current) - (a.idx === current) || b.bw - a.bw)
+                .filter((l, i, all) => l.h === 0 || all[i - 1]?.h !== l.h);
+              for (const l of lvls) {
+                if (l.h > 0) hlsHeights.add(l.h);
+                items.push({
+                  label: l.h ? `${l.h}p` : `Level ${l.idx + 1}`,
+                  active: art.hls.currentLevel === l.idx || (!showAuto && hlsLevels.length === 1 && art.hls.currentLevel === -1),
+                  pick: () => {
+                    film?.touched();
+                    art.hls.autoLevelCapping = -1;
+                    art.hls.currentLevel = l.idx;
+                    art.hls.nextLevel = l.idx;
+                    art.hls.loadLevel = l.idx;
+                    const persistH = l.rawH || l.h;
+                    if (persistH) try { localStorage.setItem(QUALITY_KEY, `${persistH}p`); } catch {}
+                  }
+                });
+              }
+            }
+          }
+          return [...items, ...(film ? film.qualityItems() : animeQualityItems(hlsHeights))];
         });
 
         const renderMain = () => {
+          activeSubView = 'main';
+          panelRefresh = renderMain;
           if (film) film.refresh = renderMain;
           panel.replaceChildren();
           const grid = document.createElement('div');
@@ -1583,21 +2365,33 @@
               }));
               renderSubMenu('Server', items);
             }, ICO_SRV),
-            mkCard('Subtitles', getCurrentSubLabel(), () => {
-              const cur = Boolean(art.subtitle?.show);
-              renderSubMenu('Subtitles', [
-                { label: 'Off', active: !cur, pick: () => { if (art.subtitle) art.subtitle.show = false; } },
-                { label: 'On', active: cur, pick: () => { if (art.subtitle) art.subtitle.show = true; } }
-              ]);
-            }, ICO_CC_MINI),
+            mkCard('Subtitles', getCurrentSubLabel(), openSubtitles, ICO_CC_MINI),
             mkCard('Audio', getCurrentAudioLabel(), () => {
-              if (film) openMenu('Audio', () => film.audioItems());
+              if (film) {
+                openMenu('Audio', () => film.audioItems(), 'audio');
+                return;
+              }
               if (!cfg.anime) return;
-              const items = [
-                { label: 'Sub (Original)', active: animeAudio !== 'dub', pick: () => { closePanel(); document.querySelector('#anime-audio [data-audio="sub"]')?.click(); } },
-                { label: 'Dub (English)', active: animeAudio === 'dub', pick: () => { closePanel(); document.querySelector('#anime-audio [data-audio="dub"]')?.click(); } }
-              ];
-              renderSubMenu('Audio', items);
+              openMenu('Audio', () => {
+                const items = [
+                  { label: 'Sub (Original)', active: animeAudio !== 'dub', pick: () => { closePanel(); document.querySelector('#anime-audio [data-audio="sub"]')?.click(); } },
+                  { label: 'Dub (English)', active: animeAudio === 'dub', pick: () => { closePanel(); document.querySelector('#anime-audio [data-audio="dub"]')?.click(); } }
+                ];
+                const hlsAud = art.hls?.audioTracks || [];
+                if (hlsAud.length > 1) {
+                  for (const t of hlsAud) {
+                    const code = languageCode(t.lang) || languageCode(t.name);
+                    const label = t.name || (code ? languageName(code) : `Track ${t.id + 1}`);
+                    items.push({
+                      label,
+                      note: 'Track',
+                      active: art.hls.audioTrack === t.id,
+                      pick: () => { art.hls.audioTrack = t.id; }
+                    });
+                  }
+                }
+                return items;
+              }, 'audio');
             }, ICO_AUDIO)
           );
           panel.append(grid);
@@ -1642,10 +2436,21 @@
           panel.append(div);
 
           panel.append(
-            mkSwitchRow('Enable Subtitles', Boolean(art.subtitle?.show), () => {
-              if (!art.subtitle) return false;
-              art.subtitle.show = !art.subtitle.show;
-              return art.subtitle.show;
+            mkSwitchRow('Enable Subtitles', Boolean(activeTrack), () => {
+              if (activeTrack) {
+                disableSubtitles({ persist: true });
+                renderMain();
+                return false;
+              }
+              const list = getAllSubTracks();
+              const best = pickBestSubTrack(list, subPrefs.lang) || list[0];
+              if (!best) {
+                if (art.notice) art.notice.show = 'No subtitles loaded yet — try Find online subtitles';
+                return false;
+              }
+              selectSubTrack(best, { persist: true });
+              renderMain();
+              return true;
             }, CC_SVG),
             mkSwitchRow('Auto-skip Intros', autoSkip, () => {
               autoSkip = !autoSkip;
@@ -1659,30 +2464,52 @@
                 pick: () => { art.playbackRate = r; }
               })));
             }, SPEED_SVG),
-            mkRow('Subtitle Size', `${subSize} ›`, () => {
-              renderSubMenu('Subtitle Size', Object.keys(SUB_SIZES).map(name => ({
-                label: name,
-                active: subSize === name,
+            mkRow('Subtitle Size', `${subSizeLabel(subPrefs.size)} ›`, () => {
+              renderSubMenu('Subtitle Size', SUB_SIZE_OPTIONS.map(o => ({
+                label: o.label,
+                active: subPrefs.size === o.id,
                 pick: () => {
-                  subSize = name;
-                  if (art.template?.$subtitle) art.template.$subtitle.style.fontSize = SUB_SIZES[name];
+                  subPrefs.size = o.id;
+                  saveSubPref(SUB_SIZE_KEY, o.id);
+                  applySubtitleStyle();
                 }
               })));
             }, TEXT_SVG)
           );
         };
 
-        // The size in the bar opens the same menu. Anime has Artplayer's own list there.
-        if (film) {
-          art.controls.add({
-            name: 'cb-quality', position: 'right', index: 10, html: '', tooltip: 'Quality',
-            click: () => { if (panelOpen) closePanel(); else { openPanel(); openQuality(); } }
-          });
-          const button = artPlayerEl.querySelector('.art-control-cb-quality');
-          const show = () => { if (button) button.textContent = getCurrentQualityLabel(); };
-          ['video:canplay', 'video:playing', 'video:progress'].forEach(event => art.on(event, show));
-          art.video.addEventListener('resize', show); // Artplayer doesn't pass this one on
+        // The size in the bar opens the same menu for films and anime.
+        if (artPlayerEl.querySelector('.art-control-quality')) {
+          try { art.controls.remove?.('quality'); } catch {}
+          artPlayerEl.querySelector('.art-control-quality')?.remove();
         }
+        const CC_BAR_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6zm3.2 4.6A2.1 2.1 0 0 1 8.3 8.5h1.5a.8.8 0 0 1 0 1.6H8.3a.5.5 0 0 0-.5.5v2.8a.5.5 0 0 0 .5.5h1.5a.8.8 0 0 1 0 1.6H8.3a2.1 2.1 0 0 1-2.1-2.1v-2.8zm6.4 0a2.1 2.1 0 0 1 2.1-2.1h1.5a.8.8 0 0 1 0 1.6h-1.5a.5.5 0 0 0-.5.5v2.8a.5.5 0 0 0 .5.5h1.5a.8.8 0 0 1 0 1.6h-1.5a2.1 2.1 0 0 1-2.1-2.1v-2.8z"/></svg>';
+        art.controls.add({
+          name: 'cb-sub', position: 'right', index: 9, html: CC_BAR_SVG, tooltip: 'Subtitles',
+          click: () => { if (panelOpen && activeSubView === 'subtitles') closePanel(); else { openPanel(); openSubtitles(); } }
+        });
+        subBarBtn = artPlayerEl.querySelector('.art-control-cb-sub');
+        syncSubButton();
+        art.controls.add({
+          name: 'cb-quality', position: 'right', index: 10, html: '', tooltip: 'Quality',
+          click: () => { if (panelOpen && activeSubView === 'quality') closePanel(); else { openPanel(); openQuality(); } }
+        });
+        const button = artPlayerEl.querySelector('.art-control-cb-quality');
+        const show = () => { if (button) button.textContent = getCurrentQualityLabel(); };
+        ['video:canplay', 'video:playing', 'video:progress', 'ready'].forEach(event => art.on(event, show));
+        art.video.addEventListener('resize', show); // Artplayer doesn't pass this one on
+        art.on('ready', () => {
+          if (subPrefs.enabled === '0') disableSubtitles({ persist: false });
+          else applySubtitleStyle();
+          if (art.hls) syncHlsSubTracks(art.hls);
+          syncSubButton();
+        });
+        art.on('subtitleLoad', applySubtitleStyle);
+        art.on('subtitleSwitch', applySubtitleStyle);
+        art.on('cb:hls-sub-updated', hls => syncHlsSubTracks(hls || art.hls));
+        art.on('cb:hls-audio-updated', redrawIfOpen);
+        art.on('destroy', () => art.video.removeEventListener('resize', show));
+        show();
 
         const onGearClick = ev => {
           if (!ev.target.closest?.('.art-control-setting')) return;
@@ -1693,7 +2520,7 @@
         };
         const onOutsideClick = ev => {
           if (!panelOpen) return;
-          if (!panel.contains(ev.target) && !ev.target.closest?.('.art-control-setting, .art-control-cb-quality')) {
+          if (!panel.contains(ev.target) && !ev.target.closest?.('.art-control-setting, .art-control-cb-quality, .art-control-cb-sub')) {
             closePanel();
           }
         };
@@ -1708,6 +2535,12 @@
         });
         art.on('destroy', () => {
           clearTimeout(sleepTimerId);
+          if (onlineAbort) try { onlineAbort.abort(); } catch {}
+          subFileInput.removeEventListener('change', onSubFileChange);
+          subFileInput.remove();
+          for (const u of blobUrls.splice(0, blobUrls.length)) {
+            try { URL.revokeObjectURL(u); } catch {}
+          }
           artPlayerEl.removeEventListener('click', onGearClick, true);
           document.removeEventListener('click', onOutsideClick);
           panel.remove();
@@ -1837,17 +2670,6 @@
 
     // Kari's answer in the shape the player wants
     function kariLinks(streamData, isAnime) {
-      const subtitles = [], files = new Set(); // the same file comes through Kari and, for each source, without
-      const pushSub = (sub) => {
-        if (!sub) return;
-        const u = absolutizeKariProxy(sub.proxyUrl, KARI_API_URL) || sub.url;
-        if (!u || files.has(sub.url || u)) return;
-        files.add(sub.url || u);
-        const lang = sub.label || sub.lang || 'English';
-        subtitles.push({ url: u, lang, default: Boolean(sub.default || /eng/i.test(lang)) });
-      };
-      (Array.isArray(streamData?.subtitles) ? streamData.subtitles : []).forEach(pushSub);
-
       const ALLOWED_SFS = new Set(['same-origin', 'same-site', 'cross-site', 'none']);
       const hdr = (headers, name) => {
         if (!headers || typeof headers !== 'object') return '';
@@ -1870,6 +2692,31 @@
         return `/api/anime/proxy?${qs.toString()}`;
       };
 
+      const subtitles = [], files = new Set(); // the same file comes through Kari and, for each source, without
+      const pushSub = (sub) => {
+        if (!sub) return;
+        const hasSubHeaders = Boolean(sub.headers && typeof sub.headers === 'object' && Object.keys(sub.headers).length > 0);
+        const rawUrl = String(sub.url || '').trim();
+        const u = sub.proxyUrl
+          ? absolutizeKariProxy(sub.proxyUrl, KARI_API_URL)
+          : (hasSubHeaders && rawUrl ? fallbackProxy(rawUrl, sub.headers) : (KARI_API_URL && rawUrl.startsWith('/api/') ? absolutizeKariProxy(rawUrl, KARI_API_URL) : rawUrl));
+        if (!u || !isSafeSubtitleUrl(u) || files.has(rawUrl || u)) return;
+        files.add(rawUrl || u);
+        const rawCode = String(sub.code || sub.lang || '').trim();
+        const code = languageCode(rawCode || sub.label || '') || rawCode.toLowerCase();
+        const label = String(sub.label || sub.lang || (code ? languageName(code) : '') || 'English').trim();
+        const providerName = typeof sub.providerName === 'string' ? sub.providerName.trim() : '';
+        subtitles.push({
+          url: u,
+          code,
+          label,
+          lang: label,
+          providerName,
+          default: Boolean(sub.default)
+        });
+      };
+      (Array.isArray(streamData?.subtitles) ? streamData.subtitles : []).forEach(pushSub);
+
       const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
       const sources = rawSources
         .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
@@ -1891,12 +2738,24 @@
             marks: isAnime ? null : { preferredAudio: s.preferredAudio, language: s.language, audioLabel: s.audioLabel, audio: s.audio }
           };
         });
+      let defaultIdx = subtitles.findIndex(s => s.default);
+      if (defaultIdx === -1) defaultIdx = subtitles.findIndex(s => s.code === 'en' || /\beng(lish)?\b/i.test(s.label));
+      subtitles.forEach((s, i) => { s.default = i === defaultIdx; });
+      const subCounts = new Map();
+      const trimmedSubs = subtitles.filter(s => {
+        const key = (s.code || s.label || 'other').toLowerCase();
+        const limit = s.default || /^(en|eng|english)\b/i.test(key) ? 3 : 2;
+        const seen = subCounts.get(key) || 0;
+        if (seen >= limit && !s.default) return false;
+        subCounts.set(key, seen + 1);
+        return true;
+      });
       return {
         engine: 'kari',
         provider: rawSources[0]?.resolver || 'kari',
         providerLabel: rawSources[0]?.resolverDisplayName || 'Kari (Artplayer)',
         sources,
-        subtitles,
+        subtitles: trimmedSubs,
         skipTimes: Array.isArray(streamData?.skipTimes) ? streamData.skipTimes : [],
         via: 'kari-direct'
       };
@@ -2001,6 +2860,7 @@
           }
         }
 
+        const streamExtras = kariStreamExtras(isAnime);
         const streamData = await getJson('/api/stream', {
           id: epId,
           mediaId: match.id,
@@ -2012,7 +2872,8 @@
           tmdbId: match.tmdbId || tmdbId,
           anilistId: match.anilistId || anilistId,
           audio: isAnime ? audio : undefined,
-          externalSkip: '1'
+          externalSkip: '1',
+          ...streamExtras
         });
 
         const links = kariLinks(streamData, isAnime);
@@ -2039,19 +2900,40 @@
       }
     }
 
+    function kariStreamExtras(isAnime = false) {
+      const out = {};
+      const audioLang = chosenLanguage();
+      if (audioLang) out.audioLang = audioLang;
+      const subLang = languageCode(readSubPrefs().lang);
+      if (subLang) out.subLang = subLang;
+      if (cfg.imdbId && /^tt\d+$/i.test(String(cfg.imdbId))) out.imdbId = String(cfg.imdbId);
+      if (!isAnime) out.openSubtitles = '1';
+      return out;
+    }
+
     const quickAnswers = new Map(); // the next episode is asked for when this one is nearly over
+    function forgetQuickAnswer(query) {
+      if (!query) return;
+      quickAnswers.delete(query);
+      const prefix = `${query}&`;
+      for (const k of quickAnswers.keys()) {
+        if (k.startsWith(prefix)) quickAnswers.delete(k);
+      }
+    }
     async function askVidRift(query) {
-      const known = quickAnswers.get(query);
+      const extraQs = new URLSearchParams(kariStreamExtras(false)).toString();
+      const fullQuery = extraQs ? `${query}&${extraQs}` : query;
+      const known = quickAnswers.get(fullQuery);
       if (known?.exp > Date.now()) return kariLinks(await known.json, false);
       const signal = within(KARI_WAIT);
-      const load = () => fetch(`${KARI_API_URL}/api/stream?${query}&externalSkip=1`, { headers: { Accept: 'application/json' }, signal }).then(async res => {
+      const load = () => fetch(`${KARI_API_URL}/api/stream?${fullQuery}&externalSkip=1`, { headers: { Accept: 'application/json' }, signal }).then(async res => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(typeof body?.error === 'string' ? body.error.slice(0, 200) : `HTTP ${res.status}`);
         return body;
       });
       const json = load().catch(() => pause(500).then(load)); // it sometimes fails by chance, and works a moment later
-      quickAnswers.set(query, { json, exp: Date.now() + 30 * 60 * 1000 }); // the links work for about two hours
-      json.catch(() => quickAnswers.delete(query));
+      quickAnswers.set(fullQuery, { json, exp: Date.now() + 30 * 60 * 1000 }); // the links work for about two hours
+      json.catch(() => quickAnswers.delete(fullQuery));
       return kariLinks(await json, false);
     }
 
@@ -2060,12 +2942,13 @@
     const heightOf = s => parseQualityHeight(s?.quality);
     // Some hosts promise 1080p and send 720p. Once one of them was caught, its next promise counts for as much.
     const SIZE_KEY = 'cinebase.realSizes';
-    const hostOf = address => { try { return new URL(address, location.href).hostname.split('.').slice(-2).join('.'); } catch { return ''; } };
+    const hostOf = address => (address ? hostOfUrl(address) : '');
     const realSizes = () => { try { return JSON.parse(localStorage.getItem(SIZE_KEY)) || {}; } catch { return {}; } };
     const learn = (s, seen) => { // what a look at a stream tells
       s.plays = true;
       if (seen.language && s.marks && !languagesOf(s.marks).length) s.marks.language = seen.language;
-      if (!heightOf(s) && seen.height) s.quality = `${Math.min(seen.height, realSizes()[hostOf(s.directUrl)] || Infinity)}p`;
+      const realHost = hostOf(s.directUrl);
+      if (!heightOf(s) && seen.height) s.quality = `${Math.min(seen.height, (realHost && realSizes()[realHost]) || Infinity)}p`;
     };
     // Probe straight host URLs only when Kari's proxy is disabled ('none') so browsers stay proxy-first
     // and avoid hitting upstream hosts directly with WARP IPs or missing Referer/Sec-Fetch-Site headers.
@@ -2083,6 +2966,25 @@
     }
     const savedQuality = () => { try { return localStorage.getItem(QUALITY_KEY) || ''; } catch { return ''; } };
     const remember = (key, value) => { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch {} };
+
+    function serverWatchUrl(all = false) {
+      const qs = new URLSearchParams({
+        title: cfg.title || '',
+        year: String(cfg.year || ''),
+        tmdbId: String(cfg.tmdbId || cfg.id || ''),
+        type: cfg.isSeries ? 'Series' : 'Movie',
+        season: String(state.s || 1),
+        episode: String(state.e || 1)
+      });
+      if (savedQuality()) qs.set('quality', savedQuality());
+      const audioLang = chosenLanguage();
+      if (audioLang) qs.set('audioLang', audioLang);
+      const subLang = languageCode(readSubPrefs().lang);
+      if (subLang) qs.set('subLang', subLang);
+      if (cfg.imdbId && /^tt\d+$/i.test(String(cfg.imdbId))) qs.set('imdbId', String(cfg.imdbId));
+      if (all) qs.set('all', '1');
+      return `/api/media/watch?${qs.toString()}`;
+    }
 
     // The film or episode on screen. It starts with one quick stream that is surely in the right language. Everybody
     // else is only asked when there is none, when it doesn't play, or when the viewer wants another language or size.
@@ -2103,6 +3005,7 @@
       let everybody = null;          // the search that asks all of Kari's sources, and its answer
       let answer = null;
       let complete = !KARI_API_URL;  // that search is done, or not possible
+      let fromServer = false;        // fell back to /api/media/watch (quick unless all=1)
       let now = null;                // the stream that plays
       let back = null;               // where to return to when a chosen one doesn't play: { stream, undo }
       let chosen = false;            // the viewer picked a language or a size
@@ -2110,12 +3013,36 @@
       let speed = 1;
       let startAt = 0;               // the second to go on from
       let art = null;
+      let subCtrl = null;
+      const allSubtitles = [];
+      const seenSubUrls = new Set();
+      const recordSubtitles = list => {
+        if (!Array.isArray(list) || !list.length) return;
+        const fresh = [];
+        for (const s of list) {
+          if (!s?.url || seenSubUrls.has(s.url)) continue;
+          seenSubUrls.add(s.url);
+          allSubtitles.push(s);
+          fresh.push(s);
+        }
+        if (fresh.length) subCtrl?.mergeSubtitles(fresh);
+      };
 
       const streamKey = s => s.url || s.directUrl || s.straight || '';
       const playableInBrowser = s => Boolean((s.directUrl && !s.hasReferer) || s.url || s.straight || s.directUrl);
       const alive = s => s.isM3U8 && playableInBrowser(s) && !dead.has(streamKey(s)) && !isBlocked(s);
       const add = sources => { const known = new Set(links.map(streamKey)); links = [...links, ...sources.filter(s => !known.has(streamKey(s)))]; };
       const say = text => { if (art && !signal.aborted) art.notice.show = text; };
+      const byPref = (a, b) => {
+        const savedH = parseQualityHeight(savedQuality());
+        if (savedH > 0) {
+          const ea = heightOf(a) === savedH ? 1 : 0;
+          const eb = heightOf(b) === savedH ? 1 : 0;
+          if (eb !== ea) return eb - ea;
+        }
+        return sizeScore(b.quality) - sizeScore(a.quality)
+          || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url));
+      };
 
       // Looks at the start of a few streams at once: do they play, and what are those in that don't say it?
       async function inspect(streams) {
@@ -2136,12 +3063,14 @@
         if (!(Number(wanted.tmdbId) > 0)) return null;
         const data = await askVidRift(query);
         add(data.sources);
+        recordSubtitles(data.subtitles);
         await straighten(data.sources);
         const right = !chosenLanguage() && languageCode(cfg.language) === 'en' ? 2 : 1;
-        const sure = data.sources.filter(s => alive(s) && heightOf(s) > 0 && rankOf(s) < right);
+        // Sort by preferred quality -> 1080p -> 4K -> 1440p -> 720p before probing; unmarked / 'Auto' stay in `links`
+        const sure = data.sources.filter(s => alive(s) && heightOf(s) > 0 && rankOf(s) < right).sort(byPref);
         // Small ones only stand behind a larger one: perhaps there is something better among those without a mark
         if (sure.some(s => languageTier(s, savedQuality()) < right)) {
-          const unchecked = sure.filter(s => !s.plays && s.url).slice(0, 4);
+          const unchecked = sure.filter(s => !s.plays && s.url).slice(0, 6);
           if (unchecked.length) {
             let waiting = true;
             const probes = unchecked.map(async s => {
@@ -2163,15 +3092,22 @@
       // English instead of the title's own language will do, and so will a language that nobody knows: see improve().
       // But when the viewer has chosen a language, nothing else will.
       async function others(data) {
-        const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3).sort((a, b) => (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url))).slice(0, 5));
+        const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3)
+          .sort((a, b) => (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
+          .slice(0, 6));
         const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
         const best = Math.min(...good.map(rankOf));
         return good.length ? { ...data, sources: good.filter(s => rankOf(s) === best || rankOf(s) < 2) } : null;
       }
 
       function search() {
-        everybody ||= fetchKariDirect({ ...wanted, signal }).then(data => {
+        everybody ||= (fromServer ? fetch(serverWatchUrl(true), { signal }).then(async res => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !Array.isArray(data.sources)) throw new Error(data.error || 'No direct stream available');
+          return data;
+        }) : fetchKariDirect({ ...wanted, signal })).then(data => {
           add(data.sources);
+          recordSubtitles(data.subtitles);
           complete = true;
           answer = data;
           return data;
@@ -2211,7 +3147,7 @@
       function start(data, at = resumeAt()) {
         const sources = data.sources.filter(s => playableInBrowser(s) && !dead.has(streamKey(s)) && !isBlocked(s));
         if (!sources.length) {
-          quickAnswers.delete(query);
+          forgetQuickAnswer(query);
           data.failed?.();
           throw new Error(data.sources.some(isBlocked) ? USED_UP : 'No direct stream available');
         }
@@ -2223,7 +3159,9 @@
         const primary = pickPreferredSource(sources);
         candidateUrls.splice(0, Infinity, ...buildCandidateUrls(sources, primary));
         if (!candidateUrls.length) throw new Error(USED_UP); // or the player would take primary.url, through Kari
-        const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
+        recordSubtitles(data.subtitles);
+        const subtitles = allSubtitles;
+        const defaultSub = pickBestSubTrack(subtitles, readSubPrefs().lang) || subtitles.find(s => s.default) || subtitles[0] || null;
         now = primary;
         startAt = at || 0;
 
@@ -2237,7 +3175,7 @@
           art = null;
           tellParty('load'); // going on elsewhere is no jump of this viewer's
           try {
-            if (back && !dead.has(back.stream.url)) {
+            if (back && !dead.has(streamKey(back.stream))) {
               const { stream, undo } = back;
               back = null;
               undo?.();
@@ -2270,7 +3208,7 @@
           sources,
           startUrl: candidateUrls[0] || primary.url,
           candidateUrls,
-          defaultSub: subtitles.find(s => s.default) || subtitles[0] || null,
+          defaultSub,
           onFatalError: gaveUp,
           film
         }));
@@ -2281,6 +3219,16 @@
         attachArtCommonEvents(art, at, {
           initialSkipTimes: Array.isArray(data.skipTimes) ? data.skipTimes : [],
           qualityLabel: primary?.quality || '',
+          initialSubtitles: subtitles,
+          subtitleQuery: {
+            mode: wanted.mode,
+            title: wanted.title,
+            tmdbId: wanted.tmdbId,
+            imdbId: (cfg.imdbId && /^tt\d+$/i.test(String(cfg.imdbId))) ? String(cfg.imdbId) : '',
+            season: wanted.season,
+            episode: wanted.episode
+          },
+          onSubtitleController: ctrl => { subCtrl = ctrl; },
           onError: gaveUp,
           film
         });
@@ -2288,6 +3236,9 @@
 
       // The same moment of the film from another stream. If none of these plays, the one before comes back.
       function change(streams, undo) {
+        const extraSubs = streams.flatMap(s => (Array.isArray(s.subtitles) ? s.subtitles : []));
+        if (extraSubs.length) recordSubtitles(extraSubs);
+        else if (allSubtitles.length) subCtrl?.mergeSubtitles(allSubtitles);
         const others = streams.filter(s => s !== now).sort((a, b) => rankOf(a) - rankOf(b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)));
         const best = pickBySize(others, savedQuality());
         if (!best || !art) {
@@ -2310,15 +3261,21 @@
       async function improve() {
         const asked = parseQualityHeight(savedQuality());
         const unsure = () => rankOf(now) > 1;
-        const small = () => heightOf(now) > 0 && heightOf(now) < (asked || 720);
+        const target = asked || (kariVideo === 'full' ? 1080 : 720);
+        const currentH = () => now?.real || heightOf(now) || Math.max(0, ...(art?.hls?.levels || []).map(levelHeight));
+        const small = () => {
+          const h = currentH();
+          if (h > 0) return h < target;
+          return kariVideo === 'full' && Boolean(art?.hls?.levels?.length);
+        };
         const free = () => art && !chosen && !partyPlayer.inParty && !signal.aborted && (unsure() || small());
         if (improving || complete || !free()) return;
         improving = true;
         try { await search(); } catch { return; }
         const own = languageCode(cfg.language);
         const better = links.filter(s => alive(s) && rankOf(s) < 2
-          && heightOf(s) >= Math.min(asked || 720, 720) && heightOf(s) <= Math.max(asked, 1080)
-          && (unsure() || (rankOf(s) <= rankOf(now) && heightOf(s) > heightOf(now))));
+          && heightOf(s) >= Math.min(asked || 720, 720)
+          && (unsure() || (rankOf(s) <= rankOf(now) && heightOf(s) > (currentH() || ((asked || 1080) - 1)))));
         while (better.length && free()) {
           if (art.video.paused) await new Promise(resolve => art.once('video:play', resolve)); // changing starts the film
           if (!free()) return;
@@ -2347,8 +3304,10 @@
         const track = tracks().find(t => trackLanguage(t) === code);
         if (track) { art.hls.audioTrack = track.id; return; }
         say(`Changing to ${languageName(code)}...`);
-        await straighten(links.filter(s => alive(s) && reaches(s, code)));
-        if (!signal.aborted && chosenLanguage() === code) change(links.filter(s => alive(s) && reaches(s, code)), () => remember(AUDIO_KEY, before));
+        const directMatches = links.filter(s => alive(s) && reaches(s, code));
+        const pool = directMatches.length ? directMatches : links.filter(s => alive(s) && languagesOf(s.marks).includes(code));
+        await straighten(pool);
+        if (!signal.aborted && chosenLanguage() === code) change(pool, () => remember(AUDIO_KEY, before));
       }
 
       // Another size in the language that is heard. Streams that don't say what they are in come second.
@@ -2371,7 +3330,11 @@
         note: everybody ? '' : 'about 30 s',
         pick() {
           if (!everybody) {
-            search().then(() => say('More languages and qualities are ready'), () => say('Nothing more found right now'))
+            searched().then(async () => {
+              const unknown = links.filter(s => alive(s) && !s.plays && heightOf(s) === 0 && rankOf(s) < 3).slice(0, 6);
+              if (unknown.length) await inspect(unknown);
+              say('More languages and qualities are ready');
+            }, () => say('Nothing more found right now'))
               .finally(() => film.refresh?.());
             film.refresh?.();
           }
@@ -2380,9 +3343,13 @@
       }]);
 
       const film = {
-        first, start,
+        first, start, improve,
         refresh: null, // draws the open menu again
-        useServer(data) { links = data.sources; complete = true; },
+        useServer(data, isAll = false) {
+          links = data.sources;
+          fromServer = true;
+          complete = Boolean(isAll);
+        },
         touched() { chosen = true; },
 
         // --- from the player
@@ -2400,16 +3367,20 @@
         },
         failed(url) {
           dead.add(url);
-          quickAnswers.delete(query);
+          forgetQuickAnswer(query);
         },
         isSmaller(height) { // than its playlist says
           now.quality = `${height}p`;
           now.real = height;
           if (isFree(now)) {
-            const known = Object.entries({ ...realSizes(), [hostOf(now.directUrl)]: height }).slice(-20);
-            try { localStorage.setItem(SIZE_KEY, JSON.stringify(Object.fromEntries(known))); } catch {}
+            const host = hostOf(now.directUrl);
+            if (host) {
+              const known = Object.entries({ ...realSizes(), [host]: height }).slice(-20);
+              try { localStorage.setItem(SIZE_KEY, JSON.stringify(Object.fromEntries(known))); } catch {}
+            }
           }
           film.refresh?.();
+          if (kariVideo === 'full') improve();
         },
         realHeight: () => now?.real || 0,
         // A stream with several languages starts in the right one
@@ -2431,7 +3402,7 @@
         audioItems() {
           const current = heard();
           const known = new Set([current, ...tracks().map(trackLanguage)]);
-          for (const s of links.filter(alive)) languagesOf(s.marks).filter(code => reaches(s, code)).forEach(code => known.add(code));
+          for (const s of links.filter(alive)) languagesOf(s.marks).forEach(code => known.add(code));
           known.delete('');
           return [
             ...(current ? [] : [{ label: film.audioLabel(), active: true, pick() {} }]),
@@ -2440,7 +3411,11 @@
           ];
         },
         qualityItems() {
-          const here = new Set([heightOf(now), ...(art?.hls?.levels || []).map(levelHeight).filter(h => !(h > now?.real))]);
+          const real = now?.real || 0;
+          const here = new Set([
+            ...(real ? [real] : []),
+            ...(art?.hls?.levels || []).map(levelHeight).filter(h => h > 0 && (!real || h <= real))
+          ]);
           const list = fitting();
           const heights = [...new Set(list.map(heightOf))].filter(h => h > 0 && !here.has(h)).sort((a, b) => b - a);
           return [
@@ -2485,19 +3460,10 @@
         }
         if (signal.aborted) return;
         if (!data) {
-          const qs = new URLSearchParams({
-            title: cfg.title || '',
-            year: String(cfg.year || ''),
-            tmdbId: String(cfg.tmdbId || cfg.id || ''),
-            type: cfg.isSeries ? 'Series' : 'Movie',
-            season: String(state.s || 1),
-            episode: String(state.e || 1)
-          });
-          if (savedQuality()) qs.set('quality', savedQuality());
-          const res = await fetch(`/api/media/watch?${qs.toString()}`, { signal });
+          const res = await fetch(serverWatchUrl(false), { signal });
           data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.error || 'No direct stream available');
-          if (Array.isArray(data.sources)) film.useServer(data);
+          if (Array.isArray(data.sources)) film.useServer(data, false);
         }
         if (!Array.isArray(data?.sources) || !data.sources.length) {
           throw new Error(data?.error || 'No direct stream available');
@@ -2607,6 +3573,7 @@
         }
         try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
         if (animeServerSel) animeServerSel.value = animeProvider;
+        syncAnimeAudioHint();
         load(true);
       });
     }
@@ -2651,16 +3618,30 @@
       if (animeMsg) animeMsg.hidden = true;
     }
 
+    function syncAnimeAudioHint() {
+      if (!animeAudioBox) return;
+      const tip = animeProvider === 'vidy' ? 'Vidy manages audio inside its player' : '';
+      animeAudioBox.title = tip;
+      animeAudioBox.querySelectorAll('button[data-audio]').forEach(btn => {
+        btn.title = tip;
+      });
+    }
+
     if (animeAudioBox) {
+      syncAnimeAudioHint();
       animeAudioBox.querySelectorAll('button[data-audio]').forEach(btn => {
         btn.classList.toggle('on', btn.dataset.audio === animeAudio);
         btn.addEventListener('click', () => {
+          if (animeProvider === 'vidy') {
+            showPlayerToast('Vidy manages audio inside its player');
+            return;
+          }
           const nextAudio = btn.dataset.audio === 'dub' ? 'dub' : 'sub';
           if (nextAudio === animeAudio) return;
           animeAudio = nextAudio;
           try { localStorage.setItem('cinebase.animeAudio', animeAudio); } catch {}
           animeAudioBox.querySelectorAll('button[data-audio]').forEach(b => b.classList.toggle('on', b.dataset.audio === animeAudio));
-          if (animeProvider !== 'vidy') load(true);
+          load(true);
         });
       });
     }
@@ -2669,9 +3650,11 @@
       // A server remembered from before may not be set up any more
       if (![...animeServerSel.options].some(o => o.value === animeProvider)) animeProvider = 'auto';
       animeServerSel.value = animeProvider;
+      syncAnimeAudioHint();
       animeServerSel.addEventListener('change', () => {
         animeProvider = animeServerSel.value;
         try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
+        syncAnimeAudioHint();
         load(true);
       });
     }
@@ -2780,7 +3763,7 @@
         if (!sources.length) throw new Error(USED_UP);
         const primary = pickPreferredSource(sources);
         const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
-        const defaultSub = subtitles.find(s => s.default) || subtitles[0] || null;
+        const defaultSub = pickBestSubTrack(subtitles, readSubPrefs().lang) || subtitles.find(s => s.default) || subtitles[0] || null;
 
         if (typeof window.Artplayer === 'undefined') {
           throw new Error('Video player failed to initialize. Please refresh the page.');
@@ -2791,7 +3774,7 @@
 
         const resumeTime = resumeAt();
         const candidateUrls = buildCandidateUrls(sources, primary);
-        const startUrl = candidateUrls[0] || primary.url;
+        const startUrl = candidateUrls[0] || preferredSourceUrl(primary);
 
         const artOpts = buildArtBaseOptions({
           container: animeMount,
@@ -2807,36 +3790,23 @@
           extra: { autoSize: false, autoMini: false, screenshot: false }
         });
 
-        if (subtitles.length > 1) {
-          artOpts.settings = [
-            {
-              html: 'Subtitles',
-              tooltip: defaultSub ? defaultSub.lang : 'Off',
-              selector: [
-                { html: 'Off', url: '' },
-                ...subtitles.map(s => ({
-                  default: s === defaultSub,
-                  html: s.lang,
-                  url: s.url
-                }))
-              ],
-              onSelect(item) {
-                if (!item.url) {
-                  artInstance.subtitle.show = false;
-                } else {
-                  artInstance.subtitle.switch(item.url, { name: item.html });
-                  artInstance.subtitle.show = true;
-                }
-                return item.html;
-              }
-            }
-          ];
-        }
-
         artInstance = new window.Artplayer(artOpts);
         attachArtCommonEvents(artInstance, resumeTime, {
           initialSkipTimes: Array.isArray(data.skipTimes) ? data.skipTimes : [],
           qualityLabel: primary?.quality || '',
+          sources,
+          candidateUrls,
+          currentSource: primary,
+          initialSubtitles: subtitles,
+          subtitleQuery: {
+            mode: 'anime',
+            title: cfg.title || '',
+            tmdbId: String(cfg.tmdbId || ''),
+            imdbId: (cfg.imdbId && /^tt\d+$/i.test(String(cfg.imdbId))) ? String(cfg.imdbId) : '',
+            id: String(cfg.id || ''),
+            anilistId: String(cfg.id || ''),
+            episode: epNum
+          },
           onError: () => { data.failed?.(); fallbackToVidy(); },
           onReadyExtra: () => {
             if (cfg.isSeries && data.provider && data.via !== 'kari-direct' && typeof window._cinebasePrefetchAnime === 'function') {

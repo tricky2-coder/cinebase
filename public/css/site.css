@@ -740,6 +740,151 @@ select { color-scheme: dark; accent-color: var(--gold); }
 }
 .cb-set-back:hover { background: rgba(255, 255, 255, 0.18); }
 .cb-set-back svg { width: 16px; height: 16px; display: block; fill: none !important; }
+.cb-set-scroll {
+  max-height: 176px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.cb-set-section-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.5);
+  padding: 4px 8px 3px;
+}
+.cb-set-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 8px 7px;
+}
+.cb-set-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.9);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
+}
+.cb-set-chip:active { background: rgba(255, 255, 255, 0.14); }
+@media (hover: hover) and (pointer: fine) {
+  .cb-set-chip:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.22); }
+}
+.cb-set-chip.active {
+  background: rgba(245, 179, 1, 0.18);
+  border-color: rgba(245, 179, 1, 0.65);
+  color: #f5b301;
+}
+.cb-sub-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+  flex: 0 0 auto;
+}
+.cb-set-status {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.66);
+  padding: 2px 8px 6px;
+}
+.cb-set-timing { gap: 6px; }
+.art-video-player.cb-art-enhanced .art-control-cb-sub {
+  position: relative;
+  color: rgba(255, 255, 255, 0.9);
+}
+.art-video-player.cb-art-enhanced .art-control-cb-sub svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  fill: currentColor !important;
+}
+.art-video-player.cb-art-enhanced .art-control-cb-sub.cb-sub-active {
+  color: #f5b301;
+}
+.art-video-player.cb-art-enhanced .art-control-cb-sub.cb-sub-active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 14px;
+  height: 2px;
+  border-radius: 999px;
+  background: #f5b301;
+  transform: translateX(-50%);
+}
+.art-video-player.cb-art-enhanced .art-subtitle {
+  font-weight: 600;
+  line-height: 1.38;
+  padding: 0 clamp(10px, 3vw, 28px);
+}
+.art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-shadow {
+  background: transparent;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
+}
+.art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-shadow .art-subtitle-line {
+  background: transparent;
+  padding: 0;
+}
+.art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-box {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+.art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-box .art-subtitle-line {
+  display: inline-block;
+  background: rgba(10, 12, 16, 0.78);
+  padding: 3px 10px;
+  border-radius: 6px;
+  margin: 1px 0;
+  line-height: 1.35;
+}
+.art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-box:not(:has(.art-subtitle-line)):not(:empty) {
+  background: rgba(10, 12, 16, 0.78);
+  padding: 4px 12px;
+  border-radius: 6px;
+  width: fit-content;
+  margin: 0 auto;
+}
+.art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-none {
+  background: transparent !important;
+  text-shadow: none !important;
+}
+.art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-none .art-subtitle-line {
+  background: transparent !important;
+  padding: 0;
+}
+.cb-player-toast {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(16px, 4vw, 28px);
+  z-index: 80;
+  transform: translateX(-50%) translateY(6px);
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(14, 16, 22, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .16s ease, transform .16s ease;
+  white-space: nowrap;
+}
+.cb-player-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
 
 /* Fix Artplayer hover tooltips: preserve translateX(-50%) centering while adding vertical clearance */
 .art-video-player.cb-art-enhanced .hint--top::before {

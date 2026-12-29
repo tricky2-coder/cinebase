@@ -114,7 +114,7 @@
         // short playlist is read to its end: a few hosts have a clip of one minute standing in for a film.
         const reader = res.body.getReader();
         let bytes = new Uint8Array(0), text = '', next = '', done = false;
-        while (!done && !(next && bytes.length > 20000) && bytes.length < (text ? 1000000 : 50000)) {
+        while (!done && !(next && bytes.length > 80000) && bytes.length < (text ? 1000000 : 50000)) {
           const part = await reader.read();
           done = part.done;
           if (!done) {

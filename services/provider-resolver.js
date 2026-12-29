@@ -72,6 +72,7 @@ async function getMediaStreams(params) {
       title: params.title,
       year: params.year,
       tmdbId: params.tmdbId,
+      imdbId: params.imdbId,
       season: params.season,
       episode: params.episode,
       preferredQuality: params.preferredQuality,
@@ -88,6 +89,7 @@ async function getMediaStreams(params) {
       title: params.title,
       year: params.year,
       tmdbId: params.tmdbId,
+      imdbId: params.imdbId,
       season: params.season,
       episode: params.episode,
       quality: params.preferredQuality
@@ -152,6 +154,12 @@ async function getSkipMarkers(params) {
   if (kariCached && kariCached.length) {
     return { markers: kariCached, via: 'kari-api' };
   }
+  if (kariClient.enabled()) {
+    const kariMarkers = await kariClient.getSkipMarkers(params);
+    if (kariMarkers && kariMarkers.length) {
+      return { markers: kariMarkers, via: 'kari-api' };
+    }
+  }
   if (sidecarUrl()) {
     const data = await fetchSidecar('/v1/skip', params, 2200);
     if (data && Array.isArray(data.markers)) {
@@ -166,8 +174,9 @@ async function getProviderHealth() {
   const local = health.snapshot();
   let sidecar = null;
   let kari = null;
+  let kariProviders = null;
   if (kariClient.enabled()) {
-    kari = await kariClient.getHealth();
+    [kari, kariProviders] = await Promise.all([kariClient.getHealth(), kariClient.getProviders()]);
   }
   if (sidecarUrl()) {
     sidecar = await fetchSidecar('/v1/health', {}, 1500);
@@ -175,6 +184,7 @@ async function getProviderHealth() {
   return {
     kariConfigured: kariClient.enabled(),
     kari,
+    kariProviders,
     kariVideo: { mbThisMonth: await kariData.used().catch(() => null), limitMb: kariData.LIMIT_MB, mode: await kariData.mode() },
     sidecarConfigured: Boolean(sidecarUrl()),
     sidecar,

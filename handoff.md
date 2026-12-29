@@ -1,6 +1,6 @@
 # CineBase – Project & Engineering Handoff
 
-> **Status on 25 December 2026:** `all-ui-fixes`, `main`, and `redirect-fix` are all synced at `61a6af2` (live & `READY` on Vercel, with `KARI_API_URL` configured on both Production and Preview). The native app branches (`tv-and-android-app` `16e769e`, `android-app` `f9747a8`, `ios-ipad-and-apple-tv` `e1f50d6`) are kept separate on purpose and now have server parity with the website. `kari-api` (`5f263ab`) is pushed separately; Render is currently suspended ahead of moving Kari to Oracle Cloud in 1–2 days.
+> **Status on 29 December 2026:** `all-ui-fixes`, `main`, and `redirect-fix` are updated for **Kari API v8.9.6 (`7cedf4b`)** (28 providers, `catflix` replacing `cinecat`, `/api/skip`, `preview` skip segments, `providerRenames`, `/api/subtitles`, `/api/providers`, plus the `80 KB` warning-clip read cap). The native app branches (`tv-and-android-app` `16e769e`, `android-app` `f9747a8`, `ios-ipad-and-apple-tv` `e1f50d6`) are kept separate on purpose.
 >
 > **Workflow:** Website changes go to `all-ui-fixes`. When the owner asks for a release, fast-forward/merge `all-ui-fixes` into `main` and `redirect-fix` and push all three.
 
@@ -11,9 +11,9 @@
 ### Where things stand
 | Part | Branch | State |
 | --- | --- | --- |
-| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | `61a6af2`, `READY` on Vercel. Proxy-first restored, `vidsrc.cc` removed, anime P-Stream & ad-shield/PiP fixes live. |
-| Website, released | `main` / `redirect-fix` → https://cinebase-tau.vercel.app | `61a6af2`, `READY` on Vercel (same as `all-ui-fixes`). `KARI_API_URL` confirmed set for both Production and Preview. |
-| Kari Go REST API | `kari-api` `main` | `5f263ab` (native `?only=` filter + `"onlyFilter": true` on `/api/health`). **Render suspended**; moving to Oracle Cloud in 1–2 days. |
+| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | Synced with Kari API v8.9.6 (`7cedf4b`) + `80 KB` HLS warning-clip read cap. |
+| Website, released | `main` / `redirect-fix` → https://cinebase-tau.vercel.app | Fast-forwarded with `all-ui-fixes`. `KARI_API_URL` configured for both Production and Preview. |
+| Kari Go REST API | `kari-api` `main` | `7cedf4b` (upstream v8.9.6: **28 providers**, `catflix` replacing `cinecat`, `/api/skip`, `/api/subtitles`, `/api/providers`, `/api/history`, `/api/scrobble`, `/api/stremio/addons`, `/api/poster`, batch downloads). Local `kari-api.exe` rebuilt & verified. |
 | iPhone, iPad, Apple TV | `ios-ipad-and-apple-tv` | `e1f50d6`: 53-domain `WKContentRuleList`, sandbox/referrer rules, anime Sub/Dub, `"Try all sources"`, tvOS `?all=1` + Sound/Quality menus + title prefetch. Needs Xcode compile/test on Mac. |
 | Android phone | `android-app` | `f9747a8`: full website-server parity (`Direct`, `Vidy`, `Server 1 / P-Stream`, `Servers 2–9`, 53-domain `AdBlocklist`, `withHeaders`, `?all=1`, `UserAgents.browser`). Debug APK built (`app-mobile-debug.apk`). |
 | Android TV | `tv-and-android-app` | `16e769e`: `withHeaders`, `?all=1`, `imdbId`-only Direct, anime P-Stream `audio=en\|ja`, `Referer` parity, apex↔`www.` redirects, `8s` sniffer timeout, all-server preference key. Tested live on `Television_4K`. |
@@ -21,9 +21,9 @@
 The iPhone/iPad and Android phone apps talk to cinebase-ui unless told otherwise. Their server code is therefore the one on **`all-ui-fixes`**. The copies of `routes/` and `services/` on the app branches are older and not what the apps get.
 
 ### Open
-1. **Move Kari (`5f263ab`) to Oracle Cloud** (1–2 days): set `PUBLIC_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `ENABLE_DOWNLOAD_ENDPOINT=false`, `ENABLE_YTDLP_ENDPOINT=false` on Oracle, and update `KARI_API_URL` + add `KARI_DATA_LIMIT_MB=0` on Vercel. Note Oracle Always Free may reclaim idle VMs after 7 days and datacenter IPs may still trigger upstream warning clips.
-2. **Finish the `Bokshi` / `flaxfer.lol` warning-clip fix** (see section 4b): raise `stream-language.js` playlist read cap from `20000` → `80000` bytes and raise `ShortWarningVideoMaxDuration` in `kari-api` from `60.0` → `90.0–120.0s` + filter HTML `/slowdown` URLs (`st.111477.xyz/slowdown`).
-3. **Real-device testing:** run `android-app` (`f9747a8`) on a phone / emulator, verify `ios-ipad-and-apple-tv` (`e1f50d6`) in Xcode on a Mac (especially `TrailerView` and tvOS Sound/Quality menus), and keep testing `tv-and-android-app` (`16e769e`) while Kari is suspended (Vidy, Server 1 / P-Stream, Servers 2–8).
+1. **Deploy `kari-api` (`7cedf4b`, v8.9.6) to Oracle Cloud:** set `PUBLIC_BASE_URL`, `CORS_ALLOWED_ORIGINS`, `ENABLE_DOWNLOAD_ENDPOINT=false`, `ENABLE_YTDLP_ENDPOINT=false`, optional `ENABLE_EXTERNAL_SKIP_FALLBACK=true` / `SKIP_PROVIDER=hybrid` / `SKIPDB_API_KEY` / `INTRODB_API_KEY` / `OPENSUBTITLES_*` / `DISABLED_PROVIDERS` on Oracle, and update `KARI_API_URL` + add `KARI_DATA_LIMIT_MB=0` on Vercel.
+2. **Optional Kari warning-clip hardening:** CineBase's `80 KB` read cap is now done; in `kari-api`, `ShortWarningVideoMaxDuration` (`internal/player/mpv.go:49`) is still `60.0s` (raise to `90–120s` and optionally filter HTML `/slowdown` URLs like `st.111477.xyz/slowdown`).
+3. **Real-device testing:** run `android-app` (`f9747a8`; minor follow-up: add `"preview" -> "Skip preview"` in `SkipMarker.label`), verify `ios-ipad-and-apple-tv` (`e1f50d6`) in Xcode on a Mac, and keep testing `tv-and-android-app` (`16e769e`).
 4. **Release timing:** Keep native app branches separate until UI & playback are ~95% verified on real devices; merge web backend/server updates early so all apps test against the same `/api/v1`.
 5. Everything else is in section 6.
 
@@ -231,9 +231,18 @@ On the server, the same change also brought:
   - **Android Phone (`android-app`, `f9747a8`):** upgraded `:app-mobile` from Direct-only to full website parity (`Direct`, `Vidy`, `Server 1 / P-Stream`, `Servers 2–9`, 53-domain `AdBlocklist`, Stage A `MediaSniffer` + Stage B `ShieldedWebPlayer` with tappable top bar, `Panel.SERVERS`, `Default server` setting, `UserAgents.browser`, `withHeaders`, `?all=1`). All Gradle unit tests passed + `app-mobile-debug.apk` built (`apps/android/app-mobile/build/outputs/apk/debug/app-mobile-debug.apk`).
   - **Apple iOS/iPadOS & tvOS (`ios-ipad-and-apple-tv`, `e1f50d6`):** added 53-domain `WKContentRuleList` (`^https?://([a-z0-9-]+\.)*domain[:/?]`, WebKit-safe without inline `$`), non-Vidy `sandbox`, per-host `referrerpolicy` (`strict-origin` for P-Stream, `strict-origin-when-cross-origin` for `youtube-nocookie.com` trailers, `no-referrer` otherwise), strict Vidy/P-Stream `postMessage` filtering, `withoutKari` duplicate fix, `"Try all sources"` + active source label + anime Sub/Dub, and tvOS `?all=1` + `Sound`/`Quality` menus + title prefetch. *(Apple prohibits `WKWebView` on tvOS, so iframe embeds cannot run natively on Apple TV.)*
 
+**Kari API v8.9.6 sync & clip-cap fix (29 December 2026)**
+- Synced CineBase to `kari-api` `7cedf4b` (upstream v8.9.6: 28 providers, `catflix` replacing `cinecat`, `dramahq`/`flystream`/`kissbae`/`animetsu`/`anivault`/`aphrodite`, `vidora` host-matching Referer fix, and new REST endpoints):
+  - **`services/kari-client.js`:** reads `providerRenames` from `/api/health` (`{"cinecat":"catflix","sweetfox":"vidgold"}`) and applies `resolveProviderAlias()`; adds shared `normalizeSkipTimes()` supporting `"preview"` (`Skip Preview`); passes `externalSkip=1` and validated `imdbId` on `/api/stream`; adds `getSkipMarkers()` (`GET /api/skip`, disables cleanly on 404), `getSubtitles()` (`GET /api/subtitles`), and `getProviders()` (`GET /api/providers`). Never sends CineBase `Authorization` tokens to `/api/proxy` or `?headers=`.
+  - **`services/provider-resolver.js`, `routes/site.js`, `services/catalog.js`:** forwards validated `imdbId` (`^tt\d+$`) into Kari stream lookups; queries Kari's `GET /api/skip` before sidecar/Node fallback; exposes `kariProviders` inside admin `/api/providers/health`. Intentionally kept multi-profile Turso/SQLite history, watchlists, lists, and admin auth in CineBase (not replaced by Kari's single-user `/api/history`, `/api/scrobble`, `/api/download`, or `/api/stremio/addons`).
+  - **`public/js/player.js`:** supports `'preview'` skip segment (`Skip Preview`) and sends `externalSkip=1` on browser-direct Kari `/api/stream` requests.
+  - **`public/js/stream-language.js`:** raised HLS short-playlist read cap from `20000` → `80000` bytes so rewritten 64s–119s warning clips (like `flaxfer.lol`) always read to `#EXT-X-ENDLIST` and get rejected by `isClip`.
+  - **`kari-api` local binary:** `go test ./cmd/api/...` passed (`2.249s`) and `kari-api.exe` rebuilt from `7cedf4b`.
+
 **Checks:**
 - `a7ff59a` (23 December 2026): `npm test` (32) and `npm run test:api` (44) passed.
 - `61a6af2` (25 December 2026): `node --check` 7/7, targeted unit checks 15/15, `verify-api-v1.js` **44/44**, `verify-prod.js` **30/32** (all app/player/watch/party/DB routes passed; `/search` 502 and `/anime` 503 failed only without `.env` keys against live TMDB/AniList). `kari-api` `5f263ab` `go test` passed + `onlyFilter: true` verified live. Android TV `16e769e` and Phone `f9747a8` Gradle tests & APK builds passed. iOS `e1f50d6` static + 53-domain JSON/regex checks passed (Xcode compile pending on Mac).
+- **29 December 2026 (Kari v8.9.6 sync):** `node --check` 6/6, preview skip + 80 KB `isClip` assertions **PASS**, live `kari-api.exe` (`7cedf4b`) ↔ `kari-client.js` contract **PASS** (`onlyFilter=true`, `28` providers, `catflix` present, `providerRenames` verified, live `/api/skip` returned 1 marker), `verify-api-v1.js` **44/44**, `verify-prod.js` **32/32**.
 
 ---
 
@@ -289,8 +298,7 @@ On the server, the same change also brought:
 ## 6. Next Steps
 First the open points in section 0.
 
-1. **Block `flaxfer.lol` / 64s warning clips & HTML `/slowdown` URLs:** Raise `stream-language.js` `look()` playlist read cap from `20000` → `80000` bytes; in `kari-api`, raise `ShortWarningVideoMaxDuration` (`60.0` → `90.0–120.0s`) and filter HTML / `/slowdown` streams (`st.111477.xyz/slowdown`) so neither web nor native apps receive warning clips.
-2. **Deploy `kari-api` (`5f263ab`) to Oracle Cloud** (1–2 days) and switch Vercel `KARI_API_URL` + add `KARI_DATA_LIMIT_MB=0`.
-3. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.
-4. **Native Apps & Backend Verification:** Run `scripts/verify-api-v1.js` alongside `scripts/verify-prod.js` when evolving the Apple/Android clients (`ios-ipad-and-apple-tv`, `tv-and-android-app`, `android-app`) against `routes/api-v1.js`. Verify `ios-ipad-and-apple-tv` (`e1f50d6`) in Xcode on a Mac (especially `TrailerView` and tvOS Sound/Quality menus).
-5. **Optional Future Polish:** Player UI redesign (after backend stability on Oracle), check live `cinebase-ui.vercel.app` `/login` in Backdrop mode with mixed catalogues and confirm admin `/logout` UX; add server-side persistence for `cb_login_layout` / `cb_login_gradient` only if cross-device sync is ever wanted.
+1. **Deploy `kari-api` (`7cedf4b`, v8.9.6) to Oracle Cloud** and switch Vercel `KARI_API_URL` + add `KARI_DATA_LIMIT_MB=0`. Optionally raise `ShortWarningVideoMaxDuration` (`60.0` → `90.0–120.0s`) and filter HTML `/slowdown` URLs (`st.111477.xyz/slowdown`) in `kari-api`.
+2. **Notification Bell / Feed UI (Web):** Surface `GET /api/notifications` (`unreadCount`), follow list (`GET /api/people/following`), and read/mute controls in `_head.ejs` / `site.js`.
+3. **Native Apps & Backend Verification:** Run `scripts/verify-api-v1.js` alongside `scripts/verify-prod.js` when evolving the Apple/Android clients (`ios-ipad-and-apple-tv`, `tv-and-android-app`, `android-app`) against `routes/api-v1.js`. Verify `ios-ipad-and-apple-tv` (`e1f50d6`) in Xcode on a Mac (especially `TrailerView` and tvOS Sound/Quality menus). Minor follow-up on `android-app`: handle `"preview" -> "Skip preview"` in `SkipMarker.label`.
+4. **Optional Future Polish:** Player UI redesign (after backend stability on Oracle), check live `cinebase-ui.vercel.app` `/login` in Backdrop mode with mixed catalogues and confirm admin `/logout` UX; add server-side persistence for `cb_login_layout` / `cb_login_gradient` only if cross-device sync is ever wanted.

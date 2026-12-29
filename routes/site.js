@@ -389,13 +389,14 @@ router.get('/api/media/watch', async (req, res) => {
   const title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
   const year = typeof req.query.year === 'string' ? req.query.year.trim() : '';
   const tmdbId = typeof req.query.tmdbId === 'string' ? req.query.tmdbId.trim() : '';
+  const imdbId = typeof req.query.imdbId === 'string' && /^tt\d+$/i.test(req.query.imdbId.trim()) ? req.query.imdbId.trim() : '';
   const type = req.query.type === 'Series' || req.query.type === 'tv' ? 'Series' : 'Movie';
   const season = parseInt(req.query.season, 10) || 1;
   const episode = parseInt(req.query.episode, 10) || 1;
   const preferredQuality = typeof req.query.quality === 'string' ? req.query.quality.trim() : '';
   if (!title) return res.status(400).json({ error: 'Title is required' });
   try {
-    const data = await providerResolver.getMediaStreams({ title, year, tmdbId, type, season, episode, preferredQuality });
+    const data = await providerResolver.getMediaStreams({ title, year, tmdbId, imdbId, type, season, episode, preferredQuality });
     res.set('Cache-Control', 'private, max-age=300');
     res.json(data);
   } catch (e) {

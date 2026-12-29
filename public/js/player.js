@@ -905,10 +905,11 @@
         ? initialSkipTimes
           .filter(seg => seg && Number.isFinite(Number(seg.start)) && Number.isFinite(Number(seg.end)) && Number(seg.end) > Number(seg.start))
           .map(seg => {
-            const t = seg.type === 'outro' ? 'outro' : (seg.type === 'recap' ? 'recap' : 'intro');
+            const rawType = String(seg.type || '').toLowerCase();
+            const t = rawType === 'outro' ? 'outro' : (rawType === 'recap' ? 'recap' : (rawType === 'preview' ? 'preview' : 'intro'));
             return {
               type: t,
-              label: seg.label || (t === 'outro' ? 'Skip Outro' : (t === 'recap' ? 'Skip Recap' : 'Skip Intro')),
+              label: seg.label || (t === 'outro' ? 'Skip Outro' : (t === 'recap' ? 'Skip Recap' : (t === 'preview' ? 'Skip Preview' : 'Skip Intro'))),
               start: Number(seg.start),
               end: Number(seg.end)
             };
@@ -2010,7 +2011,8 @@
           episode: isSeries ? epNum : undefined,
           tmdbId: match.tmdbId || tmdbId,
           anilistId: match.anilistId || anilistId,
-          audio: isAnime ? audio : undefined
+          audio: isAnime ? audio : undefined,
+          externalSkip: '1'
         });
 
         const links = kariLinks(streamData, isAnime);
@@ -2042,7 +2044,7 @@
       const known = quickAnswers.get(query);
       if (known?.exp > Date.now()) return kariLinks(await known.json, false);
       const signal = within(KARI_WAIT);
-      const load = () => fetch(`${KARI_API_URL}/api/stream?${query}`, { headers: { Accept: 'application/json' }, signal }).then(async res => {
+      const load = () => fetch(`${KARI_API_URL}/api/stream?${query}&externalSkip=1`, { headers: { Accept: 'application/json' }, signal }).then(async res => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(typeof body?.error === 'string' ? body.error.slice(0, 200) : `HTTP ${res.status}`);
         return body;

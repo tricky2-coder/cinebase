@@ -34,25 +34,63 @@ function browserUrl() {
 
 let lastWakeAt = 0;
 let supportsOnlyFilter = false;
+let supportsSkipEndpoint = true;
+let providerRenames = Object.create(null);
 
 function updateCapabilities(data) {
   if (!data || typeof data !== 'object') return;
   const flag = data.onlyFilter ?? data.features?.onlyFilter ?? data.features?.only ?? data.capabilities?.onlyFilter;
   if (typeof flag === 'boolean') supportsOnlyFilter = flag;
+  if (data.providerRenames && typeof data.providerRenames === 'object') {
+    const next = Object.create(null);
+    for (const [k, v] of Object.entries(data.providerRenames)) {
+      if (typeof k === 'string' && typeof v === 'string' && k.trim() && v.trim()) {
+        next[k.trim().toLowerCase()] = v.trim().toLowerCase();
+      }
+    }
+    providerRenames = next;
+  }
 }
 
-function buildQuickQuery({ mode, tmdbId, season, episode }) {
+function resolveProviderAlias(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return '';
+  return providerRenames[key] || key;
+}
+
+function buildQuickQuery({ mode, tmdbId, imdbId, season, episode }) {
+  const prov = resolveProviderAlias('vidrift') || 'vidrift';
+  const extra = { externalSkip: '1', ...(imdbId && /^tt\d+$/i.test(imdbId) && { imdbId }) };
   if (supportsOnlyFilter) {
     return {
       id: String(tmdbId),
       mediaId: String(tmdbId),
-      provider: 'vidrift',
-      only: 'vidrift',
+      provider: prov,
+      only: prov,
       mode,
-      ...(mode === 'tv' && { season, episode })
+      ...(mode === 'tv' && { season, episode }),
+      ...extra
     };
   }
-  return Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode })));
+  return { ...Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode }))), ...extra };
+}
+
+function normalizeSkipTimes(rawList, source = 'kari') {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .filter(seg => seg && Number.isFinite(Number(seg.start)) && Number.isFinite(Number(seg.end)) && Number(seg.end) > Number(seg.start))
+    .map(seg => {
+      const raw = String(seg.type || '').toLowerCase();
+      const t = raw === 'outro' ? 'outro' : (raw === 'recap' ? 'recap' : (raw === 'preview' ? 'preview' : 'intro'));
+      const label = t === 'outro' ? 'Skip Outro' : (t === 'recap' ? 'Skip Recap' : (t === 'preview' ? 'Skip Preview' : 'Skip Intro'));
+      return {
+        type: t,
+        label,
+        start: Number(seg.start),
+        end: Number(seg.end),
+        source
+      };
+    });
 }
 
 function headerValue(headers, name) {
@@ -231,20 +269,7 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
     providerId: KARI_ID
   }).sort((a, b) => languageTier(a, preferredQuality) - languageTier(b, preferredQuality));
 
-  const skipTimes = Array.isArray(data?.skipTimes)
-    ? data.skipTimes
-      .filter(seg => seg && Number.isFinite(Number(seg.start)) && Number.isFinite(Number(seg.end)) && Number(seg.end) > Number(seg.start))
-      .map(seg => {
-        const t = seg.type === 'outro' ? 'outro' : (seg.type === 'recap' ? 'recap' : 'intro');
-        return {
-          type: t,
-          label: t === 'outro' ? 'Skip Outro' : (t === 'recap' ? 'Skip Recap' : 'Skip Intro'),
-          start: Number(seg.start),
-          end: Number(seg.end),
-          source: 'kari'
-        };
-      })
-    : [];
+  const skipTimes = normalizeSkipTimes(data?.skipTimes, 'kari');
 
   return {
     engine: 'kari',
@@ -326,9 +351,9 @@ async function check(sources, language, out, until, settled) {
  * English will do for a title in another language, and so will a language that nobody knows. Same as in player.js.
  * Behind them come the ones that weren't looked at, for when the first ones stop.
  */
-async function quickStreams({ mode, tmdbId, season, episode, preferredQuality, language }) {
+async function quickStreams({ mode, tmdbId, imdbId, season, episode, preferredQuality, language }) {
   const start = Date.now(), until = start + TIME_LIMIT;
-  const query = buildQuickQuery({ mode, tmdbId, season, episode });
+  const query = buildQuickQuery({ mode, tmdbId, imdbId, season, episode });
   const ask = () => fetchJson('/api/stream', query, QUICK_LIMIT - (Date.now() - start));
   // VidRift sometimes fails by chance, and then has the title a moment later
   const data = await ask().catch(err => (err.serviceDown || Date.now() - start > 8000 ? Promise.reject(err) : ask()));
@@ -350,10 +375,18 @@ async function quickStreams({ mode, tmdbId, season, episode, preferredQuality, l
  * half a minute or more: only for apps that ask for it (?all=1) and show something else meanwhile. Vercel ends every
  * request after 60 seconds.
  */
-async function allStreams({ mode, title, tmdbId, season, episode, preferredQuality, language }) {
+async function allStreams({ mode, title, tmdbId, imdbId, season, episode, preferredQuality, language }) {
   const until = Date.now() + 56000;
   const data = await fetchJson('/api/stream', {
-    id: tmdbId, mediaId: tmdbId, provider: 'movysx', mode, title, tmdbId, ...(mode === 'tv' && { season, episode })
+    id: tmdbId,
+    mediaId: tmdbId,
+    provider: resolveProviderAlias('movysx') || 'movysx',
+    mode,
+    title,
+    tmdbId,
+    ...(imdbId && /^tt\d+$/i.test(imdbId) && { imdbId }),
+    ...(mode === 'tv' && { season, episode }),
+    externalSkip: '1'
   }, 50000);
   const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
   const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
@@ -393,6 +426,7 @@ async function findStreams({
   title = '',
   year = '',
   tmdbId = '',
+  imdbId = '',
   anilistId = '',
   season = 1,
   episode = 1,
@@ -451,14 +485,16 @@ async function findStreams({
     const streamQuery = {
       id: epId,
       mediaId: match.id,
-      provider: match.provider,
+      provider: resolveProviderAlias(match.provider) || match.provider,
       mode,
       title: match.title || title,
       season: isSeries ? epSeason : undefined,
       episode: isSeries ? epNum : undefined,
       tmdbId: match.tmdbId || tmdbId,
+      imdbId: (imdbId && /^tt\d+$/i.test(imdbId)) ? imdbId : undefined,
       anilistId: match.anilistId || anilistId,
-      audio: isAnime ? audio : undefined
+      audio: isAnime ? audio : undefined,
+      externalSkip: '1'
     };
     const streamData = await ask('/api/stream', streamQuery, isLast ? 20000 : 10000);
     const normalized = normalizeStreamPayload(streamData, { base, audio, isAnime, preferredQuality, language });
@@ -494,7 +530,7 @@ async function findStreams({
   if (!isAnime && /^\d+$/.test(tmdbId)) {
     const how = all ? 'all sources' : 'quick';
     try {
-      const found = await (all ? allStreams : quickStreams)({ mode, title, tmdbId, season, episode, preferredQuality, language });
+      const found = await (all ? allStreams : quickStreams)({ mode, title, tmdbId, imdbId, season, episode, preferredQuality, language });
       health.recordSuccess(KARI_ID, Date.now() - startAt);
       if (found) keep(cacheKey, found);
       else console.error(`Kari error: ${how}, nothing for "${title}" (${mode})`);
@@ -536,6 +572,66 @@ function getCachedSkipMarkers(params) {
   return null;
 }
 
+async function getSkipMarkers(params = {}) {
+  if (!enabled() || !supportsSkipEndpoint || health.isCoolingDown(KARI_ID)) return null;
+  const mediaType = String(params.mediaType || '').toLowerCase();
+  const mode = mediaType === 'anime' ? 'anime' : (mediaType === 'series' || mediaType === 'tv' ? 'tv' : 'movies');
+  const query = {
+    mode,
+    title: params.title || undefined,
+    tmdbId: /^\d+$/.test(String(params.tmdbId || '')) ? String(params.tmdbId) : undefined,
+    imdbId: /^tt\d+$/i.test(String(params.imdbId || '')) ? String(params.imdbId) : undefined,
+    anilistId: /^\d+$/.test(String(params.anilistId || '')) ? String(params.anilistId) : undefined,
+    malId: /^\d+$/.test(String(params.malId || '')) ? String(params.malId) : undefined,
+    season: mode === 'tv' ? (parseInt(params.season, 10) || 1) : undefined,
+    episode: (mode === 'tv' || mode === 'anime') ? (parseInt(params.episode, 10) || 1) : undefined
+  };
+  if (!query.title && !query.tmdbId && !query.imdbId && !query.anilistId && !query.malId) return null;
+  try {
+    const data = await fetchJson('/api/skip', query, 4000);
+    const markers = normalizeSkipTimes(data?.skipTimes, data?.source || 'kari');
+    return markers.length ? markers : null;
+  } catch (err) {
+    if (/HTTP 404/.test(err.message)) supportsSkipEndpoint = false;
+    return null;
+  }
+}
+
+async function getSubtitles(params = {}) {
+  const base = baseUrl();
+  if (!base || health.isCoolingDown(KARI_ID)) return [];
+  const mode = params.mode === 'anime' ? 'anime' : (params.mode === 'tv' || params.mode === 'series' ? 'tv' : 'movies');
+  const query = {
+    mode,
+    title: params.title || undefined,
+    tmdbId: /^\d+$/.test(String(params.tmdbId || '')) ? String(params.tmdbId) : undefined,
+    season: mode === 'tv' ? (parseInt(params.season, 10) || 1) : undefined,
+    episode: (mode === 'tv' || mode === 'anime') ? (parseInt(params.episode, 10) || 1) : undefined,
+    lang: params.lang || undefined
+  };
+  if (!query.title && !query.tmdbId) return [];
+  try {
+    const data = await fetchJson('/api/subtitles', query, 5000);
+    const raw = Array.isArray(data?.subtitles) ? data.subtitles : [];
+    return raw.filter(s => s && (s.proxyUrl || s.url)).map(s => ({
+      url: absolutizeProxyUrl(s.proxyUrl, base) || s.url,
+      lang: s.label || s.lang || 'English',
+      default: Boolean(s.default || /eng/i.test(s.label || s.lang || ''))
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function getProviders(mode = '') {
+  if (!enabled()) return null;
+  try {
+    return await fetchJson('/api/providers', mode ? { mode } : {}, 2500);
+  } catch {
+    return null;
+  }
+}
+
 async function getHealth() {
   if (!enabled()) return null;
   try {
@@ -552,6 +648,11 @@ module.exports = {
   browserUrl,
   wakeUp,
   resolveStreams,
+  resolveProviderAlias,
+  normalizeSkipTimes,
   getCachedSkipMarkers,
+  getSkipMarkers,
+  getSubtitles,
+  getProviders,
   getHealth
 };

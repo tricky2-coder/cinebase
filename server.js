@@ -93,6 +93,9 @@ app.use(session({
   secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   resave: false,
   saveUninitialized: false,
+  // Eight hours from the last visit, not from signing in: otherwise a sign-in runs out in the middle of a film, and from
+  // then on the player's saves of your place land on the sign-in page. The store writes the new expiry at most every 15 min.
+  rolling: true,
   cookie: {
     httpOnly: true,
     sameSite: 'lax',

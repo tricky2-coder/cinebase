@@ -534,17 +534,31 @@
           // One stalled CDN must not consume the entire startup budget. Leave the
           // last alternative and already-buffered playback on normal HLS timeouts.
           let startupTimer;
+          // A first piece that is still coming in is slow, not stalled: resuming deep into a film, the host often needs
+          // a few seconds more for it. Cutting it there starts the next source from nothing (Cars at 63 min: 8.9s).
+          let firstPiece = null;
+          const arriving = () => (firstPiece?.loader?.stats?.loaded || 0) > 0;
           const cancelStartup = () => clearTimeout(startupTimer);
           hls.on(window.Hls.Events.DESTROYING, cancelStartup);
           hls.on(window.Hls.Events.FRAG_BUFFERED, cancelStartup);
+          hls.on(window.Hls.Events.FRAG_LOADING, (_, { frag }) => {
+            if (frag?.type === 'main' && !plays) firstPiece = frag;
+          });
           hls.on(window.Hls.Events.MANIFEST_LOADING, () => {
             cancelStartup();
+            firstPiece = null;
             if (!film || attemptIdx >= Math.min(2, candidateUrls.length - 1)) return;
-            startupTimer = setTimeout(() => {
-              if (art.hls === hls && !art.isDestroy && !plays && video.readyState < 2) {
-                goOn(new Error('Slow startup'));
+            let waited = false;
+            const check = () => {
+              if (art.hls !== hls || art.isDestroy || plays || video.readyState >= 2) return;
+              if (!waited && arriving()) {
+                waited = true;
+                startupTimer = setTimeout(check, 4000);
+                return;
               }
-            }, 4500);
+              goOn(new Error('Slow startup'));
+            };
+            startupTimer = setTimeout(check, 4500);
           });
           // Some hosts promise 1080p and send 720p. A size that was picked is reported at once, but only seen from the next
           // piece on: so the picture is judged when a second piece of the same size plays.

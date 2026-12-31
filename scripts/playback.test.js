@@ -247,3 +247,15 @@ test('Kari ranks Vidora last for automatic playback and same-language captions',
   assert.equal(sub([vidora, { ...other, code: 'fr' }], 'en'), vidora);
   assert.equal(providerTier({label:'English (Vidora)'}), 1);
 });
+
+test('source menu reorders late additions without changing playback or the active source', () => {
+  const { providerOrder } = require('../public/js/stream-language');
+  const links = [{ label: 'Vidora' }, { label: 'B' }, { label: 'A' }];
+  const body = read('public/js/player.js').split('sourceItems() {')[1].split('qualityItems(hlsHeights)')[0];
+  const items = vm.runInNewContext('({' + 'sourceItems() {' + body + '}).sourceItems()', {
+    links, now: links[0], alive: () => true, languagesOf: () => [], moreItem: () => [], providerOrder
+  });
+  assert.deepEqual(Array.from(items, i => i.label), ['1. B','2. A','3. Vidora']);
+  assert.equal(items[2].active, true);
+  assert.equal(links[0].label, 'Vidora');
+});

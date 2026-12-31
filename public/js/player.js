@@ -3762,7 +3762,7 @@
           ];
         },
         sourceItems() {
-          return [...links.filter(alive).map((source, index) => ({
+          return [...links.filter(alive).sort(providerOrder).map((source, index) => ({
             label: (index + 1) + '. ' + (source.label || 'Kari'),
             note: [source.quality, languagesOf(source.marks).join('/')].filter(Boolean).join(' · '),
             active: source === now,

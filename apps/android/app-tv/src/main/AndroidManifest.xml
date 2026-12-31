@@ -6,9 +6,13 @@
     <!-- Watch Next row on the Android TV / Google TV home screen -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
-    <!-- Package visibility (Android 11+): lets the app find the system TV provider -->
+    <!-- Package visibility (Android 11+): lets the app find the system TV provider, and a speech
+         recognizer (SpeechRecognizer.isRecognitionAvailable decides whether Search shows Voice) -->
     <queries>
         <provider android:authorities="android.media.tv" />
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <!-- TV app: no touchscreen required; leanback marks it as an Android TV / Google TV / Fire TV app -->
@@ -26,11 +30,13 @@
         android:theme="@style/Theme.CineBase"
         android:usesCleartextTraffic="${cleartext}">
 
+        <!-- Compose redraws for these itself. Recreating the activity (TV language, HDR/display
+             mode or font size changed) would drop the user back on Who's Watching and stop playback. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|locale|layoutDirection|fontScale|density|uiMode|colorMode"
             android:screenOrientation="landscape"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>

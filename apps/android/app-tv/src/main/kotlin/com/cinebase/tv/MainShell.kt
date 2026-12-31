@@ -18,7 +18,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -103,16 +105,24 @@ internal enum class Tab(val label: String, val icon: ImageVector) {
 @Composable
 fun MainShell(container: AppContainer, state: SessionState.Ready) {
     val nav = rememberNavController()
-    val openRef: (TitleRef) -> Unit = { ref -> nav.navigate("detail/${ref.source.path}/${ref.id}") }
+    // Only navigate from a settled page. A second OK pressed while the first page is still
+    // opening (its entry is not RESUMED yet) would otherwise stack a duplicate page.
+    fun openRoute(route: String) {
+        if (nav.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) nav.navigate(route)
+    }
+    fun titleRoute(ref: TitleRef) = "detail/${ref.source.path}/${ref.id}"
+    val openRef: (TitleRef) -> Unit = { ref -> openRoute(titleRoute(ref)) }
     val openTitle: (CatalogItem) -> Unit = { item -> item.ref?.let(openRef) }
     val unread by container.people.unreadCount.collectAsStateWithLifecycle()
 
-    // A Watch Next card on the home screen was opened: show that title (Resume is on its page)
+    // A Watch Next card on the home screen was opened: show that title (Resume is on its page).
+    // Not guarded like openRoute(): the app may still be resuming. Close a player left under it first,
+    // or its ViewModel (and ExoPlayer) would live on beneath the title page.
     val deepLink by container.pendingDeepLink.collectAsStateWithLifecycle()
     LaunchedEffect(deepLink) {
         val ref = deepLink ?: return@LaunchedEffect
         container.pendingDeepLink.value = null
-        openRef(ref)
+        nav.navigate(titleRoute(ref)) { popUpTo("player") { inclusive = true } }
     }
     // The title being played. Held here (not in the route) because a TitleDetail is too big for
     // navigation arguments; after process death the player route finds it empty and closes.
@@ -123,7 +133,11 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
     val duration = if (reduced) 0 else 240
     val play: (PlayRequest) -> Unit = { request ->
         playing = request
-        nav.navigate("player") { launchSingleTop = true }
+        // One player at a time: drop any older player entry (and its ExoPlayer) first
+        nav.navigate("player") {
+            popUpTo("player") { inclusive = true }
+            launchSingleTop = true
+        }
     }
 
     CompositionLocalProvider(LocalReducedMotion provides reduced) {
@@ -157,12 +171,16 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                         var entered by remember(tab) { mutableStateOf(false) }
                         LaunchedEffect(tab) { entered = true }
                         val opacity by animateFloatAsState(if (entered) 1f else 0f, tween(duration))
+                        // Right from the rail returns to the card used last (not the first chip/row).
+                        // Home tracks that itself through `last`, so it keeps a plain group.
                         Box(Modifier.fillMaxSize().padding(start = if (tab == Tab.HOME) 0.dp else 40.dp)
                             .graphicsLayer { alpha = opacity; translationX = (1f - opacity) * 22.dp.toPx() }
-                            .focusRequester(page).focusGroup()) {
+                            .focusRequester(page)
+                            .then(if (tab == Tab.HOME) Modifier else Modifier.focusRestorer())
+                            .focusGroup()) {
                             when (tab) {
                                 Tab.SEARCH -> SearchScreen(container.catalog, openTitle)
-                                Tab.HOME -> TvHome(container, openTitle, play, expanded, openMenu, { nav.navigate("provider/$it") }) { last = it }
+                                Tab.HOME -> TvHome(container, openTitle, play, expanded, openMenu, { openRoute("provider/$it") }) { last = it }
                                 Tab.MOVIES -> BrowseScreen(container.catalog, BrowseKind.MOVIES, openTitle)
                                 Tab.SERIES -> BrowseScreen(container.catalog, BrowseKind.SERIES, openTitle)
                                 Tab.ANIME -> BrowseScreen(container.catalog, BrowseKind.ANIME, openTitle)
@@ -275,7 +293,7 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                     catalog = container.catalog,
                     library = container.library,
                     onOpen = openTitle,
-                    onPerson = { p -> nav.navigate("person/${p.source.path}/${p.id}") },
+                    onPerson = { p -> openRoute("person/${p.source.path}/${p.id}") },
                     onPlay = play,
                 )
             }

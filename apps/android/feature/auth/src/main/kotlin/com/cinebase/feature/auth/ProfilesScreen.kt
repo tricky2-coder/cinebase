@@ -1,5 +1,6 @@
 package com.cinebase.feature.auth
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -83,7 +84,8 @@ fun ProfilesScreen(
                         pinTitle = if (profile.hasPin) "Enter ${profile.name}'s PIN" else "Enter an adult profile's PIN to leave Kids"
                     }
                     e.body.incorrectPin -> message = "Incorrect PIN. Try again."
-                    e.status == 401 -> session.signOut()
+                    // No sign-out on 401 here: a real expiry already moves the app to signed-out
+                    // (onSessionExpired), and a passing 401 must not unpair the TV.
                     e.status == 429 -> { message = "Too many incorrect PINs. Try again in 10 minutes."; pinFor = null }
                     else -> message = e.userMessage()
                 }
@@ -95,6 +97,12 @@ fun ProfilesScreen(
         }
     }
 
+    fun closePin() { pinFor = null; pin = ""; message = null }
+    // Back on the PIN pad returns to the profiles instead of leaving the app
+    BackHandler(enabled = pinFor != null) { closePin() }
+    // Opened with "Switch profile": Back returns to the profile that was playing (no server call)
+    BackHandler(enabled = pinFor == null && session.canCancelProfileSwitch) { session.cancelProfileSwitch() }
+
     AccountStage {
         val target = pinFor
         when {
@@ -102,7 +110,7 @@ fun ProfilesScreen(
                 Text(pinTitle, style = MaterialTheme.typography.headlineSmall)
                 message?.let { Text(it, color = CineColors.Accent) }
                 PinPad(pin = pin, onPinChange = { pin = it }, onComplete = { choose(target, it) })
-                OutlinedButton(onClick = { pinFor = null; pin = ""; message = null }) { Text("Back") }
+                OutlinedButton(onClick = ::closePin) { Text("Back") }
             }
 
             state.profiles.isEmpty() -> ErrorView(

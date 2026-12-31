@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.serializer
 import okhttp3.Authenticator
+import okhttp3.Cache
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Cookie
@@ -24,9 +25,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.Route
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
@@ -38,12 +39,17 @@ import kotlin.coroutines.resumeWithException
  *   retries with the newer one. The server revokes a device that replays an old refresh token,
  *   so we must never send the same refresh token twice.
  * - If the refresh is rejected, tokens are cleared and [onSessionExpired] fires (show pairing).
+ *   If the server just can't be reached, the call fails with an IOException and the tokens stay.
+ *
+ * [httpCacheDir] (optional) turns on a small HTTP cache for the catalog answers the server marks
+ * cacheable (`private, max-age`); profile data is `no-store` and is never cached.
  */
 class ApiClient(
     baseUrl: String,
     private val tokens: TokenStorage,
     private val onSessionExpired: () -> Unit = {},
     baseClient: OkHttpClient = OkHttpClient(),
+    httpCacheDir: File? = null,
 ) {
     val baseUrl: HttpUrl = baseUrl.trimEnd('/').toHttpUrl()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -74,11 +80,18 @@ class ApiClient(
         }
     }
 
-    /** Client without the authenticator, used for the auth endpoints so a 401 there never recurses. */
-    private val plainClient: OkHttpClient = baseClient.newBuilder()
+    /** Settings every client shares (newBuilder keeps one connection pool for all of them). */
+    private val transport: OkHttpClient = baseClient.newBuilder()
         .cookieJar(ownCookieJar)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    /** Client without the authenticator, used for the auth endpoints so a 401 there never recurses. */
+    private val plainClient: OkHttpClient = transport.newBuilder()
+        // An answer that trickles in must not hold a screen's spinner forever
+        .callTimeout(API_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .apply { if (httpCacheDir != null) cache(Cache(httpCacheDir, HTTP_CACHE_BYTES)) }
         .build()
 
     private val authedClient: OkHttpClient = plainClient.newBuilder()
@@ -86,11 +99,31 @@ class ApiClient(
         .authenticator(RefreshAuthenticator())
         .build()
 
+    // Playback: no overall deadline (a segment on a slow link can take a while) and no HTTP cache
+    // (video segments would push the API answers out of it). Same settings the API calls used to have.
+    private val mediaClient: OkHttpClient = transport.newBuilder()
+        .addInterceptor(BearerInterceptor())
+        .authenticator(RefreshAuthenticator())
+        .build()
+
+    // POST /auth/refresh: a short deadline, so a lost reply is retried well inside the 30 s the
+    // server still accepts the old refresh token for.
+    private val refreshClient: OkHttpClient = transport.newBuilder()
+        .callTimeout(REFRESH_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .build()
+
     /**
      * OkHttp client for media playback: adds the Bearer token (and refreshes it) only for requests
      * to the CineBase server (the /api/v1/streams/proxy URLs); requests to other hosts go out untouched.
      */
-    val mediaHttpClient: OkHttpClient get() = authedClient
+    val mediaHttpClient: OkHttpClient get() = mediaClient
+
+    // Stream and subtitle lookups keep exactly their old client: the server marks them cacheable for
+    // 5 min, but a retry after a dead link must reach the server, not get the same links back.
+    private val uncachedPaths = listOf(url("streams").encodedPath, url("subtitles").encodedPath)
+
+    private fun isStreamLookup(u: HttpUrl): Boolean =
+        uncachedPaths.any { u.encodedPath == it || u.encodedPath.startsWith("$it/") }
 
     // ------------------------------------------------------------ public helpers
 
@@ -144,7 +177,11 @@ class ApiClient(
     // On IO: only the headers are there when the call returns. Reading a body that is still arriving throws
     // NetworkOnMainThreadException on the main thread, and a big answer should not be parsed there either.
     suspend fun <T> sendRaw(request: Request, s: KSerializer<T>, auth: Boolean): Pair<T, String> = withContext(Dispatchers.IO) {
-        val client = if (auth) authedClient else plainClient
+        val client = when {
+            !auth -> plainClient
+            isStreamLookup(request.url) -> mediaClient
+            else -> authedClient
+        }
         val response = try {
             client.newCall(request).await()
         } catch (e: Exception) {
@@ -189,6 +226,8 @@ class ApiClient(
             if (response.header("WWW-Authenticate")?.startsWith("Bearer") != true) return null
             if (responseCount(response) >= 2) return null // already retried once
             val sentToken = response.request.header("Authorization")?.removePrefix("Bearer ")
+            // Null = the session is over and the 401 goes back to the caller. A refresh that only
+            // failed for now throws IOException instead, so callers see a network error, not "signed out".
             val newToken = refreshAccessToken(sentToken) ?: return null
             return response.request.newBuilder().header("Authorization", "Bearer $newToken").build()
         }
@@ -196,30 +235,27 @@ class ApiClient(
 
     /**
      * Returns a usable access token, refreshing only if [failedToken] is still the current one.
+     * Null = no session any more (no refresh token, or the server rejected it: [onSessionExpired]
+     * has fired). Throws IOException if the server couldn't be reached or answered 5xx / 429; the
+     * tokens are kept, so a later call can try again.
      * Blocking; called on OkHttp threads.
      */
+    @Throws(IOException::class)
     fun refreshAccessToken(failedToken: String?): String? {
         synchronized(refreshLock) {
             val current = tokens.accessToken
             if (current != null && current != failedToken) return current // someone else refreshed
             val refresh = tokens.refreshToken ?: return null
-            val body = CineJson.encodeToString(
-                JsonObject.serializer(),
-                JsonObject(mapOf("refresh_token" to JsonPrimitive(refresh))),
-            )
-            val req = Request.Builder().url(url("auth/refresh")).post(body.toRequestBody(jsonType)).build()
-            val result = runCatching {
-                plainClient.newCall(req).execute().use { r ->
-                    val text = r.body?.string().orEmpty()
-                    when {
-                        r.isSuccessful -> CineJson.decodeFromString(RefreshResponse.serializer(), text)
-                        r.code == 401 -> null // refresh token rejected or revoked: session is over
-                        else -> throw IOException("refresh failed: HTTP ${r.code}")
-                    }
-                }
+            val refreshed = try {
+                postRefresh(refresh)
+            } catch (e: IOException) {
+                // Rate-limited: asking again right away would only be refused again
+                if (e is RefreshUnavailableException && e.status == 429) throw e
+                // The reply may have been lost after the server had already rotated the token. It
+                // still accepts this token for 30 s, so retry once now (same token) rather than on
+                // some later call, when sending it would get the device revoked.
+                postRefresh(refresh)
             }
-            // Network error or 5xx/429: keep the tokens, just fail this call
-            val refreshed = result.getOrElse { return null }
             if (refreshed == null) {
                 tokens.clear()
                 onSessionExpired()
@@ -230,17 +266,50 @@ class ApiClient(
         }
     }
 
+    /** One POST /auth/refresh. Null = token rejected (401); IOException = no usable answer. */
+    private fun postRefresh(refreshToken: String): RefreshResponse? {
+        val body = CineJson.encodeToString(
+            JsonObject.serializer(),
+            JsonObject(mapOf("refresh_token" to JsonPrimitive(refreshToken))),
+        )
+        val req = Request.Builder().url(url("auth/refresh")).post(body.toRequestBody(jsonType)).build()
+        return refreshClient.newCall(req).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            when {
+                r.isSuccessful -> try {
+                    CineJson.decodeFromString(RefreshResponse.serializer(), text)
+                } catch (e: IllegalArgumentException) {
+                    // kotlinx.serialization errors extend IllegalArgumentException
+                    throw IOException("refresh reply unreadable", e)
+                }
+                r.code == 401 -> null // refresh token rejected or revoked: session is over
+                else -> throw RefreshUnavailableException(r.code)
+            }
+        }
+    }
+
+    /** /auth/refresh answered with something other than success or 401 (5xx, 429...). */
+    private class RefreshUnavailableException(val status: Int) : IOException("refresh failed: HTTP $status")
+
     private fun responseCount(response: Response): Int {
         var r: Response? = response
         var count = 1
         while (r?.priorResponse != null) { count++; r = r.priorResponse }
         return count
     }
+
+    private companion object {
+        const val API_CALL_TIMEOUT_SEC = 45L
+        const val REFRESH_TIMEOUT_SEC = 10L
+        const val HTTP_CACHE_BYTES = 20L * 1024 * 1024
+    }
 }
 
 suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {
-        override fun onResponse(call: Call, response: Response) = cont.resume(response)
+        // If the coroutine was cancelled as the answer arrived, nobody will read it: close it so the
+        // connection goes back to the pool instead of leaking.
+        override fun onResponse(call: Call, response: Response) = cont.resume(response) { _: Throwable -> response.close() }
         override fun onFailure(call: Call, e: IOException) {
             if (!cont.isCancelled) cont.resumeWithException(e)
         }

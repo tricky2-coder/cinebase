@@ -1,6 +1,7 @@
 package com.cinebase.core.data
 
 import android.content.Context
+import android.provider.Settings
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +40,8 @@ enum class PreferredServer(val label: String, val key: String) {
 
 /** Non-secret app settings. */
 class AppPreferences(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("cinebase_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("cinebase_prefs", Context.MODE_PRIVATE)
 
     private val initialServerKey = PreferredServer.normalizeKey(prefs.getString(KEY_SERVER, null))
 
@@ -70,9 +72,20 @@ class AppPreferences(context: Context) {
         _autoNext.value = enabled
     }
 
-    /** Stable per-install name shown on the /pair page and in the account's device list. */
+    /**
+     * Name shown on the /pair page and in the account's device list: the name the user gave the
+     * device ("Living Room Fire TV"), else maker + model (on Fire TV that is a code like "Amazon AFTMM").
+     */
     val deviceName: String
-        get() = "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}".trim()
+        get() {
+            val userName = try {
+                Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME)
+            } catch (e: Exception) {
+                null
+            }
+            if (!userName.isNullOrBlank()) return userName.trim()
+            return "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}".trim()
+        }
 
     private companion object {
         const val KEY_SERVER = "preferred_server"

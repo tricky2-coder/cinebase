@@ -29,5 +29,6 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.activity.compose) // BackHandler on the PIN pad
     implementation(libs.zxing.core)
 }

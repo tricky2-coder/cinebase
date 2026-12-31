@@ -22,7 +22,10 @@ import com.cinebase.feature.auth.ProfilesScreen
 @Composable
 fun AppRoot(container: AppContainer) {
     val state by container.session.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { container.session.restore() }
+    // Only on a cold start: a re-created activity (warm relaunch) keeps the active profile
+    LaunchedEffect(Unit) {
+        if (container.session.state.value == SessionState.Starting) container.session.restore()
+    }
 
     androidx.compose.runtime.CompositionLocalProvider(androidx.tv.material3.LocalContentColor provides CineColors.OnBackground) {
         Box(Modifier.fillMaxSize().background(CineColors.Background)) {

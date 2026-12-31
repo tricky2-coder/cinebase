@@ -31,8 +31,9 @@ object DeepLinks {
 
 /**
  * Mirrors the active profile's Continue Watching into the Android TV / Google TV home screen
- * "Watch Next" row (plan.md Phase 4). Devices without the TV provider (Fire TV, phones) are
- * skipped: Fire TV has its own launcher integration that needs an Amazon partnership.
+ * "Watch Next" row (plan.md Phase 4). Devices without the TV provider (phones) are skipped, and so
+ * is Fire TV: Amazon ships the TvContract provider too, but its launcher never shows these cards
+ * (it has its own integration that needs an Amazon partnership), so writing them is wasted work.
  *
  * Only this app's cards are touched (internal ids start with "cinebase:"). A card the user removed
  * from the row (browsable = false) is not put back.
@@ -41,9 +42,13 @@ class WatchNextPublisher(context: Context, private val resolveUrl: (String?) -> 
     private val app = context.applicationContext
     private val mutex = Mutex()
 
-    // The manifest declares <queries> for this authority (package visibility, Android 11+)
+    // The provider must exist (the manifest declares <queries> for this authority: package
+    // visibility, Android 11+) and the device must not be a Fire TV (see the class comment).
     private val supported: Boolean by lazy {
-        runCatching { app.packageManager.resolveContentProvider(TvContractCompat.AUTHORITY, 0) != null }.getOrDefault(false)
+        runCatching {
+            !app.packageManager.hasSystemFeature(FIRE_TV_FEATURE) &&
+                app.packageManager.resolveContentProvider(TvContractCompat.AUTHORITY, 0) != null
+        }.getOrDefault(false)
     }
 
     /** Replaces our cards with [continueWatching] (newest first). Never throws. */
@@ -115,5 +120,7 @@ class WatchNextPublisher(context: Context, private val resolveUrl: (String?) -> 
         const val TAG = "WatchNext"
         const val PREFIX = "cinebase:"
         const val MAX_CARDS = 10
+        // Declared by every Fire TV device (Amazon's documented way to detect one)
+        const val FIRE_TV_FEATURE = "amazon.hardware.fire_tv"
     }
 }

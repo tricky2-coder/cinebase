@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import com.cinebase.core.data.SessionRepository
 import com.cinebase.core.model.Profile
 import com.cinebase.core.model.User
 import com.cinebase.core.ui.CineColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -50,6 +52,13 @@ fun SettingsScreen(
     val autoNext by prefs.autoNext.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var confirmSignOut by remember { mutableStateOf(false) }
+    // "Press again to sign out" only stays armed for a moment, so a later stray OK can't sign out
+    LaunchedEffect(confirmSignOut) {
+        if (confirmSignOut) {
+            delay(3000)
+            confirmSignOut = false
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(CineColors.Background).verticalScroll(rememberScrollState()).padding(horizontal = 48.dp, vertical = 32.dp),

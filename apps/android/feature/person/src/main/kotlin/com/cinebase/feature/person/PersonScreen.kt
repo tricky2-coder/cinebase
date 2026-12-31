@@ -15,7 +15,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +50,7 @@ import com.cinebase.core.ui.PosterRow
 import com.cinebase.core.ui.RemoteImage
 import com.cinebase.core.ui.userMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -78,6 +83,8 @@ class PersonViewModel(private val people: PeopleRepository, val ref: PersonRef) 
             _follow.value = try { people.followState(ref) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         }
     }
+
+    fun clearMessage() { _message.value = null }
 
     fun toggleFollow() = update { current -> people.setFollowing(ref, !(current?.following ?: false)) }
 
@@ -112,6 +119,18 @@ fun PersonScreen(ref: PersonRef, people: PeopleRepository, onOpen: (CatalogItem)
     val follow by vm.follow.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val followFocus = remember { FocusRequester() }
+    // Follow gets focus on the first visit only. Back from a title, focus goes to the card that
+    // opened it ("rowIndex|itemKey", saved with the page) instead of jumping to Follow or nowhere.
+    var visited by rememberSaveable(ref.key) { mutableStateOf(false) }
+    var lastCard by rememberSaveable(ref.key) { mutableStateOf<String?>(null) }
+    var restoring by remember { mutableStateOf<String?>(if (visited) lastCard else null) }
+    // "Following…" / "Unfollowed" fade out like the other pages' notices
+    LaunchedEffect(message) {
+        if (message != null) {
+            delay(2600)
+            vm.clearMessage()
+        }
+    }
 
     val d = state.data
     when {
@@ -165,10 +184,32 @@ fun PersonScreen(ref: PersonRef, people: PeopleRepository, onOpen: (CatalogItem)
                     }
                 }
                 rows.forEachIndexed { i, row ->
-                    item(key = "row-$i") { PosterRow(row, onItemClick = onOpen) }
+                    item(key = "row-$i") {
+                        PosterRow(
+                            row,
+                            onItemClick = onOpen,
+                            onItemFocused = { lastCard = "$i|${it.key}" },
+                            restoreKey = restoring?.takeIf { it.startsWith("$i|") }?.substringAfter('|'),
+                            onRestored = { restoring = null },
+                        )
+                    }
                 }
             }
-            LaunchedEffect(ref) { runCatching { followFocus.requestFocus() } }
+            LaunchedEffect(ref) {
+                if (!visited) {
+                    visited = true
+                    withFrameNanos { } // the header is a lazy item: let it attach first
+                    runCatching { followFocus.requestFocus() }
+                } else {
+                    // The saved card focuses itself (PosterRow restoreKey). If it is not on screen,
+                    // fall back to Follow when that is composed rather than leaving nothing focused.
+                    repeat(5) { withFrameNanos { } }
+                    if (restoring != null || lastCard == null) {
+                        restoring = null
+                        runCatching { followFocus.requestFocus() }
+                    }
+                }
+            }
         }
     }
 }

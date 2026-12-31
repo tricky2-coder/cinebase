@@ -10,11 +10,14 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 class ApiClientRefreshTest {
@@ -98,6 +101,82 @@ class ApiClientRefreshTest {
         assertTrue(expired)
         assertNull(tokens.accessToken)
         assertNull(tokens.refreshToken)
+    }
+
+    @Test
+    fun `refresh that fails for now keeps the session and surfaces a network error`() = runBlocking {
+        val tokens = InMemoryTokenStorage("old-access", "1.old-refresh")
+        var expired = false
+        dispatch { req ->
+            if (req.path == "/api/v1/auth/refresh") { refreshCalls.incrementAndGet(); MockResponse().setResponseCode(503) }
+            else unauthorized
+        }
+        val api = CineApi(ApiClient(server.url("/").toString(), tokens, onSessionExpired = { expired = true }))
+
+        try {
+            api.profiles()
+            fail("expected IOException")
+        } catch (e: ApiException) {
+            fail("a temporary refresh failure must not reach callers as HTTP ${e.status}")
+        } catch (e: IOException) {
+            // expected: looks like being offline, not like being signed out
+        }
+        assertEquals("retried once", 2, refreshCalls.get())
+        assertFalse(expired)
+        assertEquals("old-access", tokens.accessToken)
+        assertEquals("1.old-refresh", tokens.refreshToken)
+    }
+
+    @Test
+    fun `failed refresh is retried once with the same refresh token`() = runBlocking {
+        val tokens = InMemoryTokenStorage("old-access", "1.old-refresh")
+        val sentBodies = Collections.synchronizedList(mutableListOf<String>())
+        dispatch { req ->
+            when (req.path) {
+                "/api/v1/auth/refresh" -> {
+                    sentBodies += req.body.readUtf8()
+                    // First reply lost (server already rotated); the old token is still accepted for 30 s
+                    if (refreshCalls.incrementAndGet() == 1) MockResponse().setResponseCode(502)
+                    else MockResponse().setBody("""{"accessToken":"new-access","refreshToken":"1.new-refresh"}""")
+                }
+                else -> if (req.getHeader("Authorization") == "Bearer new-access") profilesOk() else unauthorized
+            }
+        }
+        val api = CineApi(ApiClient(server.url("/").toString(), tokens))
+
+        val result: ProfilesResponse = api.profiles()
+
+        assertEquals(1, result.profiles.size)
+        assertEquals(2, refreshCalls.get())
+        assertTrue(sentBodies.all { it.contains("1.old-refresh") })
+        assertEquals("1.new-refresh", tokens.refreshToken)
+    }
+
+    @Test
+    fun `rate-limited refresh is not retried and keeps the tokens`() = runBlocking {
+        val tokens = InMemoryTokenStorage("old-access", "1.old-refresh")
+        dispatch { req ->
+            if (req.path == "/api/v1/auth/refresh") { refreshCalls.incrementAndGet(); MockResponse().setResponseCode(429) }
+            else unauthorized
+        }
+        val api = CineApi(ApiClient(server.url("/").toString(), tokens))
+
+        try {
+            api.profiles()
+            fail("expected IOException")
+        } catch (e: ApiException) {
+            fail("a temporary refresh failure must not reach callers as HTTP ${e.status}")
+        } catch (e: IOException) {
+            // expected
+        }
+        assertEquals(1, refreshCalls.get())
+        assertEquals("1.old-refresh", tokens.refreshToken)
+    }
+
+    @Test
+    fun `media client has no overall deadline`() {
+        val client = ApiClient(server.url("/").toString(), InMemoryTokenStorage())
+        assertEquals(0, client.mediaHttpClient.callTimeoutMillis)
     }
 
     @Test

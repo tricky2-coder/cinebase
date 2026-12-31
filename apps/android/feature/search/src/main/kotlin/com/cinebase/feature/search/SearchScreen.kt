@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -38,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -55,10 +57,10 @@ import com.cinebase.core.ui.CatalogGrid
 import com.cinebase.core.ui.LoadingView
 import com.cinebase.core.ui.userMessage
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -75,30 +77,44 @@ data class SearchUiState(
 class SearchViewModel(private val catalog: CatalogRepository) : ViewModel() {
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
+    private var job: Job? = null
+    // The text the results on screen (or the request in flight) are for
+    private var searched: String? = null
 
     init {
         // Search as you type, 400 ms after the last key (remote typing is slow; voice is instant)
         viewModelScope.launch {
-            _state.map { it.query.trim() }.distinctUntilChanged().debounce(400).collectLatest { q ->
-                if (q.length < 2) {
-                    _state.value = _state.value.copy(results = emptyList(), loading = false, error = null)
-                    return@collectLatest
-                }
-                _state.value = _state.value.copy(loading = true, error = null)
-                // Fetch first, then copy the *current* state: the user may have kept typing
-                try {
-                    val results = withContext(Dispatchers.IO) { catalog.search(q).all }
-                    _state.value = _state.value.copy(results = results, loading = false)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    _state.value = _state.value.copy(loading = false, error = e)
-                }
+            _state.map { it.query.trim() }.distinctUntilChanged().debounce(400).collect { q ->
+                if (q != searched) search(q) // skip text the Search key has just run
             }
         }
     }
 
     fun setQuery(q: String) { _state.value = _state.value.copy(query = q.take(200)) }
+
+    /** Keyboard Search key / Retry: run the current text now, even if it was searched already. */
+    fun submit() = search(_state.value.query.trim())
+
+    private fun search(q: String) {
+        job?.cancel()
+        searched = q
+        if (q.length < 2) {
+            _state.value = _state.value.copy(results = emptyList(), loading = false, error = null)
+            return
+        }
+        _state.value = _state.value.copy(loading = true, error = null)
+        job = viewModelScope.launch {
+            // Fetch first, then copy the *current* state: the user may have kept typing
+            try {
+                val results = withContext(Dispatchers.IO) { catalog.search(q).all }
+                _state.value = _state.value.copy(results = results, loading = false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.value = _state.value.copy(loading = false, error = e)
+            }
+        }
+    }
 }
 
 @Composable
@@ -107,6 +123,10 @@ fun SearchScreen(catalog: CatalogRepository, onOpen: (CatalogItem) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     var voiceUnavailable by rememberSaveable { mutableStateOf(false) }
     val field = remember { FocusRequester() }
+    // Fire TV has no speech recognizer for apps (its mic goes to Alexa): hide a button that can't work.
+    // (Android 11+ needs the <queries> entry for RecognitionService in the app manifest to see one.)
+    val context = LocalContext.current
+    val canVoice = remember { runCatching { SpeechRecognizer.isRecognitionAvailable(context) }.getOrDefault(false) }
 
     // Android TV voice search (the remote's mic or the on-screen button)
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -136,7 +156,7 @@ fun SearchScreen(catalog: CatalogRepository, onOpen: (CatalogItem) -> Unit) {
                 textStyle = MaterialTheme.typography.headlineSmall.copy(color = CineColors.OnBackground),
                 cursorBrush = SolidColor(CineColors.OnBackground),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { vm.setQuery(state.query) }),
+                keyboardActions = KeyboardActions(onSearch = { vm.submit() }),
                 decorationBox = { inner ->
                     if (state.query.isEmpty()) Text("Titles, people, genres…", color = CineColors.Muted, style = MaterialTheme.typography.headlineSmall)
                     inner()
@@ -149,7 +169,7 @@ fun SearchScreen(catalog: CatalogRepository, onOpen: (CatalogItem) -> Unit) {
                     .border(BorderStroke(2.dp, if (focused) CineColors.Focus else CineColors.SurfaceRaised), RoundedCornerShape(8.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             )
-            Button(onClick = ::startVoice) { Text("🎤 Voice") }
+            if (canVoice) Button(onClick = ::startVoice) { Text("🎤 Voice") }
         }
         if (voiceUnavailable) {
             Text("Voice search isn't available on this device.", color = CineColors.Muted, modifier = Modifier.padding(start = 48.dp, top = 8.dp))
@@ -157,7 +177,15 @@ fun SearchScreen(catalog: CatalogRepository, onOpen: (CatalogItem) -> Unit) {
 
         when {
             state.loading && state.results.isEmpty() -> LoadingView(message = "Searching…")
-            state.error != null && state.results.isEmpty() -> Text(state.error!!.userMessage(), modifier = Modifier.padding(48.dp))
+            // No ErrorView here: its Retry grabs focus, which would pull it out of the text field mid-typing
+            state.error != null && state.results.isEmpty() -> Row(
+                Modifier.padding(48.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(state.error!!.userMessage())
+                Button(onClick = vm::submit) { Text("Retry") }
+            }
             state.query.trim().length >= 2 && state.results.isEmpty() && !state.loading ->
                 Text("No results for “${state.query.trim()}”.", color = CineColors.Muted, modifier = Modifier.padding(48.dp))
             else -> CatalogGrid(state.results, onOpen)

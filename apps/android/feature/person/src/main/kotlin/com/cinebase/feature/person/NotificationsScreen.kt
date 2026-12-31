@@ -16,15 +16,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
@@ -40,26 +40,60 @@ import com.cinebase.core.ui.LoadingView
 import com.cinebase.core.ui.RemoteImage
 import com.cinebase.core.ui.userMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** New releases from followed people. Opening one marks it read and opens the title. */
-@Composable
-fun NotificationsScreen(people: PeopleRepository, onOpenTitle: (TitleRef) -> Unit) {
-    var state by remember { mutableStateOf<Loadable<List<PersonNotification>>>(Loadable.loading()) }
-    var attempt by remember { mutableStateOf(0) }
-    val scope = rememberCoroutineScope()
+/**
+ * The list lives here, not in the screen, so it survives opening a title and coming back, and a
+ * mark-read call is not cancelled when the screen leaves composition.
+ */
+class NotificationsViewModel(private val people: PeopleRepository) : ViewModel() {
+    private val _state = MutableStateFlow<Loadable<List<PersonNotification>>>(Loadable.loading())
+    val state: StateFlow<Loadable<List<PersonNotification>>> = _state.asStateFlow()
+    private var job: Job? = null
 
-    LaunchedEffect(attempt) {
-        state = Loadable.loading(state.data)
-        state = try {
-            // Each visit also asks the server to look for new releases
-            Loadable(data = people.notifications(sync = true).notifications)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Loadable(data = state.data, error = e)
+    /** Each visit also asks the server to look for new releases (the old list stays on screen meanwhile). */
+    fun load() {
+        job?.cancel()
+        job = viewModelScope.launch {
+            _state.value = Loadable.loading(_state.value.data)
+            _state.value = try {
+                Loadable(data = people.notifications(sync = true).notifications)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Loadable(data = _state.value.data, error = e)
+            }
         }
     }
+
+    /** Shown as read at once; the server call runs in the background. */
+    fun markRead(id: Int) {
+        update { if (it.id == id) it.copy(isRead = true) else it }
+        viewModelScope.launch { runCatching { people.markRead(id) } }
+    }
+
+    fun markAllRead() {
+        viewModelScope.launch {
+            runCatching { people.markAllRead() }
+            update { it.copy(isRead = true) }
+        }
+    }
+
+    private fun update(change: (PersonNotification) -> PersonNotification) {
+        _state.value = _state.value.copy(data = _state.value.data?.map(change))
+    }
+}
+
+/** New releases from followed people. Opening one opens the title and marks it read. */
+@Composable
+fun NotificationsScreen(people: PeopleRepository, onOpenTitle: (TitleRef) -> Unit) {
+    val vm = viewModel { NotificationsViewModel(people) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { vm.load() }
 
     Column(Modifier.fillMaxSize().background(CineColors.Background).padding(top = 32.dp)) {
         Row(
@@ -69,18 +103,13 @@ fun NotificationsScreen(people: PeopleRepository, onOpenTitle: (TitleRef) -> Uni
         ) {
             Text("Notifications", style = MaterialTheme.typography.headlineMedium)
             if (state.data?.any { !it.isRead } == true) {
-                OutlinedButton(onClick = {
-                    scope.launch {
-                        runCatching { people.markAllRead() }
-                        state = state.copy(data = state.data?.map { it.copy(isRead = true) })
-                    }
-                }) { Text("Mark all read") }
+                OutlinedButton(onClick = vm::markAllRead) { Text("Mark all read") }
             }
         }
         val items = state.data
         when {
             items == null && state.loading -> LoadingView(message = "Checking for new releases…")
-            items == null -> ErrorView(state.error?.userMessage() ?: "Couldn't load notifications.", onRetry = { attempt++ })
+            items == null -> ErrorView(state.error?.userMessage() ?: "Couldn't load notifications.", onRetry = vm::load)
             items.isEmpty() -> Text(
                 "No new releases yet. Follow actors and voice actors from their pages (open someone in a title's cast) to be told when they have something new.",
                 color = CineColors.Muted,
@@ -94,13 +123,10 @@ fun NotificationsScreen(people: PeopleRepository, onOpenTitle: (TitleRef) -> Uni
                     ListItem(
                         selected = false,
                         onClick = {
-                            scope.launch {
-                                if (!n.isRead) {
-                                    runCatching { people.markRead(n.id) }
-                                    state = state.copy(data = state.data?.map { if (it.id == n.id) it.copy(isRead = true) else it })
-                                }
-                                n.titleRef?.let(onOpenTitle)
-                            }
+                            // Open straight away; don't wait for the mark-read round trip. A second
+                            // OK while the page opens is dropped by the app's navigation guard.
+                            n.titleRef?.let(onOpenTitle)
+                            if (!n.isRead) vm.markRead(n.id)
                         },
                         headlineContent = {
                             Text(n.workTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)

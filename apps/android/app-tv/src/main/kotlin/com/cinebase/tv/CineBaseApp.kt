@@ -1,5 +1,6 @@
 package com.cinebase.tv
 
+import android.app.ActivityManager
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -38,7 +39,12 @@ class AppContainer(app: Application) {
     // SessionRepository needs the client and the client reports expiry to the session; break the
     // cycle with a late-bound callback.
     private var sessionRef: SessionRepository? = null
-    val apiClient = ApiClient(baseUrl, tokens, onSessionExpired = { sessionRef?.onSessionExpired() })
+    val apiClient = ApiClient(
+        baseUrl,
+        tokens,
+        onSessionExpired = { sessionRef?.onSessionExpired() },
+        httpCacheDir = app.cacheDir.resolve("http"),
+    )
     val api = CineApi(apiClient)
 
     /** Outlives screens, so "save progress on exit" finishes after the player closes. */
@@ -48,7 +54,7 @@ class AppContainer(app: Application) {
     val catalog = CatalogRepository(api, db.snapshots())
     val progress = ProgressSync(api, db.pendingProgress(), appScope)
     val people = PeopleRepository(api)
-    val session = SessionRepository(api, tokens, db.snapshots(), prefs, library, progress, people).also { sessionRef = it }
+    val session = SessionRepository(api, tokens, db.snapshots(), prefs, library, progress, people, scope = appScope).also { sessionRef = it }
 
     fun resolve(pathOrUrl: String?): String? = apiClient.resolve(pathOrUrl)
 
@@ -84,12 +90,23 @@ class CineBaseApp : Application(), ImageLoaderFactory {
         container = AppContainer(this)
     }
 
-    /** Coil tuned for TV sticks: 25% of the app's memory for decoded bitmaps, 250 MB on disk, SVG avatars. */
+    /**
+     * Coil tuned for TV sticks: decoded bitmaps get 25% of the app's memory (15% on low-RAM sticks,
+     * where the player's buffers need the room), 100 MB on disk (8 GB sticks fill up fast), SVG avatars.
+     */
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .okHttpClient { container.apiClient.mediaHttpClient }
-        .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
-        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(250L * 1024 * 1024).build() }
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (isLowRam()) 0.15 else 0.25).build() }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("images")).maxSizeBytes(100L * 1024 * 1024).build() }
         .components { add(SvgDecoder.Factory()) }
         .crossfade(false)
         .build()
+
+    // Most Fire TV sticks have 1-1.5 GB but don't set isLowRamDevice, so check total RAM too
+    private fun isLowRam(): Boolean {
+        val am = getSystemService(ActivityManager::class.java) ?: return true
+        if (am.isLowRamDevice) return true
+        val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        return info.totalMem <= 1_700L * 1024 * 1024
+    }
 }

@@ -47,8 +47,11 @@ import com.cinebase.core.model.CatalogRow
 /** Focus scale/border shared by every card: GPU-only (graphicsLayer) inside tv-material. */
 private val CardShape = RoundedCornerShape(8.dp)
 
+/** How much a focused card or tile grows, everywhere (Home rows, provider tiles, grids, cast). 1 with Reduce motion. */
+const val CardFocusScale = 1.05f
+
 @Composable
-fun cardScale() = CardDefaults.scale(focusedScale = if (ReduceMotion.current) 1f else 1.04f)
+fun cardScale() = CardDefaults.scale(focusedScale = if (ReduceMotion.current) 1f else CardFocusScale)
 
 @Composable
 fun cardBorder() = CardDefaults.border(
@@ -187,13 +190,17 @@ fun PosterRow(
 
 val ReduceMotion = compositionLocalOf { false }
 
-/** Persist the selected card alongside the grid's saved viewport across detail navigation. */
+/**
+ * Persist the selected card alongside the grid's saved viewport across detail navigation.
+ * [footer] spans the full width under the last row (e.g. "couldn't load more" + Retry).
+ */
 @Composable
 fun CatalogGrid(
     items: List<CatalogItem>,
     onOpen: (CatalogItem) -> Unit,
     modifier: Modifier = Modifier,
     gridState: LazyGridState = rememberLazyGridState(),
+    footer: (@Composable () -> Unit)? = null,
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     val returning = remember { selected }
@@ -209,11 +216,15 @@ fun CatalogGrid(
             val focus = remember { FocusRequester() }
             if (returning == item.key && selected == returning) {
                 LaunchedEffect(item.key) {
-                    focus.requestFocus()
+                    // If the card isn't attached (any more), skip the restore rather than crash
+                    runCatching { focus.requestFocus() }
                     selected = null
                 }
             }
             PosterCard(item, onClick = { selected = item.key; onOpen(item) }, focusRequester = focus)
+        }
+        if (footer != null) {
+            item(key = "footer", span = { GridItemSpan(maxLineSpan) }) { footer() }
         }
     }
 }

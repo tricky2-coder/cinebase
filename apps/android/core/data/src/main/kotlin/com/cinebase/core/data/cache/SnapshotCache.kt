@@ -58,6 +58,9 @@ interface PendingProgressDao {
     @Upsert
     suspend fun put(row: PendingProgress)
 
+    @Query("SELECT * FROM pending_progress WHERE profileId = :profileId AND mediaKey = :mediaKey")
+    suspend fun get(profileId: Int, mediaKey: String): PendingProgress?
+
     /** Only delete the row we sent; a newer position written meanwhile must survive. */
     @Query("DELETE FROM pending_progress WHERE profileId = :profileId AND mediaKey = :mediaKey AND updatedAt = :updatedAt")
     suspend fun deleteIfUnchanged(profileId: Int, mediaKey: String, updatedAt: Long)
@@ -74,8 +77,11 @@ abstract class CacheDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): CacheDatabase =
             Room.databaseBuilder(context.applicationContext, CacheDatabase::class.java, "cinebase_cache.db")
-                // Snapshots are only a cache and pending progress is at most seconds old:
-                // on a schema change, start over instead of migrating
+                // Only safe while the version never changes: on a version bump this drops BOTH tables,
+                // and pending_progress can hold resume points watched offline days ago that never
+                // reached the server. Snapshots are just a cache and may be dropped.
+                // NOTE: the next schema change must ship a real Migration (.addMigrations) that keeps
+                // pending_progress; don't rely on this fallback for it.
                 .fallbackToDestructiveMigration()
                 .build()
     }

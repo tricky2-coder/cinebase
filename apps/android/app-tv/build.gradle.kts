@@ -44,6 +44,23 @@ android {
     }
 }
 
+// Release builds turn cleartext traffic off, so an http:// server (e.g. the 10.0.2.2 emulator
+// default) would fail on every request. Stop the release build with a clear message instead of
+// shipping that APK. Debug builds are unaffected.
+tasks.configureEach {
+    if (name == "preReleaseBuild") {
+        val url = baseUrl
+        doFirst {
+            if (!url.startsWith("https://", ignoreCase = true)) {
+                throw GradleException(
+                    "cinebase.baseUrl must be an https:// URL for release builds (cleartext is disabled), " +
+                        "but it is \"$url\". Set it in gradle.properties or pass -Pcinebase.baseUrl=https://your-site.example"
+                )
+            }
+        }
+    }
+}
+
 kotlin {
     jvmToolchain(17)
     compilerOptions {

@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeParseException
 
 /**
  * The active profile's watchlist and resume points. Keys are [MediaKey]s computed the same way
@@ -45,12 +48,46 @@ class LibraryRepository(private val api: CineApi) {
         return !wasSaved
     }
 
-    /** Saved resume point, or null if never watched / offline. */
-    suspend fun progress(key: MediaKey): Progress? = try {
-        api.progress(key.type, key.id).progress
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        null
+    /**
+     * The active profile's unsent resume points on this device (wired by [SessionRepository]).
+     * Lets [progress] see the player's last save before it reaches the server.
+     */
+    @Volatile
+    internal var localProgress: (suspend (MediaKey) -> LocalProgress?)? = null
+
+    /**
+     * Saved resume point, or null if never watched / offline. A position saved on this device but
+     * not yet confirmed (just left the player, or offline) wins over an older server copy.
+     */
+    suspend fun progress(key: MediaKey): Progress? {
+        val local = try {
+            localProgress?.invoke(key)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        val server = try {
+            api.progress(key.type, key.id).progress
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        if (local == null) return server
+        if (server == null) return local.progress
+        // Watched further on another device after this one saved: the server copy is newer
+        val serverTime = parseServerTime(server.updatedAt) ?: return local.progress
+        return if (serverTime > local.recordedAt) server else local.progress
+    }
+
+    /** watch_history.updated_at: SQLite "YYYY-MM-DD HH:MM:SS" in UTC (ISO also accepted). Null if unreadable. */
+    private fun parseServerTime(value: String?): Long? {
+        if (value == null || value.length < 19) return null
+        return try {
+            LocalDateTime.parse(value.take(19).replace(' ', 'T')).toInstant(ZoneOffset.UTC).toEpochMilli()
+        } catch (e: DateTimeParseException) {
+            null
+        }
     }
 }

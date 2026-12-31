@@ -6,7 +6,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -15,13 +17,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.tv.material3.Button
 import androidx.tv.material3.FilterChip
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -120,10 +126,32 @@ fun BrowseScreen(catalog: CatalogRepository, kind: BrowseKind, onOpen: (CatalogI
                 }
             }
         }
+        val error = state.error
+        // A later page failed: say so under the grid, with a Retry (it used to just stop)
+        val retryFooter: @Composable () -> Unit = {
+            error?.let { NextPageError(it.userMessage(), onRetry = vm::loadMore) }
+        }
         when {
             state.items.isEmpty() && state.loading -> LoadingView()
-            state.items.isEmpty() && state.error != null -> ErrorView(state.error!!.userMessage(), onRetry = vm::loadMore)
-            else -> CatalogGrid(state.items, onOpen, gridState = grid)
+            state.items.isEmpty() && error != null -> ErrorView(error.userMessage(), onRetry = vm::loadMore)
+            else -> CatalogGrid(state.items, onOpen, gridState = grid, footer = if (error != null) retryFooter else null)
         }
+    }
+}
+
+@Composable
+private fun NextPageError(message: String, onRetry: () -> Unit) {
+    val focusManager = LocalFocusManager.current
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Couldn't load more. $message", color = CineColors.Muted)
+        Button(onClick = {
+            // This footer disappears while the page loads: put focus back on the grid first
+            focusManager.moveFocus(FocusDirection.Up)
+            onRetry()
+        }) { Text("Retry") }
     }
 }

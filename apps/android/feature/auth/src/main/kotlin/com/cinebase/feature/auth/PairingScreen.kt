@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -26,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
@@ -41,11 +41,11 @@ import com.cinebase.core.ui.userMessage
 fun PairingScreen(session: SessionRepository, onUsePassword: () -> Unit) {
     val vm = viewModel { PairingViewModel(session) }
     val state by vm.state.collectAsStateWithLifecycle()
-    // Poll only while this screen is showing. (Re)start on every visit: the ViewModel outlives a
-    // sign-out, so its old code would be stale.
-    DisposableEffect(Unit) {
+    // Poll only while this screen is showing and the app is in the foreground (the Home button or
+    // another app stops it). start() keeps a still-valid code, else gets a new one.
+    LifecycleStartEffect(vm) {
         vm.start()
-        onDispose { vm.stop() }
+        onStopOrDispose { vm.stop() }
     }
     val code = state.code
 
@@ -62,7 +62,7 @@ fun PairingScreen(session: SessionRepository, onUsePassword: () -> Unit) {
                 }
                 state.error?.let { err ->
                     Text(if ((err as? com.cinebase.core.network.ApiException)?.status == 401) "The server requires access before pairing." else err.userMessage(), color = Color(0xffff9198), maxLines = 2)
-                    Button(onClick = vm::start) { Text("Get a new code") }
+                    Button(onClick = vm::refresh) { Text("Get a new code") }
                 }
                 OutlinedButton(onClick = onUsePassword, modifier = Modifier.focusRequester(password)) {
                     Text("Use username and password")
@@ -81,5 +81,5 @@ fun PairingScreen(session: SessionRepository, onUsePassword: () -> Unit) {
             }
         }
     }
-    LaunchedEffect(Unit) { password.requestFocus() }
+    LaunchedEffect(Unit) { runCatching { password.requestFocus() } }
 }

@@ -64,6 +64,20 @@ internal class ShelfPivot(private val fraction: Float) : BringIntoViewSpec {
     }
 }
 
+/**
+ * Stable lazy-list keys: [base] of each entry, with a counter added only to repeats, so keys stay
+ * unique without depending on position.
+ */
+internal fun <T> uniqueKeys(entries: List<T>, base: (T) -> String): List<String> {
+    val seen = HashMap<String, Int>()
+    return entries.map { entry ->
+        val key = base(entry)
+        val n = (seen[key] ?: 0) + 1
+        seen[key] = n
+        if (n == 1) key else "$key#$n"
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TvHome(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPlay: (PlayRequest) -> Unit,
@@ -98,6 +112,7 @@ internal fun TvHome(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
                 else row
             }
     }
+    val rowKeys = remember(rows) { uniqueKeys(rows) { "row:${it.name}" } }
     val slides = remember(data) {
         val weekly = data.rows.firstOrNull { it.name == "Trending This Week" }?.items.orEmpty()
         (weekly + data.hero + data.rows.flatMap { it.items }).filter { it.ref != null }
@@ -125,7 +140,8 @@ internal fun TvHome(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
         scope.launch {
             list.scrollToItem(0)
             withFrameNanos { }
-            playFocus.requestFocus()
+            // If the hero's Play isn't attached (yet), skip rather than crash
+            runCatching { playFocus.requestFocus() }
         }
     }
     LaunchedEffect(Unit) {
@@ -272,7 +288,7 @@ internal fun TvHome(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
                                 val focus = remember { FocusRequester() }
                                 var selected by remember { mutableStateOf(false) }
                                 val shape = RoundedCornerShape(14.dp)
-                                val zoom by animateFloatAsState(if (selected && !reduced) 1.065f else 1f,
+                                val zoom by animateFloatAsState(if (selected && !reduced) CardFocusScale else 1f,
                                     tween(if (reduced) 0 else 165), label = "provider")
                                 Column(Modifier.width(74.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Box(Modifier.size(66.dp).focusRequester(focus)
@@ -294,7 +310,9 @@ internal fun TvHome(container: AppContainer, onOpen: (CatalogItem) -> Unit, onPl
                         }
                     }
                 }
-                itemsIndexed(rows, key = { i, r -> "${r.name}#$i" }) { index, row ->
+                // Key rows by name, not position: a personal row appearing or leaving above must not
+                // rebuild (and unfocus) every row below it.
+                itemsIndexed(rows, key = { i, _ -> rowKeys[i] }) { index, row ->
                     ShelfViewport(list, index + 1, Modifier.height(shelfHeight)) {
                         HomeShelf(container, row, shelfHeight, if (restoreRow == row.name) returning else null, { returning = null; vm.onRestored() },
                             onBackdrop = { browseArt.value = it },
@@ -488,18 +506,21 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
                     container.catalog.cachedTitle(ref)?.item?.backdropUrl
                 }
             } else next.posterUrl
-            val url = Images.backdrop(path) ?: return@collectLatest
+            // Same URL as the card itself draws, so this warms the right cache entry
+            val url = (if (resume) Images.backdrop(path) else Images.poster(path)) ?: return@collectLatest
             context.imageLoader.execute(ImageRequest.Builder(context).data(url)
                 .size(imageWidth, imageHeight).scale(coil.size.Scale.FILL).build())
         }
     }
     val target = remember { FocusRequester() }
     val selected = row.items.indexOfFirst { it.key == restore }
+    val itemKeys = remember(row.items) { uniqueKeys(row.items) { it.ref?.key ?: it.href ?: it.key } }
     LaunchedEffect(restore) {
         if (selected >= 0) {
             if (state.layoutInfo.visibleItemsInfo.none { it.index == selected }) state.scrollToItem(selected)
             withFrameNanos { }
-            target.requestFocus()
+            // The card may not be attached yet (row still settling): skip rather than crash
+            runCatching { target.requestFocus() }
             restored()
         }
     }
@@ -507,7 +528,8 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
     LazyRow(Modifier.fillMaxWidth().onFocusChanged { rowActive.value = it.hasFocus }.focusGroup(),
         state = state, contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        itemsIndexed(row.items) { i, item ->
+        // Keyed by title, so a card keeps its state (and focus) when the row's contents shift
+        itemsIndexed(row.items, key = { i, _ -> itemKeys[i] }) { i, item ->
             val interaction = remember { MutableInteractionSource() }
             val hovered by interaction.collectIsHoveredAsState()
             var hasFocus by remember { mutableStateOf(false) }
@@ -614,7 +636,8 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
                         .focusRequester(cardFocus).onFocusChanged { hasFocus = it.isFocused; if (hasFocus) onFocus(item, cardFocus) }
                         .clickable(interactionSource = interaction, indication = null) { onOpen(item) }
                         .graphicsLayer {
-                            val scale = if (reduced || resume) 1f else 1f + focusMotion.value * .022f
+                            // Same zoom as every other card in the app (Continue Watching included)
+                            val scale = if (reduced) 1f else 1f + focusMotion.value * (CardFocusScale - 1f)
                             scaleX = scale
                             scaleY = scale
                             shape = cardShape
@@ -633,11 +656,12 @@ internal fun HomeShelf(container: AppContainer, row: CatalogRow, shelfHeight: Dp
                     ) {
                         // Measure the artwork once. Animate the viewport, never the image or text layout.
                         Box(Modifier.requiredSize(landscapeWidth, cardHeight), contentAlignment = Alignment.Center) {
+                            // Posters at poster size (w342) like every other screen; w780 only for landscape art
                             val image = remember(art, resume) {
-                                if (resume) Images.backdrop(art.landscapeUrl()) else Images.backdrop(item.posterUrl)
+                                if (resume) Images.backdrop(art.landscapeUrl()) else Images.poster(item.posterUrl)
                             }
                             val model = remember(image, item, imageWidth, imageHeight) {
-                                val fallback = if (resume) Images.backdrop(item.posterUrl) else Images.hero(item.backdropUrl)
+                                val fallback = if (resume) Images.poster(item.posterUrl) else Images.hero(item.backdropUrl)
                                 ImageRequest.Builder(context).data(image ?: fallback)
                                     .size(imageWidth, imageHeight).crossfade(false).build()
                             }

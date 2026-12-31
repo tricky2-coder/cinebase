@@ -141,7 +141,7 @@
 
   // Kari splits some HLS masters into their video variants (Bingr does, for Kari's own player, which adds the sound
   // from manifestUrl). Played alone such a variant has no sound at all, so a source that names its master is played
-  // from the master, through the same proxy (Kari's /api/proxy takes the address in ?url=). Found 1 Jan 2027.
+  // from the master, through the same proxy (Kari's /api/proxy takes the address in ?url=). Found 31 Dec 2026.
   function withMaster(s) {
     const master = String(s?.manifestUrl || '').trim();
     if (!master || master === s.url || !/^https?:\/\//i.test(master) || /[\r\n\0]/.test(master) || s.type === 'mp4' || s.type === 'dash') return s;

@@ -490,6 +490,17 @@
       }
     }
 
+    // ArtPlayer empties its notice on every resize, and it resizes once the video's size is known (video:loadedmetadata):
+    // a notice given before that was gone at once (the CAM notice, said when hls.js reads the sound tracks). It waits.
+    function noticeAfterSize(art, text) {
+      if (!art?.notice || art.isDestroy) return;
+      if (art.video?.readyState >= 1) {
+        art.notice.show = text;
+        return;
+      }
+      art.once('video:loadedmetadata', () => setTimeout(() => { if (!art.isDestroy) art.notice.show = text; }, 0));
+    }
+
     // How long what is playing should be, in seconds: the episode's own runtime when known, else the title's
     function expectedSeconds() {
       const ep = cfg.isSeries ? window.cbEpisodes?.cached?.(state.s)?.find?.(x => x.n === state.e) : null;
@@ -684,7 +695,7 @@
           });
 
           // A finished playlist much shorter than the title is not the title: a provider's notice video (Cno's 5-minute
-          // /assets/notice-…, 1 Jan 2027) or a warning clip. On with the next stream, as with one that doesn't play.
+          // /assets/notice-…, 31 Dec 2026) or a warning clip. On with the next stream, as with one that doesn't play.
           if (film || cfg.anime) hls.once(window.Hls.Events.LEVEL_LOADED, (_, data) => {
             const total = Number(data?.details?.totalduration) || 0;
             if (!data?.details?.endList || !total) return;
@@ -695,7 +706,7 @@
             if (art.notice) art.notice.show = 'That stream is only a short clip. Trying another…';
             goOn(new Error('Short clip'));
           });
-          // A stream without sound: some providers hand over only the video part of a playlist (Bingr, 1 Jan 2027).
+          // A stream without sound: some providers hand over only the video part of a playlist (Bingr, 31 Dec 2026).
           // With another source the film goes on there, as with one that doesn't play; without, it plays on and says so.
           if (film) hls.on(window.Hls.Events.BUFFER_CODECS, (_, tracks) => {
             if (!tracks?.video || tracks.audio || tracks.audiovideo) return;
@@ -708,7 +719,7 @@
                 if (art.notice) art.notice.show = 'That stream has no sound. Trying another…';
                 try { hls.destroy(); } catch {}
                 onFatalError(new Error('No sound'));
-              } else if (art.notice) art.notice.show = 'This stream has no sound. Try another server.';
+              } else noticeAfterSize(art, 'This stream has no sound. Try another server.');
             }, 300);
           });
           hls.on(window.Hls.Events.ERROR, (_, errData) => {
@@ -1050,7 +1061,7 @@
         }
       }
       // No language chosen yet: the browser's own, then English, before what a provider marks default (Miruro marks
-      // Chinese for some anime, 1 Jan 2027)
+      // Chinese for some anime, 31 Dec 2026)
       const browserLang = typeof navigator !== 'undefined' ? String(navigator.language || '').slice(0, 2).toLowerCase() : '';
       for (const want of [browserLang, 'en']) {
         const hit = want && tracks.find(t => String(t.code || '').toLowerCase() === want || languageCode(t.label) === want);
@@ -3711,7 +3722,7 @@
           links.push(source);
         }
       }
-      const say = text => { if (art && !signal.aborted) art.notice.show = text; };
+      const say = text => { if (art && !signal.aborted) noticeAfterSize(art, text); };
       // Sources of an unreliable or not working provider go after the others (server-picks.js: the server's
       // counts and this browser's, e.g. a reported fake). Among good ones language and quality decide, as before.
       const sourceBadness = s => { const t = serverPicks?.tierOf(s?.resolver); return t === 'not-working' ? 2 : t === 'unreliable' ? 1 : 0; };

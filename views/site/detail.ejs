@@ -6,6 +6,8 @@
   const art = item.backdrop_url || item.poster_url;
   const genres = facts.genres.filter(g => g.name);
 %>
+<%# The page's main landmark. A plain wrapper rather than <main>: cinejoy.js picks the page colour from `main [data-ambient]`, and title pages keep their current colour. %>
+<div role="main">
 <section class="t-hero"<% if (art) { %> data-ambient="<%= art %>"<% } %><% if (item.art_color) { %> data-art="<%= item.art_color %>"<% } %>>
   <div class="t-art<%= item.backdrop_url ? '' : ' is-poster' %>" style="--h:<%= (item.id * 47) % 360 %>" aria-hidden="true"><% if (art) { %><img src="<%= art %>"<% if (art.includes('/t/p/w1280/')) { %> srcset="<%= art.replace('/w1280/', '/w780/') %> 780w, <%= art %> 1280w, <%= art.replace('/w1280/', '/w1920_and_h1080_multi_faces/') %> 1920w" sizes="(orientation: portrait) and (max-resolution: 2.49dppx) 75vh, 100vw"<% } %> alt="" decoding="async" fetchpriority="high"><% } %></div>
   <div class="t-main">
@@ -156,5 +158,6 @@
   <%- include('_track', { items, bare: false }) %>
 </section>
 <% } }) %>
+</div>
 </div>
 <%- include('_foot') %>

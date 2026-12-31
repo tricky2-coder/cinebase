@@ -56,6 +56,34 @@ Lab timings, one run per pass, milliseconds. Cold = cache cleared. LCP is the la
 
 Loopback timings with a sample catalog do not predict Vercel, TMDB or Oracle behaviour.
 
+### Run 4 — restored branch audit and accessibility fixes (2026-12-31)
+
+**Restore checks:**
+- `cinebase.bundle` restored into a new folder. Its SHA-256 matches and `git bundle verify` passes.
+- The branch is `cinebase-website-upgrade`: `4a30d17` → `b8235f3` → `e256183`, all by Absam8.
+- The 179 files match the draft; 17 differ only in line endings.
+
+**On the restored code:**
+
+| Check | Result |
+|---|---|
+| `npm ci` | OK |
+| Unit tests | 24/24 |
+| `preview.cjs --clean --smoke` | 32/32 |
+| Card checks | 30/30 |
+| `tools/shoot.cjs`, 12 pages × desktop and mobile | 0 script errors, 0 failed requests, CLS 0, no overflow, warm LCP 92–424 ms |
+| In the browser | Typo search, My List add and remove, saved progress, private viewing (`stored:false`), and stats all work |
+
+**After the accessibility fixes:** unit tests 24/24, smoke 32/32, card checks 30/30, no control under 24 px and one main landmark on 8 pages. Only the intended sizes changed.
+
+**Not run:**
+- `/watch` and playback (Kari is restricted on this laptop; that work is Codex's).
+- Live TMDB (no key).
+- Lighthouse.
+- Real devices.
+
+Full report: `CLAUDE_AUDIT_2026-12-31.md` in the handoff folder.
+
 ### Run 3 — local Kari connectivity (2026-12-30, stopped on request)
 
 - Go 1.27.5 installed with winget (`C:\Program Files\Go\bin`, not on PATH by default). kari-api/go.mod asks for 1.26.6; it built without changes.

@@ -212,7 +212,7 @@ K07–K23 remain Blocked: they need real playback through Kari, which was offlin
 - [ ] F16 — Quality changes — Blocked: player, needs Kari
 - [ ] F17 — Subtitle selection — Blocked: player, needs Kari
 - [x] F18 — Watch parties — smoke party start, sync and end pass; party.js unchanged
-- [ ] F19 — Contrast and assistive technology — In progress: hero/header contrast improved (A03, A09) and hero has slide labels, current dot, pause control and arrow keys; phone titles over very bright art still about 4:1
+- [ ] F19 — Contrast and assistive technology — In progress: hero/header contrast improved (A03, A09) and hero has slide labels, current dot, pause control and arrow keys; phone titles over very bright art still about 4:1. 2026-12-31: title pages have a main landmark, and the hero dots, "See all" links and Settings recommendation links are now 24 px targets (no control under 24 px on 8 audited pages). Not checked with a real screen reader
 - [ ] F20 — Evaluate installable PWA — Deferred to G11
 
 ## D — Profiles and personalization

@@ -355,13 +355,14 @@ body:has(#hero, .t-hero) .cj-hdr::before { opacity: 1; }
 .slide-body .sbtn-play:hover { transform: scale(1.05); }
 .slide-body .sbtn-play:active { transform: scale(.95); }
 
-.dots { position: absolute; z-index: 3; right: var(--pad); left: auto; bottom: 122px; display: flex; align-items: center; gap: 2px; }
-.dots [data-i], .dots [data-i].on { position: relative; width: auto; height: 24px; padding: 0 3px; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.dots { position: absolute; z-index: 3; right: var(--pad); left: auto; bottom: 122px; display: flex; align-items: center; gap: 0; }
+/* Each dot is a 24px target (WCAG 2.5.8); the visible dot stays 8px */
+.dots [data-i], .dots [data-i].on { position: relative; width: auto; height: 24px; padding: 0 8px; background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .dots [data-i]::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 99px; background: rgb(255 255 255 / .5); box-shadow: 0 0 0 1px rgb(0 0 0 / .14); transition: width .45s var(--ease), background .2s ease; }
 .dots [data-i]:hover::before { background: rgb(255 255 255 / .78); }
 .dots [data-i].on::before { width: 32px; background: rgb(255 255 255 / .34); }
 /* The bar filling up is the slideshow's clock: cards.js moves on when it ends */
-.dots [data-i].on::after { content: ''; position: absolute; left: 3px; top: 8px; width: 32px; height: 8px; border-radius: 99px; background: var(--cj-cta-bg); transform-origin: left; animation: dotFill 8s linear forwards; }
+.dots [data-i].on::after { content: ''; position: absolute; left: 8px; top: 8px; width: 32px; height: 8px; border-radius: 99px; background: var(--cj-cta-bg); transform-origin: left; animation: dotFill 8s linear forwards; }
 /* Held by the pause button, while off screen, in a background tab, or while you point at or tab through it */
 :is(.is-paused, .is-held, .is-away) .dots [data-i].on::after, .hero:has(.slide-body :hover, .dots:hover, :focus-visible) .dots [data-i].on::after { animation-play-state: paused; }
 @keyframes dotFill { from { transform: scaleX(0); } } /* a transform, so phones do no work for it */
@@ -395,7 +396,7 @@ html[data-cj-theme]:not([data-cj-theme="default"]) .row-head .drop-btn { color: 
 .row-head a.cj-row-link:hover { color: #fff; }
 .cj-row-link .ic { opacity: .5; transition: transform .2s var(--ease), opacity .2s ease; }
 .cj-row-link:hover .ic { opacity: 1; transform: translateX(3px); }
-.row-head .cj-see-all { flex: none; font-size: 14px; font-weight: 500; color: var(--cj-muted); }
+.row-head .cj-see-all { flex: none; display: inline-flex; align-items: center; min-height: 24px; font-size: 14px; font-weight: 500; color: var(--cj-muted); }
 .row-head .cj-see-all:hover { color: #fff; }
 @media (hover: hover) {
   .row .cj-see-all { opacity: 0; transition: opacity .2s ease, color .16s ease; }
@@ -973,8 +974,8 @@ html.cb-sheet-open { overflow: hidden; }
   .card-p { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .row-retry .pill, .row-empty a { min-height: 44px; display: inline-flex; align-items: center; }
   .dots { margin-bottom: -10px; }
-  .dots [data-i], .dots [data-i].on { height: 44px; padding: 0 5px; }
-  .dots [data-i].on::after { left: 5px; top: 18px; }
+  .dots [data-i], .dots [data-i].on { height: 44px; padding: 0 8px; }
+  .dots [data-i].on::after { left: 8px; top: 18px; }
   .hero-pause { width: 30px; height: 30px; margin-right: 4px; }
   .hero-pause::after { content: ''; position: absolute; inset: -7px; } /* a 44px target for a finger */
 }

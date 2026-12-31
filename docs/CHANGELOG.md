@@ -65,6 +65,23 @@ The included website snapshot has unpushed changes from the prior session. The r
 - Limitations: library search cache delays new titles by up to 60 s; in live mode hide-watched leaves the total count unchanged; the AniList query is heavier (staff and next airing episode, cached); Start over depends on the player's resume-key format.
 - Rollback: restore the listed files from the untouched packet copy and delete `services/search.js`.
 
+## Accessibility fixes after review (2026-12-31)
+
+Found in the audit of the restored `cinebase-website-upgrade` branch and approved by the owner.
+
+| Fix | Before | After | Files |
+|---|---|---|---|
+| Title pages get a main landmark | No `<main>` (already in the original) | `<div role="main">` around the hero and body. A wrapper rather than `<main>`, so cinejoy.js keeps picking the page colour as before (`main [data-ambient]`) | views/site/detail.ejs |
+| Hero slide dots | 14 px wide targets (18 px on touch) | 24 px wide. The visible dot is unchanged, and the dots sit 8 px further apart | public/css/cinejoy.css |
+| "See all" links with a mouse | 21 px tall | At least 24 px. Row headers unchanged; touch already had a larger area | public/css/cinejoy.css |
+| Settings › Recommendations title link | 22 px tall (added in the draft) | 24 px. List rows unchanged; long titles still end in "…" | public/css/profile-prefs.css |
+
+- Checked:
+  - Layout before and after at 1440×900 and 390×844: only these sizes moved. The title page's position, height and colour are unchanged.
+  - No control under 24 px, and one main landmark, on 8 pages.
+  - Unit tests 24/24, smoke test 32/32, card checks 30/30.
+- Rollback: revert this commit.
+
 ## New work template
 
 Copy for every stage. Include dates and stable IDs. Keep unverified items open.

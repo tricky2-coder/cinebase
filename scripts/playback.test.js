@@ -145,3 +145,27 @@ test('UHD lookup supplements the menu without starting another player', async ()
   assert.equal(calls[0].searchParams.get('quality'),'2160p');
   assert.deepEqual(added,['2160p']);
 });
+
+test('saved audio never blocks a quick snapshot or changes the full request', () => {
+  const startup = playerFunction('startupExtras', {
+    kariStreamExtras: () => ({audioLang:'en', subLang:'fr', openSubtitles:'1'}),
+    savedQuality: () => '720p', parseQualityHeight: parseInt
+  });
+  const params = startup();
+  assert.equal(params.audioLang, undefined);
+  assert.equal(params.subLang, 'fr');
+  assert.equal(params.quality, '720p');
+});
+
+test('quick starts respect a saved language and defer unknown audio to discovery', async () => {
+  const source = { quality:'720p', language:'en' };
+  const payload = { sources:[{quality:'1080p'}, source] };
+  const quick = playerFunction('quick', {
+    wanted:{tmdbId:'123'}, askQuick:async()=>payload, query:'movie', add(){}, recordSubtitles(){},
+    straighten:async()=>{}, chosenLanguage:()=> 'en', reaches:(s,code)=>s.language===code,
+    alive:()=>true, byPref:()=>0
+  });
+  assert.equal((await quick()).preferredStart,source);
+  payload.sources.pop();
+  assert.equal(await quick(),null);
+});

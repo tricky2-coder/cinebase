@@ -3009,11 +3009,17 @@
         if (k.startsWith(prefix)) quickAnswers.delete(k);
       }
     }
-    async function askQuick(query) {
+    function startupExtras() {
+      // Kari disables quick snapshots for audioLang. Match the requested track
+      // locally first and keep audioLang on full discovery and server fallback.
       const extras = kariStreamExtras(false);
+      delete extras.audioLang;
       const quality = parseQualityHeight(savedQuality());
       if (quality) extras.quality = quality + 'p';
-      const extraQs = new URLSearchParams(extras).toString();
+      return extras;
+    }
+    async function askQuick(query) {
+      const extraQs = new URLSearchParams(startupExtras()).toString();
       const fullQuery = extraQs ? `${query}&${extraQs}` : query;
       const known = quickAnswers.get(fullQuery);
       if (known?.exp > Date.now()) return kariLinks(await known.json, false);
@@ -3204,6 +3210,13 @@
         add(data.sources);
         recordSubtitles(data.subtitles);
         await straighten(data.sources);
+        // Do not start an unlabelled stream over an explicit audio selection.
+        const requested = chosenLanguage();
+        if (requested) {
+          const matches = data.sources.filter(s => alive(s) && reaches(s, requested)).sort(byPref);
+          if (!matches.length) return null;
+          return { ...data, sources: matches, preferredStart: matches[0] };
+        }
         const verifiedStart = data.sources.find(s => s.plays && alive(s) && rankOf(s) < (chosenLanguage() ? 1 : 3));
         if (verifiedStart && (!parseQualityHeight(savedQuality()) || heightOf(verifiedStart) === parseQualityHeight(savedQuality()))) {
           return { ...data, sources: [verifiedStart, ...data.sources.filter(s => s !== verifiedStart && alive(s) && rankOf(s) <= rankOf(verifiedStart))], verifiedStart };
@@ -3341,7 +3354,8 @@
         destroyMediaArtplayer();
         hideMediaMsg();
 
-        const primary = sources.includes(data.verifiedStart) ? data.verifiedStart : pickPreferredSource(sources);
+        const preferred = data.verifiedStart || data.preferredStart;
+        const primary = sources.includes(preferred) ? preferred : pickPreferredSource(sources);
         candidateUrls.splice(0, Infinity, ...buildCandidateUrls(sources, primary));
         if (!candidateUrls.length) throw new Error(USED_UP); // or the player would take primary.url, through Kari
         recordSubtitles(data.subtitles);

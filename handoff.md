@@ -1,6 +1,6 @@
 # CineBase – Project & Engineering Handoff
 
-> **Branch Status:** `main`, `all-ui-fixes`, and `redirect-fix` are fully merged and synchronized at the same commit on `origin`. Deployments run from `main`.
+> **Branch Status (checked 2026-12-31):** `all-ui-fixes` (`3003349`) and `redirect-fix` (`4a30d17`) are both contained in `main` (`d96b7e6`), which is one commit ahead of `all-ui-fixes`. Deployments run from `main`. The Android TV and phone apps live on `tv-and-android-app` (`93f5448`), which is not merged into `main`.
 
 ---
 
@@ -155,7 +155,7 @@ Known limits: an access token keeps working for up to 15 minutes after its devic
   - **Server:** in `services/tokens.js`, a failed compare-and-swap during refresh returns 401, which the app must treat as "revoked". Re-read the row and apply the grace rule, or return a retryable 503.
   - **Not built:** seek-bar thumbnails, Baseline Profiles, display frame-rate matching, a release signing config.
 
-**Android TV app — Server button, Direct (Auto) through Kari, 4K / 1080p / 720p (2026-12-31, branch `tv-and-android-app`):** the owner approved Kari work for this change only.
+**Android TV app — Server button, Direct (Auto) through Kari, 4K / 1080p / 720p (2026-12-31, branch `tv-and-android-app`, commits `4982d20` and `93f5448`):** the owner approved Kari work for this change only.
 - **Server button:** the player has its own Server button (rack icon) between Audio and Playback. Its menu lists every server with a tick ("Kari" beside Direct (Auto) when Kari found the stream) and **Search All Sources** (Kari's full search, from the same point). Server is no longer under Playback.
 - **Direct (Auto) asks Kari first**, like the website's player:
   - The order is a quick answer for the TMDB id, then search → episodes → stream with the same id-matching rules as `kariMatches`. If that finds nothing, it falls back to `/api/v1/streams/*` as before.
@@ -164,16 +164,17 @@ Known limits: an access token keeps working for up to 15 minutes after its devic
   - Code: `core/network/.../KariApi.kt` and `core/player/.../Streams.kt` (`DirectStreamResolver`).
   - The app learns Kari's address from `-Pcinebase.kariUrl` or from the new **`GET /api/v1/kari`** (`routes/api-v1.js`). That route returns the Kari that `services/kari-tv.js` uses (`KARI_API_URL`, else its built-in address), or null when `KARI_API_KEY` is set.
   - This sits on top of Absam8's commit `01e6483`, where `/api/v1/streams/media` itself asks Kari (quick answer, proxy tickets only) and `/api/v1/subtitles` exists. The app asking Kari directly adds anime, a minute's patience for a sleeping Kari, and the search fallback for titles Kari can't find by id.
+  - It works without any setting: `kari-tv.js` has a built-in Kari address, so `/api/v1/kari` returns it even when `KARI_API_URL` is unset. Setting `KARI_API_KEY` turns the app's direct path off (the server path still works).
 - **Quality** offers only **4K, 1080p and 720p** (`core/data/.../QualityTier.kt`):
   - Each option is a ceiling: adaptive streams still drop lower on a slow connection.
   - Sizes are judged by the frame, so a 1920×872 film is 1080p.
   - A per-size stream is switched to when the server sends one.
   - **Settings → Default resolution** sets the starting size (1080p unless changed), on the TV and on the phone.
 - **Verified:**
-  - 84 unit tests pass: 18 for `KariApi` and 10 for the Kari resolver, all against MockWebServer, plus 5 for the quality tiers.
-  - Both apps build.
+  - 85 Android unit tests pass, including 18 for `KariApi`, 11 for the Kari resolver (all against MockWebServer) and 5 for the quality tiers. `node --test scripts/kari-tv.test.js` passes (3 tests, including `appUrl`).
+  - Both apps build (`:app-tv:assembleDebug`, `:app-mobile:assembleDebug`).
   - On the emulator playground: the Server menu, the Quality menu with its "goes up to 1080p" note, and the 720p cap held during playback.
-- **Not verified:** a live Kari: no real Kari host or production server was called.
+- **Not verified:** a live Kari (no real Kari host or production server was called), the signed-in app against a live server, and a real Fire TV. `scripts/verify-api-v1.js` has a new `/api/v1/kari` check but needs a running server, so it wasn't run.
 - **Open:**
   - Kari proxy data isn't counted the way the website's `kari-data.js` counts it.
   - When Kari has nothing, the server's `/api/v1/streams/media` asks Kari once more (6.5 s) before its other sources.

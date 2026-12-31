@@ -147,6 +147,10 @@ function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = f
       if (secFetchSiteRaw) {
         headers['Sec-Fetch-Site'] = secFetchSiteRaw;
       }
+      // A byte range (fMP4 playlists with EXT-X-BYTERANGE read one large file in pieces) is passed on: without it the
+      // whole file was fetched, refused above 50 MB, and a smaller one sent in full where a piece was asked for
+      const range = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+      if (/^bytes=\d*-\d*$/.test(range) && range !== 'bytes=-') headers['Range'] = range;
 
       let curUrl = targetUrl;
       let upstream = null;
@@ -225,6 +229,12 @@ function createProxyHandler(prefix, { hideUpstreamAuthErrors = false, ticket = f
       const seg = unwrapFlixSegment(buf);
       res.set('Cache-Control', 'private, max-age=300');
       res.set('Content-Type', seg.unwrapped ? 'video/mp2t' : contentType);
+      if (upstream.status === 206 && !seg.unwrapped) {
+        const contentRange = upstream.headers.get('content-range');
+        if (contentRange) res.set('Content-Range', contentRange);
+        res.set('Accept-Ranges', 'bytes');
+        return res.status(206).send(seg.body);
+      }
       return res.send(seg.body);
     } catch (e) {
       console.error('Anime proxy error:', e.message);

@@ -936,6 +936,7 @@ router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y']
     Object.assign(player.cfg, {
       href: path, watch: `/watch${path}`, poster: t.item.poster_url || '', watched: watchedKey(req, player.cfg.key),
       synopsis: String(t.item.synopsis || '').slice(0, 600), // the Apple TV look's Info panel
+      runtime: Number(t.item.duration_min) || 0, // minutes (film, or the usual episode): short notice clips are refused
       start: asked ? { ...asked, ...(same && { t: progress.t, d: progress.d }) } : progress
     });
   }

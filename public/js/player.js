@@ -474,6 +474,12 @@
     // is no patience: the next stream is tried at once. Afterwards a short break in the connection must not end it.
     const hurry = ms => ({ default: { maxTimeToFirstByteMs: 3000, maxLoadTimeMs: ms, timeoutRetry: null, errorRetry: null } });
     const HURRY = { manifestLoadPolicy: hurry(10000), playlistLoadPolicy: hurry(10000), fragLoadPolicy: hurry(15000) };
+    // How long what is playing should be, in seconds: the episode's own runtime when known, else the title's
+    function expectedSeconds() {
+      const ep = cfg.isSeries ? window.cbEpisodes?.cached?.(state.s)?.find?.(x => x.n === state.e) : null;
+      return (Number(ep?.runtime) || Number(cfg.runtime) || 0) * 60;
+    }
+
     function createHlsM3u8Handler(candidateUrls, onFatalError, film) {
       return function playM3u8(video, m3u8Url, art) {
         if (art.isDestroy) return; // one second after an error Artplayer loads again, even when it is gone
@@ -509,6 +515,8 @@
           };
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
           hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
+            // New releases often come only as a copy filmed in a cinema; its sound tracks say so ("DKS CAM", "1xbet CAM")
+            if (film && (hls.audioTracks || []).some(t => /\b(hd)?cam(rip)?\b/i.test(`${t.name || ''} ${t.lang || ''}`))) film.markCam?.();
             film?.pickTrack(hls);
             art.emit?.('cb:hls-audio-updated', hls);
           });
@@ -645,6 +653,34 @@
             }
           });
 
+          // A finished playlist much shorter than the title is not the title: a provider's notice video (Cno's 5-minute
+          // /assets/notice-…, 1 Jan 2027) or a warning clip. On with the next stream, as with one that doesn't play.
+          if (film || cfg.anime) hls.once(window.Hls.Events.LEVEL_LOADED, (_, data) => {
+            const total = Number(data?.details?.totalduration) || 0;
+            if (!data?.details?.endList || !total) return;
+            const expected = expectedSeconds();
+            if (expected >= 1200 ? total >= expected * 0.45 : total >= 150) return;
+            serverPicks?.record(film?.provider?.(), 'fail');
+            console.warn('Player: a', Math.round(total), 's clip instead of', Math.round(expected), 's - going on');
+            if (art.notice) art.notice.show = 'That stream is only a short clip. Trying another…';
+            goOn(new Error('Short clip'));
+          });
+          // A stream without sound: some providers hand over only the video part of a playlist (Bingr, 1 Jan 2027).
+          // With another source the film goes on there, as with one that doesn't play; without, it plays on and says so.
+          if (film) hls.on(window.Hls.Events.BUFFER_CODECS, (_, tracks) => {
+            if (!tracks?.video || tracks.audio || tracks.audiovideo) return;
+            setTimeout(() => {
+              // Audio in its own rendition comes later; a level that names an audio codec has some too
+              if (art.hls !== hls || art.isDestroy || (hls.audioTracks || []).length || hls.levels?.some(l => l.audioCodec)) return;
+              serverPicks?.record(film.provider?.(), 'fail');
+              console.warn('Player: no sound in', film.provider?.() || 'this stream', film.hasOther?.() ? '- going on with another' : '- no other to go to');
+              if (film.hasOther?.()) {
+                if (art.notice) art.notice.show = 'That stream has no sound. Trying another…';
+                try { hls.destroy(); } catch {}
+                onFatalError(new Error('No sound'));
+              } else if (art.notice) art.notice.show = 'This stream has no sound. Try another server.';
+            }, 300);
+          });
           hls.on(window.Hls.Events.ERROR, (_, errData) => {
             if (film && errData?.fatal && /^subtitle/.test(errData.details)) { // the film plays without them
               hls.subtitleTrack = -1;
@@ -983,6 +1019,13 @@
           if (byPart) return byPart;
         }
       }
+      // No language chosen yet: the browser's own, then English, before what a provider marks default (Miruro marks
+      // Chinese for some anime, 1 Jan 2027)
+      const browserLang = typeof navigator !== 'undefined' ? String(navigator.language || '').slice(0, 2).toLowerCase() : '';
+      for (const want of [browserLang, 'en']) {
+        const hit = want && tracks.find(t => String(t.code || '').toLowerCase() === want || languageCode(t.label) === want);
+        if (hit) return hit;
+      }
       const preferred = tracks.find(t => t.default);
       const code = preferred && languageCode(preferred.code || preferred.lang || preferred.label);
       return (code && tracks.find(t => languageCode(t.code || t.lang || t.label) === code)) || preferred || tracks[0] || null;
@@ -994,7 +1037,10 @@
       if (!response.ok) throw Error('Caption request failed');
       const raw = await response.text();
       signal.throwIfAborted();
-      const vtt = track.type === 'ass' ? window.Artplayer.utils.assToVtt(raw) : srtToVtt(raw);
+      // What the file is, not only what its address says: some providers send ASS (Aegisub) under an address with
+      // no .ass and as application/octet-stream, and read as SRT it has no lines at all
+      const isAss = track.type === 'ass' || /^\uFEFF?\s*\[Script Info\]/i.test(raw) || /^\[Events\]\s*$/im.test(raw);
+      const vtt = isAss ? window.Artplayer.utils.assToVtt(raw) : srtToVtt(raw);
       const el = document.createElement('track');
       el.kind = 'metadata';
       el.label = track.label;
@@ -2266,7 +2312,15 @@
         if (art.hls) syncHlsSubTracks(art.hls);
 
         const subController = {
-          mergeSubtitles: list => mergeExternalSubtitles(list, 'api'),
+          // Subtitles that arrive after the start (anime, a fuller search) are picked as the first ones would have been
+          mergeSubtitles: list => {
+            const added = mergeExternalSubtitles(list, 'api');
+            if (added.length && !activeTrack && !pendingCaption && subPrefs.enabled !== '0') {
+              const best = pickBestSubTrack(getAllSubTracks(), subPrefs.lang);
+              if (best) selectSubTrack(best, { persist: false, silent: true });
+            }
+            return added;
+          },
           open: () => { openPanel(); openSubtitles(); }
         };
         if (typeof onSubtitleController === 'function') onSubtitleController(subController);
@@ -2453,9 +2507,16 @@
         };
         // "English (Cinejoy)" reads better as the language, with where it came from beside it in grey
         const splitSubLabel = (label, track) => {
-          let name = String(label || '').trim(), from = '';
-          const m = name.match(/^(.*\S)\s*\(([^()]+)\)$/);
-          if (m) [, name, from] = m;
+          // "English (Miruro) (2)": up to two bracketed parts at the end, the provider and a number
+          let name = String(label || '').trim();
+          const parts = [];
+          for (let i = 0; i < 2; i++) {
+            const m = name.match(/^(.*\S)\s*\(([^()]+)\)$/);
+            if (!m) break;
+            name = m[1];
+            parts.unshift(m[2]);
+          }
+          let from = parts.join(' · ');
           if (/^\d+$/.test(from)) from = `Track ${from}`;
           if (/^(und|unk|unknown|undefined|undetermined)$/i.test(name)) name = 'Unknown language';
           return { name, from: from || track?.providerName || '' };
@@ -2500,6 +2561,7 @@
         };
 
         // Subtitles: choose a track, add one, fix the timing. How they look is one tap further, in Style.
+        let showAllSubs = false; // the long list of other languages, opened from the Subtitles page
         const openSubtitles = () => {
           const draw = () => {
             activeSubView = 'subtitles';
@@ -2514,12 +2576,22 @@
               draw();
             }));
             const decorated = decorateSubLabels(getAllSubTracks());
-            for (const { track, displayLabel } of decorated) {
+            // Some films bring 100 to 200 tracks: first the ones in this viewer's languages, the rest one tap further
+            const mine = new Set([languageCode(subPrefs.lang), typeof navigator !== 'undefined' ? String(navigator.language || '').slice(0, 2) : '', 'en'].filter(Boolean));
+            const isMine = ({ track }) => (activeTrack && activeTrack.key === track.key) || track.source !== 'api' || mine.has(languageCode(track.code || track.label));
+            const folded = !showAllSubs && decorated.length > 12 && decorated.some(d => !isMine(d));
+            for (const item of folded ? decorated.filter(isMine) : decorated) {
+              const { track, displayLabel } = item;
               const isAct = Boolean(activeTrack && activeTrack.key === track.key);
               trackList.append(mkSubRow(track, displayLabel, isAct, () => {
                 selectSubTrack(track, { persist: true, persistLang: track.source !== 'local' });
                 draw();
               }));
+            }
+            if (folded) {
+              const others = decorated.filter(d => !isMine(d));
+              const langs = new Set(others.map(({ track }) => languageCode(track.code || track.label) || track.label)).size;
+              trackList.append(mkRow(`All languages (${langs})`, '›', () => { showAllSubs = true; draw(); }));
             }
             if (!decorated.length) {
               const emptyHint = document.createElement('div');
@@ -3225,7 +3297,8 @@
       const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
       const sources = rawSources
         .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
-        .map(s => {
+        .map(raw => {
+          const s = window.cbStreams.withMaster(raw); // a video-only variant would play without sound
           const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
           // Without a proxy of Kari's own, a stream that wants headers has to go through the website's
           const proxied = absolutizeKariProxy(s.proxyUrl, KARI_API_URL)
@@ -3237,7 +3310,7 @@
             hasReferer: hasHeaders,
             straight: hasHeaders && /^https:/i.test(s.url || '') ? s.url : '', // see straighten
             // Only the first transport in a Kari startup snapshot has passed verification.
-            plays: Boolean(streamData.startupSnapshot && rawSources[0] === s && s.proxyUrl && kariVideo !== 'none'),
+            plays: Boolean(streamData.startupSnapshot && rawSources[0] === raw && s.proxyUrl && kariVideo !== 'none'),
             isMP4: s.type === 'mp4' || /\.mp4(?:[?#]|$)/i.test(s.url || ''),
             isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
             quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
@@ -3246,7 +3319,8 @@
             // anime has its own choice: sub or dub
             marks: isAnime ? null : { preferredAudio: s.preferredAudio, language: s.language, audioLabel: s.audioLabel, audio: s.audio }
           };
-        });
+        })
+        .filter((src, i, all) => all.findIndex(o => o.url === src.url) === i); // variants of one master are one stream
       subtitles.sort(providerOrder);
       let defaultIdx = subtitles.findIndex(s => s.default);
       if (defaultIdx === -1) defaultIdx = subtitles.findIndex(s => s.code === 'en' || /\beng(lish)?\b/i.test(s.label));
@@ -4044,6 +4118,14 @@
           dead.add(url);
           forgetQuickAnswer(query);
         },
+        provider: () => now?.resolver || '',
+        markCam() {
+          if (!now || now.cam) return;
+          now.cam = true;
+          say('This copy was filmed in a cinema (CAM). Try Stream source for another.');
+          film.refresh?.();
+        },
+        hasOther: () => links.some(s => s !== now && alive(s)),
         // Report a broken stream: the source playing now (a fake, the wrong film) is put aside and counts against its
         // provider, and Kari's best other source goes on, from another provider if there is one
         reportNow() {
@@ -4107,7 +4189,7 @@
         sourceItems() {
           return [...links.filter(alive).map((source, index) => ({
             label: (index + 1) + '. ' + (source.label || 'Kari'),
-            note: [source.quality, languagesOf(source.marks).join('/')].filter(Boolean).join(' · '),
+            note: [source.cam && 'CAM', source.quality, languagesOf(source.marks).join('/')].filter(Boolean).join(' · '),
             active: source === now,
             pick() {
               if (source === now) return;

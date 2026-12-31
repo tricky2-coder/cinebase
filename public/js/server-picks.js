@@ -23,11 +23,24 @@
     }
   };
 
+  // With the ad shield on, servers that refuse an HTML sandbox (VidRock, VidLink, VidFast, 2Embed) can't play here:
+  // for picking they count as Unreliable until ads are allowed for them (player.js, isShieldBypassed)
+  const shielded = id => {
+    try {
+      if (localStorage.getItem('cinebase.showAds') === 'true') return false;
+      const hosts = JSON.parse(sessionStorage.getItem('cinebase.allowAdsHosts') || '[]');
+      return !(Array.isArray(hosts) && hosts.includes(id));
+    } catch { return true; }
+  };
   function classify(rawId) {
     const id = T.normalize(rawId);
     if (!id) return null;
     const s = fromServer[id] || {};
-    return T.classify(id, T.addStats(s, T.faded(readAll()[id])), s.pin || '');
+    const c = T.classify(id, T.addStats(s, T.faded(readAll()[id])), s.pin || '');
+    if (c.sandboxSensitive && !c.override && c.rank < T.RANK.unreliable && shielded(id)) {
+      return { ...c, tier: 'unreliable', rank: T.RANK.unreliable, reason: `${c.reason}; the ad shield is on` };
+    }
+    return c;
   }
   const tierOf = id => classify(id)?.tier || 'working';
 

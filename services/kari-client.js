@@ -7,7 +7,7 @@ const health = require('./provider-health');
 const kariData = require('./kari-data');
 const { rankSources, parseQualityHeight } = require('./stream-ranker');
 const { isSafeProxyUrl, ALLOWED_SEC_FETCH_SITE } = require('./hls-proxy');
-const { providerOrder, providerTier, languageCode, languageRank, quickQuery, look } = require('../public/js/stream-language');
+const { providerOrder, providerTier, languageCode, languageRank, quickQuery, look, withMaster } = require('../public/js/stream-language');
 const ranking = require('./server-ranking');
 
 const KARI_ID = 'kari-api';
@@ -333,7 +333,9 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
     !String(s.url || '').toLowerCase().includes('.mpd')
   );
 
-  const sources = playable.map(s => {
+  const seenUrls = new Set();
+  const sources = playable.map(raw => {
+    const s = withMaster(raw); // a video-only variant would play without sound (public/js/stream-language.js)
     const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
     // Without a proxy of Kari's own, a stream that wants headers has to go through ours
     const proxied = absolutizeProxyUrl(s.proxyUrl, base)
@@ -356,7 +358,7 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
       // The same stream at its own host, with the headers that host wants to see. Apps can send them, a browser can't.
       withHeaders: hasHeaders && /^https:/i.test(s.url || '') ? { url: s.url, headers: s.headers } : null,
       isM3U8,
-      ...(data.startupSnapshot && s === data.sources[0] && s.proxyUrl && { verifiedStart: true }),
+      ...(data.startupSnapshot && raw === data.sources[0] && s.proxyUrl && { verifiedStart: true }),
       isMP4: s.type === "mp4" || /\.mp4(?:[?#]|$)/i.test(s.url || ""),
       quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
       resolver: s.resolver,
@@ -370,7 +372,7 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
       marks: isAnime ? null : { preferredAudio, language: sourceLang, audioLabel, audio: audioInfo },
       languageRank: isAnime ? 2 : languageRank(s, language) // anime has its own choice: sub or dub
     };
-  });
+  }).filter(src => !seenUrls.has(src.url) && seenUrls.add(src.url)); // variants of one master are one stream
 
   if (!sources.length) return null;
 

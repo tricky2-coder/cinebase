@@ -139,13 +139,33 @@
     return no;
   }
 
+  // Kari splits some HLS masters into their video variants (Bingr does, for Kari's own player, which adds the sound
+  // from manifestUrl). Played alone such a variant has no sound at all, so a source that names its master is played
+  // from the master, through the same proxy (Kari's /api/proxy takes the address in ?url=). Found 1 Jan 2027.
+  function withMaster(s) {
+    const master = String(s?.manifestUrl || '').trim();
+    if (!master || master === s.url || !/^https?:\/\//i.test(master) || /[\r\n\0]/.test(master) || s.type === 'mp4' || s.type === 'dash') return s;
+    let proxyUrl = '';
+    if (s.proxyUrl) {
+      try {
+        const absolute = /^https?:\/\//i.test(s.proxyUrl);
+        const u = new URL(s.proxyUrl, 'http://relative.invalid');
+        if (u.searchParams.has('url')) {
+          u.searchParams.set('url', master);
+          proxyUrl = absolute ? u.href : u.pathname + u.search;
+        }
+      } catch {}
+    }
+    return { ...s, url: master, proxyUrl, variantUrl: s.url };
+  }
+
   // Stable tie-break across browser-direct and server-side Kari responses.
   function providerTier(s) {
     return /\bvidora\b/i.test([s?.resolver, s?.resolverDisplayName, s?.providerName, s?.label].join(' ')) ? 1 : 0;
   }
   const providerOrder = (a, b) => providerTier(a) - providerTier(b);
 
-  const api = { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
+  const api = { withMaster, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

@@ -31,7 +31,7 @@
         <% if (item.trailer_key) { %><button type="button" class="sbtn sbtn-glass" data-trailer="<%= item.trailer_key %>"><%- icon('now', 20) %>Trailer</button><% } %>
         <button type="button" class="sbtn sbtn-glass cj-round-btn" id="cj-share-btn" title="Share link" aria-label="Share link"><%- icon('share', 20) %></button>
       </div>
-      <p class="t-meta">
+      <p class="t-meta" data-viewer="<%= typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : '' %>">
         <% if (item.release_year) { %><span><%= item.release_year %></span><% } %>
         <% if (facts.certificate) { %><span class="t-cert"><%= facts.certificate %></span><% } %>
         <% if (item.rating != null) { const from = typeof ratingSource !== 'undefined' ? ratingSource : ''; %><span class="t-score"<% if (from) { %> title="<%= from === 'CineBase library' ? 'Rating saved in this CineBase library' : `Average user score on ${from}` %>"<% } %>><%- icon('star', 15) %><%= item.rating %><% if (from) { %><small class="t-src"><span class="sr-only">rating from </span><%= from === 'CineBase library' ? 'Library' : from %></small><% } %></span><% } %>

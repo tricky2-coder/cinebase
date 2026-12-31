@@ -277,9 +277,9 @@
       try {
         const key = posKey();
         const p = JSON.parse(localStorage.getItem(key) || 'null');
-        if (!p || typeof p.t !== 'number' || p.t <= 30) return null;
+        if (!p || typeof p.t !== 'number' || p.t < 30) return null;
         // If watched past 90% or within last 90 seconds, episode is completed -> restart from 0:00
-        if (p.d && (p.t >= p.d - 90 || (p.d > 120 && p.t / p.d >= 0.90))) {
+        if (finished(p.t, p.d)) {
           localStorage.removeItem(key);
           return null;
         }
@@ -512,7 +512,6 @@
               hls.loadLevel = bestIdx;
             }
             hls.startLoad(film?.startAt() || -1);
-            film?.improve?.();
 
             if (levels.length > 1 && art.setting && typeof art.setting.update === 'function') {
               const items = levels
@@ -952,6 +951,17 @@
       return opts;
     }
 
+    function finished(time, duration) {
+      return Number.isFinite(duration) && duration > 60 &&
+        (time / duration >= 0.9 || (duration > 180 && time >= duration - 90));
+    }
+
+    function validMarker(seg) {
+      return Boolean(seg && ['intro', 'recap', 'outro', 'preview'].includes(String(seg.type).toLowerCase()) &&
+        seg.start != null && seg.end != null && Number.isFinite(+seg.start) && +seg.start >= 0 &&
+        Number.isFinite(+seg.end) && +seg.end > +seg.start);
+    }
+
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film, sources = [], candidateUrls = null, currentSource = null, initialSubtitles = [], subtitleQuery = null, onSubtitleController = null } = {}) {
       let activeAnimeSource = currentSource || sources[0] || null;
       for (const [name, event] of [['play', 'play'], ['pause', 'pause'], ['seeked', 'seeked'], ['timeupdate', 'time'], ['ended', 'ended']]) {
@@ -974,13 +984,13 @@
         const duration = Number(art.duration);
         if (!Number.isFinite(currentTime)) return;
         film?.at(currentTime);
-        const isNearEnd = Number.isFinite(duration) && duration > 60 && (currentTime >= duration - 90 || currentTime / duration >= 0.90);
+        const isNearEnd = finished(currentTime, duration);
         if (isNearEnd) {
           if (cfg.isSeries && autoNext) window._cinebasePrepareNext?.();
           try { localStorage.removeItem(posKey(state.s, state.e)); } catch {}
           lastSaved = 0;
           syncHistoryToServer(duration || currentTime, duration);
-        } else if (Math.abs(currentTime - lastSaved) >= 5) {
+        } else if (currentTime >= 30 && Math.abs(currentTime - lastSaved) >= 5) {
           lastSaved = currentTime;
           try {
             localStorage.setItem(posKey(state.s, state.e), JSON.stringify({
@@ -1114,7 +1124,7 @@
       try { autoSkip = localStorage.getItem(AUTO_SKIP_KEY) === 'true'; } catch {}
       let skipMarkers = Array.isArray(initialSkipTimes)
         ? initialSkipTimes
-          .filter(seg => seg && Number.isFinite(Number(seg.start)) && Number.isFinite(Number(seg.end)) && Number(seg.end) > Number(seg.start))
+          .filter(validMarker)
           .map(seg => {
             const rawType = String(seg.type || '').toLowerCase();
             const t = rawType === 'outro' ? 'outro' : (rawType === 'recap' ? 'recap' : (rawType === 'preview' ? 'preview' : 'intro'));
@@ -1429,7 +1439,7 @@
           if (!res.ok) return;
           const data = await res.json();
           if (Array.isArray(data?.markers)) {
-            skipMarkers = data.markers;
+            skipMarkers = data.markers.filter(validMarker);
             skippedSet = new Set();
             renderSkipMarkers();
           }
@@ -1447,7 +1457,7 @@
       art.on('video:timeupdate', () => {
         if (!skipMarkers.length || !skipBtn) return;
         const cur = Number(art.currentTime) || 0;
-        const match = skipMarkers.find(m => cur >= m.start && cur < m.end - 0.5);
+        const match = skipMarkers.find(m => (!Number.isFinite(art.duration) || m.end <= art.duration + 1) && cur >= m.start && cur < m.end - 0.5);
         if (!match) {
           if (activeSkipMarker) {
             activeSkipMarker = null;
@@ -1596,6 +1606,31 @@
         const hlsTracks = [];
         const blobUrls = [];
         let activeTrack = null;
+        // Only record rendered video, active HLS audio and captions actually displayed.
+        let lastEvidence = '';
+        const recordPlayback = () => {
+          if (player.dataset.private === 'true' || !cfg.href || art.isDestroy) return;
+          const v = art.video;
+          if (!v || v.paused || v.readyState < 2 || !v.videoWidth) return;
+          const height = levelHeight({ width: v.videoWidth, height: v.videoHeight });
+          const track = art.hls?.audioTracks?.find(t => t.id === art.hls.audioTrack);
+          const audio = languageCode(track?.lang || track?.name || '');
+          const caption = activeTrack && art.subtitle?.show && art.template?.$subtitle?.textContent?.trim()
+            ? languageCode(activeTrack.code || activeTrack.label || '') || 'on' : '';
+          const key = 'cinebase.played.' + player.dataset.viewer + ':' + cfg.href;
+          const signature = [height, audio, caption, key].join('|');
+          if (signature === lastEvidence) return;
+          lastEvidence = signature;
+          try {
+            const data = JSON.parse(sessionStorage.getItem(key) || '{}');
+            data.height = Math.max(data.height || 0, height);
+            if (audio) data.audio = audio;
+            if (caption) data.caption = caption;
+            sessionStorage.setItem(key, JSON.stringify(data));
+            if (height >= 720) sessionStorage.setItem('cinebase.playedHeight.' + cfg.href, String(data.height));
+          } catch {}
+        };
+        art.on('video:timeupdate', recordPlayback);
         let onlineStatus = '';
         let searchingOnline = false;
         let onlineAbort = null;
@@ -2055,6 +2090,7 @@
           const back = document.createElement('button');
           back.type = 'button';
           back.className = 'cb-set-back';
+          back.setAttribute('aria-label', 'Back to playback settings');
           back.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>';
           back.addEventListener('click', ev => { ev.stopPropagation(); renderMain(); });
           const ht = document.createElement('span');
@@ -2512,6 +2548,20 @@
           click: () => { if (panelOpen && activeSubView === 'quality') closePanel(); else { openPanel(); openQuality(); } }
         });
         const button = artPlayerEl.querySelector('.art-control-cb-quality');
+        for (const [name, label] of [['cb-quality', 'Quality'], ['cb-sub', 'Subtitles'], ['setting', 'Playback settings'], ['cinebase-fullscreen', 'Full screen']]) {
+          const control = artPlayerEl.querySelector('.art-control-' + name);
+          if (!control) continue;
+          control.setAttribute('aria-label', label);
+          if (control.tagName === 'BUTTON') continue;
+          control.setAttribute('role', 'button');
+          control.tabIndex = 0;
+          control.addEventListener('keydown', ev => {
+            if (ev.key !== 'Enter' && ev.key !== ' ') return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            control.click();
+          });
+        }
         const show = () => { if (button) button.textContent = getCurrentQualityLabel(); };
         ['video:canplay', 'video:playing', 'video:progress', 'ready'].forEach(event => art.on(event, show));
         art.video.addEventListener('resize', show); // Artplayer doesn't pass this one on
@@ -2948,7 +2998,10 @@
       }
     }
     async function askQuick(query) {
-      const extraQs = new URLSearchParams(kariStreamExtras(false)).toString();
+      const extras = kariStreamExtras(false);
+      const quality = parseQualityHeight(savedQuality());
+      if (quality) extras.quality = quality + 'p';
+      const extraQs = new URLSearchParams(extras).toString();
       const fullQuery = extraQs ? `${query}&${extraQs}` : query;
       const known = quickAnswers.get(fullQuery);
       if (known?.exp > Date.now()) return kariLinks(await known.json, false);
@@ -3015,7 +3068,7 @@
 
     // The film or episode on screen. It starts with one quick stream that is surely in the right language. Everybody
     // else is only asked when there is none, when it doesn't play, or when the viewer wants another language or size.
-    // A stream that may be in the wrong language, or is small, is replaced as soon as a better one is found.
+    // Discovery updates the menus. Only explicit choices or playback failures replace the picture.
     // A stalled media element can buffer a fragment without ever decoding video.
     // Cover native MP4, HLS and the final candidate, and retire stale timers.
     function guardFirstFrame(instance, signal, failed) {
@@ -3076,8 +3129,6 @@
       }
       let now = null;                // the stream that plays
       let back = null;               // where to return to when a chosen one doesn't play: { stream, undo }
-      let chosen = false;            // the viewer picked a language or a size
-      let improving = false;
       let speed = 1;
       let startAt = 0;               // the second to go on from
       let art = null;
@@ -3169,7 +3220,7 @@
         }
         return others(data);
       }
-      // English instead of the title's own language will do, and so will a language that nobody knows: see improve().
+      // English instead of the title's own language will do, and so will a language that nobody knows: keep all matching alternatives in the menus.
       // But when the viewer has chosen a language, nothing else will.
       async function others(data) {
         const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3)
@@ -3178,6 +3229,30 @@
         const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
         const best = Math.min(...good.map(rankOf));
         return good.length ? { ...data, sources: good.filter(s => rankOf(s) === best || rankOf(s) < 2) } : null;
+      }
+
+      // Supplement the unrestricted full lookup with a small, independent UHD query.
+      // Never attach its result to the active video or block startup on it.
+      let soughtUhd = false;
+      async function earlyUhd() {
+        if (soughtUhd || fromServer || !KARI_API_URL || !/^[1-9]\d*$/.test(wanted.tmdbId) ||
+            links.some(s => alive(s) && heightOf(s) >= 2160) || navigator.connection?.saveData ||
+            (kariVideo !== 'full' && parseQualityHeight(savedQuality()) !== 2160)) return;
+        soughtUhd = true;
+        const q = new URLSearchParams(query);
+        q.set('only', 'movysx,pengu');
+        q.set('quality', '2160p');
+        q.set('externalSkip', '1');
+        if (cfg.imdbId && /^tt\d+$/i.test(cfg.imdbId)) q.set('imdbId', cfg.imdbId);
+        const res = await fetch(KARI_API_URL + '/api/stream?' + q, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])
+        });
+        if (!res.ok || signal.aborted) return;
+        const data = kariLinks(await res.json(), false);
+        if (signal.aborted || complete) return;
+        add(data.sources);
+        recordSubtitles(data.subtitles);
+        film.refresh?.();
       }
 
       async function discover() {
@@ -3324,12 +3399,8 @@
         });
         art.once('video:playing', () => {
           if (signal.aborted) return;
-          const height = levelHeight({ width: art.video.videoWidth, height: art.video.videoHeight });
-          if (height >= 720 && cfg.href) {
-            try { sessionStorage.setItem('cinebase.playedHeight.' + cfg.href, String(height)); } catch {}
-          }
-          improve().catch(() => { improving = false; });
           if (complete) return;
+          earlyUhd().catch(() => {}); // full discovery remains authoritative
           search().then(() => film.refresh?.(), () => film.refresh?.());
         });
         const { video } = art;
@@ -3380,38 +3451,6 @@
         return true;
       }
 
-      // Perhaps not the right language, or a small picture: go on with a better stream as soon as one is found that plays
-      async function improve() {
-        const asked = parseQualityHeight(savedQuality());
-        const unsure = () => rankOf(now) > 1;
-        const target = asked || (kariVideo === 'full' ? 1080 : 720);
-        const currentH = () => now?.real || heightOf(now) || Math.max(0, ...(art?.hls?.levels || []).map(levelHeight));
-        const small = () => {
-          const h = currentH();
-          if (h > 0) return h < target;
-          return kariVideo === 'full' && Boolean(art?.hls?.levels?.length);
-        };
-        const free = () => art && !chosen && !partyPlayer.inParty && !signal.aborted && (unsure() || small());
-        if (improving || complete || !free()) return;
-        improving = true;
-        try { await search(); } catch { return; }
-        const own = languageCode(cfg.language);
-        const better = links.filter(s => alive(s) && rankOf(s) < 2
-          && heightOf(s) >= Math.min(asked || 720, 720)
-          && (unsure() || (rankOf(s) <= rankOf(now) && heightOf(s) > (currentH() || ((asked || 1080) - 1)))));
-        while (better.length && free()) {
-          if (art.video.paused) await new Promise(resolve => art.once('video:play', resolve)); // changing starts the film
-          if (!free()) return;
-          const best = pickPreferredSource(better);
-          better.splice(better.indexOf(best), 1);
-          const news = unsure() ? languageName(own && reaches(best, own) ? own : 'en') : `${heightOf(best)}p`;
-          await inspect([best]);
-          if (!alive(best) || !best.plays) continue;
-          if (free() && change([best])) say(`Now in ${news}`);
-          return;
-        }
-      }
-
       // --- languages
       const trackLanguage = t => languageCode(t.lang) || languageCode(t.name);
       const tracks = () => (art?.hls?.audioTracks?.length > 1 ? art.hls.audioTracks : []);
@@ -3422,16 +3461,12 @@
 
       async function chooseLanguage(code) {
         pendingSwitch?.abort();
-        const before = chosenLanguage();
-        chosen = true;
-        remember(AUDIO_KEY, code);
         const track = tracks().find(t => trackLanguage(t) === code);
-        if (track) { art.hls.audioTrack = track.id; return; }
+        if (track) { art.hls.audioTrack = track.id; remember(AUDIO_KEY, code); return; }
         say(`Changing to ${languageName(code)}...`);
         const directMatches = links.filter(s => alive(s) && reaches(s, code));
         const pool = directMatches.length ? directMatches : links.filter(s => alive(s) && languagesOf(s.marks).includes(code));
-        await straighten(pool);
-        if (!signal.aborted && chosenLanguage() === code) change(pool, () => remember(AUDIO_KEY, before));
+        await switchWhenReady(pool, null, code);
       }
 
       // Another size in the language that is heard. Streams that don't say what they are in come second.
@@ -3482,21 +3517,26 @@
         });
       }
 
-      async function switchWhenReady(list, height) {
+      async function switchWhenReady(list, height, language) {
         pendingSwitch?.abort();
         const task = pendingSwitch = new AbortController();
         const stop = AbortSignal.any([task.signal, signal]);
-        const before = savedQuality();
-        chosen = true;
+        const before = language ? chosenLanguage() : savedQuality();
         say(height ? 'Checking ' + height + 'p…' : 'Checking source…');
         try {
           const candidates = list.filter(s => s !== now && alive(s))
             .sort((a, b) => Number(sameLanguage(b)) - Number(sameLanguage(a)));
           await straighten(candidates);
-          const ready = await Promise.any(candidates.slice(0, 3).map(s => checkPicture(s, height, stop)));
+          // Limit concurrent probes without dropping later alternatives.
+          let ready;
+          for (let i = 0; i < candidates.length && !ready && !stop.aborted; i += 3) {
+            ready = await Promise.any(candidates.slice(i, i + 3).map(s => checkPicture(s, height, stop))).catch(() => null);
+          }
+          if (!ready) throw new Error('No playable alternate');
           if (stop.aborted || !art) return;
           if (height) remember(QUALITY_KEY, height + 'p');
-          change([ready], () => remember(QUALITY_KEY, before));
+          if (language) remember(AUDIO_KEY, language);
+          change([ready], () => remember(language ? AUDIO_KEY : QUALITY_KEY, before));
         } catch {
           if (!stop.aborted) say('That stream is unavailable. Keeping your current stream.');
         } finally {
@@ -3526,13 +3566,13 @@
       }]);
 
       const film = {
-        first, start, improve,
+        first, start,
         refresh: null, // draws the open menu again
         async siteFallback() {
           fromServer = true;
           return serverBackup();
         },
-        touched() { pendingSwitch?.abort(); chosen = true; },
+        touched() { pendingSwitch?.abort(); },
 
         // --- from the player
         startAt: () => startAt,
@@ -3561,7 +3601,6 @@
             }
           }
           film.refresh?.();
-          if (kariVideo === 'full') improve();
         },
         realHeight: () => now?.real || 0,
         // A stream with several languages starts in the right one
@@ -4068,9 +4107,9 @@
 
     // Synchronize playback progress to active profile's watch history on backend
     function syncHistoryToServer(time, dur) {
-      if (!Number.isFinite(time) || (time < 30 && !(dur > 0 && time >= dur * 0.9))) return;
+      if (!Number.isFinite(time) || time < 30) return;
       if (dur > 0) knownDur = dur;
-      if (cfg.isSeries && dur > 60 && time / dur >= 0.9) markWatched();
+      if (cfg.isSeries && finished(time, dur)) markWatched();
       const now = Date.now();
       if (now - lastServerSync < 10000 && time > 0) return; // throttle 10s
       lastServerSync = now;
@@ -4200,7 +4239,7 @@
 
       // 3. Save watch progress periodically during playback
       if (Number.isFinite(currentTime)) {
-        const isNearEnd = Number.isFinite(duration) && duration > 60 && (currentTime >= duration - 90 || currentTime / duration >= 0.90);
+        const isNearEnd = finished(currentTime, duration);
         const isFinished = Number.isFinite(duration) && duration > 60 && currentTime >= duration - 1;
 
         if (isFinished && cfg.isSeries && autoNext && !pendingNav && !isPStreamEvt) {
@@ -4217,7 +4256,7 @@
           try { localStorage.removeItem(posKey(snNum || state.s, epNum || state.e)); } catch {}
           lastSaved = 0;
           syncHistoryToServer(duration || currentTime, duration);
-        } else if (Math.abs(currentTime - lastSaved) >= 5) {
+        } else if (currentTime >= 30 && Math.abs(currentTime - lastSaved) >= 5) {
           lastSaved = currentTime;
           try {
             localStorage.setItem(posKey(snNum || state.s, epNum || state.e), JSON.stringify({
@@ -4505,7 +4544,7 @@
         const query = quickQuery({ mode: 'tv', tmdbId: String(cfg.tmdbId || cfg.id), season: nxt.s, episode: nxt.e });
         if (prepared === query) return;
         prepared = query;
-        askQuick(query).catch(() => {});
+        askQuick(query).catch(() => setTimeout(() => { if (prepared === query) prepared = ''; }, 15000));
       };
 
       window._cinebaseStepNext = () => {

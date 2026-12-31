@@ -97,3 +97,51 @@ test('startup guard recovers stalled media but leaves working or retired players
     assert.equal(timeout, null);
   }
 });
+
+function playerFunction(name, scope = {}) {
+  const src = read('public/js/player.js');
+  const match = src.match(new RegExp('^( +)(?:async )?function ' + name + '\\(', 'm'));
+  assert.ok(match, name);
+  const close = '\n' + match[1] + '}';
+  return vm.runInNewContext('(' + src.slice(match.index, src.indexOf(close, match.index) + close.length) + ')', scope);
+}
+
+test('completion handles 90 percent, last 90 seconds and short episodes', () => {
+  const done = playerFunction('finished');
+  for (const [t, d, expected] of [[900,1000,true], [899,1000,false], [510,600,true],
+    [509,600,false], [5,80,false], [72,80,true], [90,NaN,false]]) assert.equal(done(t,d), expected);
+});
+
+test('skip markers reject missing, reversed, negative and unknown intervals', () => {
+  const valid = playerFunction('validMarker');
+  for (const type of ['intro', 'outro', 'recap', 'preview']) assert.ok(valid({type,start:0,end:15}));
+  for (const [type,start,end] of [['intro',-1,10],['intro',10,5],['other',0,10],['intro',null,4],['intro',0,Infinity]])
+    assert.equal(valid({type,start,end}),false);
+});
+
+test('near-end preload asks once for the correct next episode', () => {
+  const src = read('public/js/player.js');
+  const calls = [];
+  const scope = {window:{}, KARI_API_URL:'https://example.invalid', cfg:{tmdbId:123},
+    step: () => ({s:2,e:1}), quickQuery, askQuick: async q => calls.push(q)};
+  vm.runInNewContext(src.slice(src.indexOf("let prepared = ''"), src.indexOf('window._cinebaseStepNext = () =>')), scope);
+  scope.window._cinebasePrepareNext();
+  scope.window._cinebasePrepareNext();
+  assert.deepEqual(calls,[quickQuery({mode:'tv',tmdbId:'123',season:2,episode:1})]);
+});
+
+test('UHD lookup supplements the menu without starting another player', async () => {
+  const calls = [], added = [];
+  const discover = playerFunction('earlyUhd', {
+    soughtUhd:false, fromServer:false, KARI_API_URL:'https://example.invalid',
+    wanted:{tmdbId:'123'}, links:[], navigator:{}, kariVideo:'full', cfg:{}, URLSearchParams,
+    query:quickQuery({mode:'movies',tmdbId:'123'}), signal:new AbortController().signal, AbortSignal,
+    fetch:async url=>{calls.push(new URL(url));return {ok:true,json:async()=>({sources:['2160p']})};},
+    kariLinks:x=>x, complete:false, add:items=>added.push(...items), recordSubtitles(){}, film:{}
+  });
+  await discover();
+  await discover();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].searchParams.get('quality'),'2160p');
+  assert.deepEqual(added,['2160p']);
+});

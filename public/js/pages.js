@@ -6,6 +6,25 @@
   const read = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
   const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} };
   const { toast = () => {}, closeDrops = () => {}, setAmbientFrom } = window.cb || {};
+  function showPlayedDetails() {
+    const meta = $('.t-meta[data-viewer]');
+    if (!meta) return;
+    try {
+      const data = JSON.parse(sessionStorage.getItem('cinebase.played.' + meta.dataset.viewer + ':' + location.pathname));
+      if (!data?.height) return;
+      const describe = code => {
+        try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code); } catch { return code; }
+      };
+      const parts = [data.height >= 2160 ? '4K' : data.height + 'p'];
+      if (data.audio) parts.push(describe(data.audio) + ' audio');
+      if (data.caption) parts.push(data.caption === 'on' ? 'Captions' : describe(data.caption) + ' captions');
+      let badge = $('[data-played]', meta);
+      if (!badge) { badge = el('span'); badge.dataset.played = ''; meta.append(badge); }
+      badge.textContent = 'Played this session · ' + parts.join(' · ');
+    } catch {}
+  }
+  showPlayedDetails();
+  window.addEventListener('pageshow', showPlayedDetails);
   // Icons are drawn on the server; scripts copy them from a button that already has one, or use these few
   const ICON = {
     play: '<path d="M8 5.14v14l11-7-11-7z" fill="currentColor" stroke="none"/>', check: '<path d="M20 6 9 17l-5-5"/>', plus: '<path d="M12 5v14M5 12h14"/>',

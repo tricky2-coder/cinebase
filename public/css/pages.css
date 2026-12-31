@@ -111,7 +111,7 @@ a.e-link:focus-visible .e-pic { box-shadow: 0 0 0 3px var(--cj-accent); }
 .e-card.is-spoiler .e-pic img, .e-card.is-spoiler:hover a .e-pic img { filter: blur(18px) brightness(.6); transform: scale(1.15); }
 .e-card.is-spoiler .e-link p { font-style: italic; color: var(--cj-dim); }
 /* Season completion and time left */
-.e-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; font-size: 14px; color: var(--cj-muted); }
+.e-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; padding: 0 var(--pad); font-size: 14px; color: var(--cj-muted); } /* inset like .row-head above it */
 .e-sum[hidden] { display: none; }
 .e-sum-bar { flex: none; width: 120px; height: 5px; border-radius: 9px; background: rgb(255 255 255 / .16); overflow: hidden; }
 .e-sum-bar i { display: block; height: 100%; border-radius: 9px; background: var(--cj-accent); }

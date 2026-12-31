@@ -2276,15 +2276,15 @@
           return b;
         };
 
-        const renderSubHead = title => {
+        const renderSubHead = (title, onBack = null) => {
           const head = document.createElement('div');
           head.className = 'cb-set-subhead';
           const back = document.createElement('button');
           back.type = 'button';
           back.className = 'cb-set-back';
-          back.setAttribute('aria-label', 'Back to playback settings');
+          back.setAttribute('aria-label', onBack ? 'Back' : 'Back to playback settings');
           back.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>';
-          back.addEventListener('click', ev => { ev.stopPropagation(); renderMain(); });
+          back.addEventListener('click', ev => { ev.stopPropagation(); (onBack || renderMain)(); });
           const ht = document.createElement('span');
           ht.textContent = title;
           head.append(back, ht);
@@ -2327,6 +2327,66 @@
           return b;
         };
 
+        const mkSecLabel = text => {
+          const el = document.createElement('div');
+          el.className = 'cb-set-section-label';
+          el.textContent = text;
+          return el;
+        };
+        const mkDivider = () => {
+          const el = document.createElement('div');
+          el.className = 'cb-set-divider';
+          return el;
+        };
+        // "English (Cinejoy)" reads better as the language, with where it came from beside it in grey
+        const splitSubLabel = (label, track) => {
+          let name = String(label || '').trim(), from = '';
+          const m = name.match(/^(.*\S)\s*\(([^()]+)\)$/);
+          if (m) [, name, from] = m;
+          if (/^\d+$/.test(from)) from = `Track ${from}`;
+          if (/^(und|unk|unknown|undefined|undetermined)$/i.test(name)) name = 'Unknown language';
+          return { name, from: from || track?.providerName || '' };
+        };
+        const mkSubRow = (track, label, isAct, onClick) => {
+          const { name, from } = track ? splitSubLabel(label, track) : { name: label, from: '' };
+          const row = mkRow(name, isAct ? '✓' : track && pendingCaption?.track === track ? 'Loading…' : '', onClick, '', isAct);
+          if (from) {
+            const small = document.createElement('small');
+            small.className = 'cb-sub-from';
+            small.textContent = from;
+            row.firstChild.append(small);
+          }
+          return row;
+        };
+        const subStyleSummary = () => [
+          subSizeLabel(subPrefs.size),
+          SUB_COLOR_OPTIONS.find(o => o.id === subPrefs.color)?.label || 'White',
+          SUB_BG_OPTIONS.find(o => o.id === subPrefs.bg)?.label || 'Shadow'
+        ].join(' · ');
+        const setSubDelay = next => {
+          subPrefs.delay = Math.max(-5, Math.min(5, Math.round(next * 10) / 10));
+          saveSubPref(SUB_DELAY_KEY, subPrefs.delay);
+          applySubtitleStyle();
+        };
+        // Timing is what people change while watching, so it sits on the first page as a stepper
+        const mkTimingRow = redraw => {
+          const row = document.createElement('div');
+          row.className = 'cb-set-row cb-sub-timing';
+          const left = document.createElement('span');
+          left.className = 'cb-set-row-left';
+          left.textContent = 'Timing';
+          const steps = document.createElement('span');
+          steps.className = 'cb-set-chips cb-set-timing';
+          steps.append(
+            mkChip('−0.5s', false, () => { setSubDelay(subPrefs.delay - 0.5); redraw(); }),
+            mkChip(formatDelay(subPrefs.delay), subPrefs.delay === 0, () => { setSubDelay(0); redraw(); }),
+            mkChip('+0.5s', false, () => { setSubDelay(subPrefs.delay + 0.5); redraw(); })
+          );
+          row.append(left, steps);
+          return row;
+        };
+
+        // Subtitles: choose a track, add one, fix the timing. How they look is one tap further, in Style.
         const openSubtitles = () => {
           const draw = () => {
             activeSubView = 'subtitles';
@@ -2335,124 +2395,81 @@
             panel.replaceChildren(renderSubHead('Subtitles'));
 
             const trackList = document.createElement('div');
-            trackList.className = 'cb-set-scroll';
-            trackList.append(mkRow('Off', !activeTrack ? '✓' : '', () => {
+            trackList.className = 'cb-set-scroll cb-sub-tracks';
+            trackList.append(mkSubRow(null, 'Off', !activeTrack, () => {
               disableSubtitles({ persist: true });
               draw();
-            }, '', !activeTrack));
+            }));
             const decorated = decorateSubLabels(getAllSubTracks());
             for (const { track, displayLabel } of decorated) {
               const isAct = Boolean(activeTrack && activeTrack.key === track.key);
-              trackList.append(mkRow(displayLabel, isAct ? '✓' : pendingCaption?.track === track ? 'Loading...' : '', () => {
+              trackList.append(mkSubRow(track, displayLabel, isAct, () => {
                 selectSubTrack(track, { persist: true, persistLang: track.source !== 'local' });
                 draw();
-              }, '', isAct));
+              }));
             }
             if (!decorated.length) {
               const emptyHint = document.createElement('div');
               emptyHint.className = 'cb-set-status';
-              emptyHint.textContent = 'No subtitles loaded yet';
+              emptyHint.textContent = 'None in this stream. Find some online or load a file.';
               trackList.append(emptyHint);
             }
-            panel.append(trackList);
+            panel.append(trackList, mkDivider());
 
-            const div1 = document.createElement('div');
-            div1.className = 'cb-set-divider';
-            panel.append(div1);
-
-            const searchRow = mkRow(
-              searchingOnline ? 'Looking for subtitles...' : 'Find online subtitles',
-              'Search',
-              () => { findOnlineSubtitles(onlineLang); }
-            );
-            if (searchingOnline) searchRow.disabled = true;
-            panel.append(searchRow);
-
+            panel.append(mkSecLabel(searchingOnline ? 'Looking for subtitles…' : 'Find online'));
             const langChips = document.createElement('div');
             langChips.className = 'cb-set-chips';
             for (const l of ONLINE_SUB_LANGS) {
-              langChips.append(mkChip(l.label, onlineLang === l.code, () => {
-                findOnlineSubtitles(l.code);
-              }));
+              const chip = mkChip(l.label, onlineLang === l.code, () => { findOnlineSubtitles(l.code); });
+              chip.disabled = searchingOnline;
+              langChips.append(chip);
             }
             panel.append(langChips);
-
             if (onlineStatus) {
               const st = document.createElement('div');
               st.className = 'cb-set-status';
               st.textContent = onlineStatus;
               panel.append(st);
             }
+            panel.append(mkRow('Load a .vtt or .srt file', 'File', () => { subFileInput.click(); }));
 
-            panel.append(mkRow('Load .vtt / .srt', 'File', () => {
-              subFileInput.click();
-            }));
+            panel.append(mkDivider(), mkTimingRow(draw), mkRow('Style', `${subStyleSummary()} ›`, openSubStyle));
+          };
+          draw();
+        };
 
-            const div2 = document.createElement('div');
-            div2.className = 'cb-set-divider';
-            panel.append(div2);
+        // Size, colour and background, with a sample drawn the way the player draws subtitles
+        const openSubStyle = () => {
+          const draw = () => {
+            activeSubView = 'subtitle-style';
+            panelRefresh = draw;
+            if (film) film.refresh = null;
+            panel.replaceChildren(renderSubHead('Subtitle style', openSubtitles));
 
-            const mkSecLabel = text => {
-              const el = document.createElement('div');
-              el.className = 'cb-set-section-label';
-              el.textContent = text;
-              return el;
+            const preview = document.createElement('div');
+            preview.className = `cb-sub-preview cb-sub-bg-${subPrefs.bg}`;
+            preview.style.setProperty('--cb-sub-scale', String(SUB_SIZE_SCALE[subPrefs.size] || 1));
+            preview.style.color = subPrefs.color;
+            preview.setAttribute('aria-hidden', 'true');
+            for (const text of ['Subtitles will', 'look like this']) {
+              const line = document.createElement('span');
+              line.className = 'cb-sub-preview-line';
+              line.textContent = text;
+              preview.append(line);
+            }
+            panel.append(preview);
+
+            const chips = (label, options, current, pick, swatch = false) => {
+              panel.append(mkSecLabel(label));
+              const row = document.createElement('div');
+              row.className = 'cb-set-chips';
+              for (const o of options) row.append(mkChip(o.label, current === o.id, () => { pick(o.id); applySubtitleStyle(); draw(); }, swatch ? o.id : ''));
+              panel.append(row);
             };
-
-            panel.append(mkSecLabel('Size'));
-            const sizeChips = document.createElement('div');
-            sizeChips.className = 'cb-set-chips';
-            for (const o of SUB_SIZE_OPTIONS) {
-              sizeChips.append(mkChip(o.label, subPrefs.size === o.id, () => {
-                subPrefs.size = o.id;
-                saveSubPref(SUB_SIZE_KEY, o.id);
-                applySubtitleStyle();
-                draw();
-              }));
-            }
-            panel.append(sizeChips);
-
-            panel.append(mkSecLabel('Color'));
-            const colorChips = document.createElement('div');
-            colorChips.className = 'cb-set-chips';
-            for (const o of SUB_COLOR_OPTIONS) {
-              colorChips.append(mkChip(o.label, subPrefs.color === o.id, () => {
-                subPrefs.color = o.id;
-                saveSubPref(SUB_COLOR_KEY, o.id);
-                applySubtitleStyle();
-                draw();
-              }, o.id));
-            }
-            panel.append(colorChips);
-
-            panel.append(mkSecLabel('Background'));
-            const bgChips = document.createElement('div');
-            bgChips.className = 'cb-set-chips';
-            for (const o of SUB_BG_OPTIONS) {
-              bgChips.append(mkChip(o.label, subPrefs.bg === o.id, () => {
-                subPrefs.bg = o.id;
-                saveSubPref(SUB_BG_KEY, o.id);
-                applySubtitleStyle();
-                draw();
-              }));
-            }
-            panel.append(bgChips);
-
-            panel.append(mkSecLabel('Timing'));
-            const timingRow = document.createElement('div');
-            timingRow.className = 'cb-set-chips cb-set-timing';
-            const setDelay = next => {
-              subPrefs.delay = Math.max(-5, Math.min(5, Math.round(next * 10) / 10));
-              saveSubPref(SUB_DELAY_KEY, subPrefs.delay);
-              applySubtitleStyle();
-              draw();
-            };
-            timingRow.append(
-              mkChip('-0.5s', false, () => setDelay(subPrefs.delay - 0.5)),
-              mkChip(formatDelay(subPrefs.delay), subPrefs.delay === 0, () => setDelay(0)),
-              mkChip('+0.5s', false, () => setDelay(subPrefs.delay + 0.5))
-            );
-            panel.append(timingRow);
+            chips('Size', SUB_SIZE_OPTIONS, subPrefs.size, id => { subPrefs.size = id; saveSubPref(SUB_SIZE_KEY, id); });
+            chips('Color', SUB_COLOR_OPTIONS, subPrefs.color, id => { subPrefs.color = id; saveSubPref(SUB_COLOR_KEY, id); }, true);
+            chips('Background', SUB_BG_OPTIONS, subPrefs.bg, id => { subPrefs.bg = id; saveSubPref(SUB_BG_KEY, id); });
+            panel.append(mkTimingRow(draw));
           };
           draw();
         };
@@ -2729,7 +2746,8 @@
           try { art.controls.remove?.('quality'); } catch {}
           artPlayerEl.querySelector('.art-control-quality')?.remove();
         }
-        const CC_BAR_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6zm3.2 4.6A2.1 2.1 0 0 1 8.3 8.5h1.5a.8.8 0 0 1 0 1.6H8.3a.5.5 0 0 0-.5.5v2.8a.5.5 0 0 0 .5.5h1.5a.8.8 0 0 1 0 1.6H8.3a2.1 2.1 0 0 1-2.1-2.1v-2.8zm6.4 0a2.1 2.1 0 0 1 2.1-2.1h1.5a.8.8 0 0 1 0 1.6h-1.5a.5.5 0 0 0-.5.5v2.8a.5.5 0 0 0 .5.5h1.5a.8.8 0 0 1 0 1.6h-1.5a2.1 2.1 0 0 1-2.1-2.1v-2.8z"/></svg>';
+        // An outlined CC: the filled one read as a solid blob at bar size, above all in gold
+        const CC_BAR_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.75" y="4.75" width="18.5" height="14.5" rx="3.25"/><path d="M10.4 10.05a2.3 2.3 0 1 0 0 3.9M17.2 10.05a2.3 2.3 0 1 0 0 3.9"/></svg>';
         art.controls.add({
           name: 'cb-sub', position: 'right', index: 9, html: CC_BAR_SVG, tooltip: 'Subtitles',
           click: () => { if (panelOpen && activeSubView === 'subtitles') closePanel(); else { openPanel(); openSubtitles(); } }

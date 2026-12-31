@@ -881,14 +881,22 @@ select { color-scheme: dark; accent-color: var(--gold); }
   background: #f5b301;
   transform: translateX(-50%);
 }
+/* Subtitles follow Netflix's web player: a bold monospaced sans (Consolas first, as Netflix lists it),
+   normal line spacing with no gap between lines, and a soft black glow. Size is set in player.js. */
 .art-video-player.cb-art-enhanced .art-subtitle {
-  font-weight: 600;
-  line-height: 1.38;
+  font-family: Consolas, "Lucida Console", Menlo, Monaco, "DejaVu Sans Mono", "Liberation Mono", "Droid Sans Mono", monospace;
+  font-weight: 700;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  line-height: normal;
+  gap: 0;
   padding: 0 clamp(10px, 3vw, 28px);
+  -webkit-font-smoothing: antialiased;
 }
 .art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-shadow {
   background: transparent;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
+  /* Netflix's 7px glow at its 56px text, scaled in em and doubled so white text holds up on bright scenes. */
+  text-shadow: 0 0 0.125em #000, 0 0 0.125em #000, 0 0 0.04em #000;
 }
 .art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-shadow .art-subtitle-line {
   background: transparent;
@@ -899,16 +907,15 @@ select { color-scheme: dark; accent-color: var(--gold); }
 }
 .art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-box .art-subtitle-line {
   display: inline-block;
-  background: rgba(10, 12, 16, 0.78);
-  padding: 3px 10px;
-  border-radius: 6px;
-  margin: 1px 0;
-  line-height: 1.35;
+  background: rgba(0, 0, 0, 0.75);
+  padding: 0.04em 0.35em;
+  border-radius: 0.12em;
+  margin: 0;
 }
 .art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-box:not(:has(.art-subtitle-line)):not(:empty) {
-  background: rgba(10, 12, 16, 0.78);
-  padding: 4px 12px;
-  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  padding: 0.04em 0.35em;
+  border-radius: 0.12em;
   width: fit-content;
   margin: 0 auto;
 }

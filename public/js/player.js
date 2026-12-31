@@ -785,12 +785,22 @@
       { code: 'ja', label: 'Japanese' }
     ];
 
-    function getSubFontSize(sizeId) {
-      const compact = window.innerWidth <= 560;
-      if (sizeId === 'small') return compact ? '13px' : '16px';
-      if (sizeId === 'large') return compact ? '20px' : '26px';
-      if (sizeId === 'xlarge') return compact ? '24px' : '32px';
-      return compact ? '16px' : '20px';
+    // Netflix sizes captions to the picture: its default text is about 5.7% of a 16:9 frame's height.
+    // Measure against the largest 16:9 frame that fits the player, so tall phones don't get huge text.
+    const SUB_FRAME_RATIO = 0.057;
+    const SUB_SIZE_SCALE = { small: 0.8, normal: 1, large: 1.25, xlarge: 1.5 };
+    const SUB_SIZE_MIN_PX = { small: 12, normal: 14, large: 16, xlarge: 18 };
+
+    function subtitleFrameHeight(box) {
+      const w = box?.clientWidth || window.innerWidth;
+      const h = box?.clientHeight || window.innerHeight;
+      return Math.min(h, w * 9 / 16);
+    }
+
+    function getSubFontSize(sizeId, box) {
+      const id = Object.hasOwn(SUB_SIZE_SCALE, sizeId) ? sizeId : 'normal';
+      const px = subtitleFrameHeight(box) * SUB_FRAME_RATIO * SUB_SIZE_SCALE[id];
+      return `${Math.round(Math.max(SUB_SIZE_MIN_PX[id], px))}px`;
     }
 
     function readSubPrefs() {
@@ -939,8 +949,11 @@
       }
       const el = art.template?.$subtitle;
       if (!el) return;
+      const box = art.template?.$player;
       el.style.color = prefs?.color || '#ffffff';
-      el.style.fontSize = getSubFontSize(prefs?.size || 'normal');
+      el.style.fontSize = getSubFontSize(prefs?.size || 'normal', box);
+      // Sit captions about 8% up the frame, as Netflix does, instead of hugging the bottom edge.
+      el.style.setProperty('--art-subtitle-bottom', `${Math.round(Math.max(15, subtitleFrameHeight(box) * 0.08))}px`);
       el.style.textShadow = '';
       el.style.background = '';
       el.style.padding = '';
@@ -999,7 +1012,7 @@
           type: detectSubtitleType(defaultSub.url, defaultSub.format || defaultSub.type),
           encoding: 'utf-8',
           escape: true,
-          style: { color: subPrefs.color, fontSize: getSubFontSize(subPrefs.size) }
+          style: { color: subPrefs.color, fontSize: getSubFontSize(subPrefs.size, container) }
         };
       }
       return opts;
@@ -1754,6 +1767,17 @@
 
         const applySubtitleStyle = () => applySubtitleStyleToEl(art, subPrefs);
 
+        // Caption size follows the player, so refit it on resize, rotation and fullscreen.
+        if (typeof ResizeObserver === 'function' && art.template?.$player) {
+          let fitFrame = 0;
+          const subFit = new ResizeObserver(() => {
+            cancelAnimationFrame(fitFrame);
+            fitFrame = requestAnimationFrame(() => { if (!art.isDestroy) applySubtitleStyle(); });
+          });
+          subFit.observe(art.template.$player);
+          art.on('destroy', () => { cancelAnimationFrame(fitFrame); subFit.disconnect(); });
+        }
+
         const syncSubButton = () => {
           if (subBarBtn) subBarBtn.classList.toggle('cb-sub-active', Boolean(activeTrack));
         };
@@ -1784,10 +1808,73 @@
           pendingCaption?.controller.abort();
           pendingCaption = null;
         };
+        // Subtitles that come inside an HLS stream are read from hls.js's own text track and drawn in the
+        // styled box like every other track, instead of by the browser's plain caption renderer.
+        let hlsCueTrack = null;
         // HLS can insert another track ahead of Artplayer's metadata track.
         Object.defineProperty(art.subtitle, 'textTrack', {
-          configurable: true, get: () => art.template.$track?.track
+          configurable: true, get: () => activeTrack?.source === 'hls' ? hlsCueTrack : art.template.$track?.track
         });
+        // hls.js marks its CEA-608 caption tracks with textTrack1..textTrack4.
+        const isCeaTrack = t => ['textTrack1', 'textTrack2', 'textTrack3', 'textTrack4'].some(k => t[k]);
+        const nativeTextTracks = () => [...(art.video?.textTracks || [])].filter(t => t.kind === 'subtitles' || t.kind === 'captions');
+        const findHlsTextTrack = id => {
+          const meta = art.hls?.subtitleTracks?.find(t => t.id === id);
+          if (!meta) return null;
+          const same = nativeTextTracks().filter(t => !isCeaTrack(t) && t.label === (meta.name || '') && t.language === (meta.lang || ''));
+          return same.find(t => t.mode !== 'disabled') || same[0] || null;
+        };
+        const onHlsCueChange = () => { if (!art.isDestroy) art.subtitle.update(); };
+        // hls.js gives its tracks a data: src, which our CSP (media-src) blocks, so each track is in the
+        // error state. Chrome then drops its cues from the timeline when it is turned off and doesn't
+        // restore them when it is turned on again: activeCues stay empty. Adding the same cues again does.
+        const refreshCueTimeline = track => {
+          for (const cue of [...(track.cues || [])]) {
+            track.removeCue(cue);
+            track.addCue(cue);
+          }
+        };
+        let bridgeQueued = false;
+        const bridgeHlsCues = () => {
+          bridgeQueued = false;
+          if (art.isDestroy) return;
+          const want = activeTrack?.source === 'hls' ? findHlsTextTrack(activeTrack.id) : null;
+          // iPhone's native video fullscreen hides the styled box, so let the browser draw it there.
+          const nativeFs = Boolean(art.video?.webkitDisplayingFullscreen);
+          if (want) want.mode = nativeFs ? 'showing' : 'hidden';
+          if (want !== hlsCueTrack) {
+            hlsCueTrack?.removeEventListener('cuechange', onHlsCueChange);
+            hlsCueTrack = want;
+            if (want) {
+              want.addEventListener('cuechange', onHlsCueChange);
+              refreshCueTimeline(want);
+            }
+          }
+          // One set of subtitles on screen: hide other native captions (such as CEA-608) once a track is picked or CC is off.
+          if (activeTrack || subPrefs.enabled === '0') {
+            for (const t of nativeTextTracks()) if (t !== want && t.mode === 'showing') t.mode = 'hidden';
+          }
+          if (activeTrack?.source === 'hls') art.subtitle.update();
+        };
+        const queueHlsBridge = () => {
+          if (bridgeQueued) return;
+          bridgeQueued = true;
+          queueMicrotask(bridgeHlsCues);
+        };
+        if (art.video?.textTracks) {
+          const video = art.video, list = video.textTracks;
+          list.addEventListener('addtrack', queueHlsBridge);
+          list.addEventListener('change', queueHlsBridge);
+          video.addEventListener('webkitbeginfullscreen', queueHlsBridge);
+          video.addEventListener('webkitendfullscreen', queueHlsBridge);
+          art.on('destroy', () => {
+            list.removeEventListener('addtrack', queueHlsBridge);
+            list.removeEventListener('change', queueHlsBridge);
+            video.removeEventListener('webkitbeginfullscreen', queueHlsBridge);
+            video.removeEventListener('webkitendfullscreen', queueHlsBridge);
+            hlsCueTrack?.removeEventListener('cuechange', onHlsCueChange);
+          });
+        }
 
         const disableSubtitles = ({ persist = true } = {}) => {
           cancelCaption();
@@ -1803,6 +1890,9 @@
             subPrefs.enabled = '0';
             saveSubPref(SUB_ENABLED_KEY, '0');
           }
+          bridgeHlsCues();
+          // Off means off, including captions the browser would draw by itself.
+          for (const t of nativeTextTracks()) if (t.mode === 'showing') t.mode = 'hidden';
           syncSubButton();
         };
 
@@ -1813,14 +1903,15 @@
           }
           cancelCaption();
           if (track.source === 'hls') {
-            if (art.subtitle) art.subtitle.show = false;
+            activeTrack = track;
             if (art.hls) {
               try {
-                art.hls.subtitleDisplay = true;
+                // hls.js keeps loading the track but leaves drawing it to us.
+                art.hls.subtitleDisplay = false;
                 art.hls.subtitleTrack = track.id;
               } catch {}
             }
-            activeTrack = track;
+            if (art.subtitle) art.subtitle.show = true;
           } else {
             if (!isSafeSubtitleUrl(track.url)) return false;
             let selected = null;
@@ -1874,6 +1965,7 @@
             art.subtitle.show = true;
             art.subtitle.update();
           }
+          bridgeHlsCues();
           if (persist) {
             subPrefs.enabled = '1';
             saveSubPref(SUB_ENABLED_KEY, '1');
@@ -1910,15 +2002,19 @@
           }
           if (activeTrack?.source === 'hls' && !hlsTracks.some(t => t.id === activeTrack.id)) {
             activeTrack = null;
+            // The styled box was showing this stream track; don't fall back to an older file track.
+            if (art.subtitle) art.subtitle.show = false;
+            bridgeHlsCues();
           }
           if (!pendingCaption && !activeTrack && subPrefs.enabled !== '0' && hlsTracks.length) {
             const best = pickBestSubTrack(hlsTracks, subPrefs.lang);
             if (best) selectSubTrack(best, { persist: false, silent: true });
           } else if (activeTrack?.source === 'hls' && hls) {
             try {
-              hls.subtitleDisplay = true;
+              hls.subtitleDisplay = false;
               hls.subtitleTrack = activeTrack.id;
             } catch {}
+            bridgeHlsCues();
           }
           redrawIfOpen();
         };

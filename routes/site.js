@@ -36,6 +36,16 @@ const aniDown = (res, e) => {
     message: busy ? 'The anime catalogue is busy right now. Please try again in a minute.' : 'Could not load anime from AniList right now. Please try again.'
   });
 };
+// Only catalogue pages can offer navigation when the remote feed is down.
+function feedUnavailable(e) {
+  return e.status === 429 || e.status >= 500 || e.name === 'TimeoutError' ||
+    e.name === 'AbortError' || (e instanceof TypeError && e.message === 'fetch failed');
+}
+function animeFallback(res, e, animeNav) {
+  if (!feedUnavailable(e)) return aniDown(res, e);
+  res.set('Cache-Control', 'private, no-store');
+  res.render('site/anime_offline', { title: 'Anime', animeNav });
+}
 const tmdbDown = (res, e) => {
   console.error('TMDB request failed:', e.message);
   res.status(502).render('error', { title: 'TMDB unavailable', message: 'Could not load titles from TMDB right now. Please try again.' });
@@ -113,7 +123,7 @@ router.get('/anime', async (req, res) => {
       genres: anilist.GENRES,
       animeNav: 'home'
     });
-  } catch (e) { aniDown(res, e); }
+  } catch (e) { animeFallback(res, e, 'home'); }
 });
 
 // ANIME WEEKLY SCHEDULE — Re:ANIME /schedule zig-zag timeline inside CineBase's own header/theme
@@ -125,7 +135,7 @@ router.get('/anime/schedule', async (req, res) => {
       schedule: schedRes,
       animeNav: 'schedule'
     });
-  } catch (e) { aniDown(res, e); }
+  } catch (e) { animeFallback(res, e, 'schedule'); }
 });
 
 // ANIME BROWSE / SEARCH — Re:ANIME-styled faceted filter grid
@@ -225,7 +235,7 @@ async function renderAnimeBrowse(req, res, { type = 'anime', basePath = '/anime/
       basePath,
       animeNav: 'browse'
     });
-  } catch (e) { aniDown(res, e); }
+  } catch (e) { animeFallback(res, e, 'browse'); }
 }
 
 // Old /discover links -> /movies, /series and the anime catalogue
@@ -286,12 +296,20 @@ async function findAll(q, page, opts = {}) {
   const first = page === 1;
   let result = none, animeRes = null, local = [], tmdbPeople = null;
   if (!q) {
-    result = tmdb.enabled() ? await tmdb.trendingToday() : { ...none, items: (await anilist.hub()).trending?.day || [] };
+    try {
+      result = tmdb.enabled() ? await tmdb.trendingToday() : { ...none, items: (await anilist.hub()).trending?.day || [] };
+    } catch (e) {
+      if (!feedUnavailable(e)) throw e;
+      return { result: none, local, anime: [], people: [], all: [], offline: true };
+    }
     return { result, local, anime: [], people: [], all: result.items };
   }
   if (tmdb.enabled()) {
     [result, animeRes, local, tmdbPeople] = await Promise.all([
-      tmdb.searchAll(q, page),
+      tmdb.searchAll(q, page).catch(e => {
+        if (!feedUnavailable(e)) throw e;
+        return null;
+      }),
       first ? within(1500, anilist.find(q, { perPage: 12 })) : null,
       // Titles TMDB knows are in its results already; only add ones that exist nowhere else
       first ? search.libraryTitles(q, { skipLinked: true }) : [],
@@ -303,8 +321,13 @@ async function findAll(q, page, opts = {}) {
       within(4000, anilist.find(q, { perPage: 24, page }))
     ]);
   }
+  const offline = !result || (!tmdb.enabled() && !animeRes);
+  if (!result) {
+    result = none;
+    if (first) local = await search.libraryTitles(q);
+  }
   const anime = animeRes?.items || [];
-  const out = { result, local, anime, people: [], all: search.rank(q, { tmdb: result.items, anime, local }) };
+  const out = { offline, result, local, anime, people: [], all: search.rank(q, { tmdb: result.items, anime, local }) };
   if (!first) return out;
 
   // People: TMDB first (they have pages), then AniList voice actors and staff, then names from the library
@@ -312,7 +335,7 @@ async function findAll(q, page, opts = {}) {
   out.people = [...(tmdbPeople || []), ...(animeRes?.people || []), ...await search.libraryPeople(q)]
     .filter(p => search.matchTier(q, p.name) > 0 && !seen.has(search.norm(p.name)) && seen.add(search.norm(p.name))).slice(0, 12);
 
-  if (opts.exact || q.length < 4) return out;
+  if (offline || opts.exact || q.length < 4) return out;
   const found = out.all.length;
   if (found >= 3 && out.all.some(c => search.matchTier(q, c.title, c.title_en) >= 3)) return out;
   // Only when nothing at all matched is it worth asking the catalogues for more names
@@ -351,7 +374,11 @@ router.get('/search', async (req, res) => {
     const link = over => `/search?${new URLSearchParams(Object.entries({ q: term, type: type === 'all' ? '' : type, ...over }).filter(([, v]) => v))}`;
     let items = found.result.items, next = null, people = [];
     if (q && type === 'anime') {
-      const a = await anilist.find(term, { page, perPage: 24 });
+      const a = await anilist.find(term, { page, perPage: 24 }).catch(e => {
+        if (!feedUnavailable(e)) throw e;
+        found.offline = true;
+        return { items: page === 1 ? found.all.filter(c => c.kind === 'anime') : [], page, pages: page };
+      });
       items = a.items;
       next = a.page < a.pages ? link({ page: a.page + 1 }) : null;
     } else if (q && type === 'people') {
@@ -367,7 +394,9 @@ router.get('/search', async (req, res) => {
     const more = k => (k === 'anime' ? found.anime.length >= 12 : k !== 'people' && found.result.pages > 1);
     const tabs = q ? Object.entries(SEARCH_KINDS).map(([k, name]) => ({ k, name, n: count(k), more: more(k), on: k === type, href: link({ type: k === 'all' ? '' : k, page: '' }) }))
       .filter(t => t.k === 'all' || t.n || t.on) : [];
+    if (found.offline) res.set('Cache-Control', 'private, no-store');
     const data = {
+      feedOffline: found.offline,
       title: q ? `Search: ${q}` : 'Search', q, term, type, tabs, items, people, next,
       corrected: found.corrected || null, didYouMean: found.didYouMean || null,
       local: found.local, anime: found.anime, nothing: Boolean(q) && !found.all.length && !found.people.length

@@ -10,6 +10,9 @@
   const sq = s => `/search?${new URLSearchParams({ q: s })}`;
   const initials = n => n.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 %>
+<% if (typeof feedOffline !== 'undefined' && feedOffline) { %>
+<p class="s-note" role="status">Some online titles are unavailable. You can still search your library.</p>
+<% } %>
 <% if (!q) { %>
 <% if (items.length) { %>
 <section class="search-group">

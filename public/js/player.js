@@ -2326,7 +2326,9 @@
               }
             }
           }
-          return [...items, ...(film ? film.qualityItems() : animeQualityItems(hlsHeights))];
+          const choices = [...items, ...(film ? film.qualityItems() : animeQualityItems(hlsHeights))];
+          const order = item => item.label === 'Auto' ? Infinity : parseQualityHeight(item.label);
+          return choices.sort((a, b) => order(b) - order(a));
         });
 
         const renderMain = () => {
@@ -3014,6 +3016,25 @@
     // The film or episode on screen. It starts with one quick stream that is surely in the right language. Everybody
     // else is only asked when there is none, when it doesn't play, or when the viewer wants another language or size.
     // A stream that may be in the wrong language, or is small, is replaced as soon as a better one is found.
+    // A stalled media element can buffer a fragment without ever decoding video.
+    // Cover native MP4, HLS and the final candidate, and retire stale timers.
+    function guardFirstFrame(instance, signal, failed) {
+      const video = instance.video;
+      const clear = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', clear);
+        video.removeEventListener('playing', clear);
+      };
+      const timer = setTimeout(() => {
+        clear();
+        if (!signal.aborted && !instance.isDestroy && !(video.readyState >= 2 && video.videoWidth)) failed();
+      }, 6500);
+      signal.addEventListener('abort', clear, { once: true });
+      video.addEventListener('playing', clear, { once: true });
+      instance.once('destroy', clear);
+      return clear;
+    }
+
     function openFilm(signal) {
       const wanted = {
         mode: cfg.isSeries ? 'tv' : 'movies',
@@ -3038,6 +3059,21 @@
       let complete = false;
       let fromServer = !KARI_API_URL;
       let currentData;
+      let retriedQuick = false;
+      let serverLookup;
+      // Reuse one server request across lookup and playback failure paths.
+      function serverBackup() {
+        if (!serverLookup) serverLookup = fromSite(false).then(data => {
+          add(data.sources);
+          recordSubtitles(data.subtitles);
+          return data;
+        }).catch(err => { serverLookup = null; throw err; });
+        return serverLookup.then(data => {
+          const sources = data.sources.filter(alive);
+          if (!sources.length) throw new Error('No unused backup');
+          return { ...data, sources };
+        });
+      }
       let now = null;                // the stream that plays
       let back = null;               // where to return to when a chosen one doesn't play: { stream, undo }
       let chosen = false;            // the viewer picked a language or a size
@@ -3193,18 +3229,16 @@
 
       // The quick answer. If that takes long or finds nothing: whoever is first.
       async function first() {
-        const early = (KARI_API_URL ? quick() : fromSite(false).then(data => {
-          add(data.sources);
-          recordSubtitles(data.subtitles);
-          return data;
-        })).catch(err => {
+        const early = (KARI_API_URL ? quick() : serverBackup()).catch(err => {
           if (!signal.aborted) console.warn('Kari, quick:', err.message);
           return null;
         });
-        const data = await Promise.race([early, pause(2200)]);
+        const data = await Promise.race([early, pause(1600)]);
         if (data || signal.aborted) return data;
         showMediaMsg('Checking more sources for a playable stream…', false);
-        return Promise.any([searched(), early.then(found => found || Promise.reject(new Error('nothing quick')))]);
+        const pending = [searched(), early.then(found => found || Promise.reject(new Error('nothing quick')))];
+        if (KARI_API_URL) pending.push(serverBackup());
+        return Promise.any(pending);
       }
 
       function start(data, at = resumeAt()) {
@@ -3231,9 +3265,11 @@
 
         const since = Date.now();
         let over = false;
+        let clearGuard;
         const gaveUp = async () => {
           if (over || signal.aborted) return;
           over = true;
+          clearGuard?.();
           film.failed(now.url);
           destroyMediaArtplayer();
           art = null;
@@ -3251,19 +3287,20 @@
             const fresh = KARI_API_URL && Date.now() - since > 60000 ? await quick().catch(() => null) : null;
             if (signal.aborted) return;
             if (fresh) { start(fresh, startAt); return; }
-            if (complete && !everybody) {
-              const remaining = links.filter(alive);
-              if (!remaining.length) throw new Error('No other stream');
-              start({ ...data, sources: remaining }, startAt);
-              return;
+            // Never queue a new quick lookup behind the slowest provider.
+            const pending = [others(data), searched()];
+            if (!retriedQuick) {
+              retriedQuick = true;
+              if (KARI_API_URL) pending.push(quick());
+              pending.push(serverBackup());
             }
-            search().catch(() => {}); // it will probably be needed, and takes a while
-            const other = await others(data);
-            if (signal.aborted) return;
-            if (other) { start(other, startAt); return; }
-            if (!complete) showMediaMsg('Still looking. This can take up to a minute...', false);
-            const more = await searched();
-            if (!signal.aborted) start(more, startAt);
+            const next = await Promise.any(pending.map(async request => {
+              const result = await request;
+              const sources = result?.sources?.filter(alive);
+              if (!sources?.length) throw new Error('No usable alternate stream');
+              return { ...result, sources };
+            }));
+            if (!signal.aborted) start(next, startAt);
           } catch (err) {
             if (signal.aborted) return;
             answer?.failed?.();
@@ -3281,6 +3318,10 @@
           onFatalError: gaveUp,
           film
         }));
+        const instance = art;
+        clearGuard = guardFirstFrame(instance, signal, () => {
+          if (art === instance && mediaArtInstance === instance) gaveUp();
+        });
         art.once('video:playing', () => {
           if (signal.aborted) return;
           const height = levelHeight({ width: art.video.videoWidth, height: art.video.videoHeight });
@@ -3489,10 +3530,7 @@
         refresh: null, // draws the open menu again
         async siteFallback() {
           fromServer = true;
-          const data = await fromSite(false);
-          add(data.sources);
-          recordSubtitles(data.subtitles);
-          return data;
+          return serverBackup();
         },
         touched() { pendingSwitch?.abort(); chosen = true; },
 

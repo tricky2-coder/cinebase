@@ -69,3 +69,31 @@ test('Artplayer uses a Boolean constructor flag and applies numeric subtitle del
     }
   }
 });
+
+test('startup guard recovers stalled media but leaves working or retired players alone', () => {
+  const src = read('public/js/player.js');
+  const pos = src.indexOf('    function guardFirstFrame(');
+  assert.notEqual(pos, -1);
+  const code = src.slice(pos, src.indexOf('\n    }', pos) + 6);
+  for (const event of ['stalled', 'playing', 'destroy', 'abort', 'decoded', 'audio-only']) {
+    let timeout, destroy, failures = 0;
+    const guard = vm.runInNewContext('(' + code + ')', {
+      setTimeout(fn, ms) { assert.ok(ms <= 6500); timeout = fn; return 1; },
+      clearTimeout() { timeout = null; }
+    });
+    const controller = new AbortController();
+    const video = new EventTarget();
+    const player = { video, once(name, fn) { assert.equal(name, 'destroy'); destroy = fn; } };
+    guard(player, controller.signal, () => failures++);
+    if (event === 'playing') video.dispatchEvent(new Event('playing'));
+    if (event === 'abort') controller.abort();
+    if (event === 'destroy') destroy();
+    if (event === 'decoded' || event === 'audio-only') {
+      video.readyState = 4;
+      video.videoWidth = event === 'decoded' ? 1920 : 0;
+    }
+    timeout?.();
+    assert.equal(failures, Number(event === 'stalled' || event === 'audio-only'), event);
+    assert.equal(timeout, null);
+  }
+});

@@ -1096,6 +1096,11 @@
         });
         signal.throwIfAborted();
         if (!el.track.cues?.length) throw Error('No caption cues');
+        // A trailer's lines under the title's name: Catflix's English for Avengers: Doomsday ends at 1:41 of 2h22m.
+        // A file the viewer loaded is theirs to judge.
+        const expected = expectedSeconds();
+        const lastLine = el.track.cues[el.track.cues.length - 1].endTime;
+        if (track.source !== 'local' && expected >= 1200 && lastLine < Math.min(expected * 0.25, 900)) throw Error('Captions of a trailer');
         return el;
       } catch (err) {
         el.remove();

@@ -203,13 +203,22 @@ test('CC verifies browser cues, cleans up failed loads and respects cancellation
   const video = { append(track) { queueMicrotask(() => track.onload()); } };
   const load = playerFunction('prepareCaption', {
     fetch: async url => ({ ok: url !== 'bad', text: async () => 'WEBVTT' }),
-    srtToVtt: playerFunction('srtToVtt'), Blob, URL, document: { createElement: () => el }
+    srtToVtt: playerFunction('srtToVtt'), Blob, URL, document: { createElement: () => el },
+    expectedSeconds: () => runtime
   });
+  let runtime = 0;
   const ctrl = new AbortController();
   await assert.rejects(load(video, { url: 'bad' }, ctrl.signal), /request failed/);
   await assert.rejects(load(video, {}, ctrl.signal), /No caption cues/);
   assert.ok(el.removed);
-  el.track.cues.push({});
+  el.track.cues.push({ endTime: 101 });
+  assert.equal(await load(video, {}, ctrl.signal), el);
+  URL.revokeObjectURL(el.src);
+  runtime = 8500; // a 2h22m film whose 'subtitles' end at 1:41 are a trailer's
+  await assert.rejects(load(video, {}, ctrl.signal), /trailer/);
+  assert.equal(await load(video, { source: 'local' }, ctrl.signal), el, 'a file the viewer chose is kept');
+  URL.revokeObjectURL(el.src);
+  el.track.cues.push({ endTime: 8300 });
   assert.equal(await load(video, {}, ctrl.signal), el);
   URL.revokeObjectURL(el.src);
   ctrl.abort();

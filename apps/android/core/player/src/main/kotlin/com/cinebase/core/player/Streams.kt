@@ -7,7 +7,17 @@ import com.cinebase.core.model.StreamSubtitle
 import com.cinebase.core.model.TitleDetail
 import com.cinebase.core.network.ApiClient
 import com.cinebase.core.network.CineApi
+import com.cinebase.core.network.KariApi
+import com.cinebase.core.network.KariException
+import com.cinebase.core.network.KariSearchResult
+import com.cinebase.core.network.KariSource
+import com.cinebase.core.network.KariStreamResponse
+import com.cinebase.core.network.KariSubtitle
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
 
 /** A stream ready for ExoPlayer. */
 data class ResolvedStream(
@@ -21,6 +31,8 @@ data class ResolvedStream(
     val audioLabel: String? = null,
     val language: String? = null,
     val preferredAudio: String? = null,
+    /** Which of Kari's sources found it (e.g. "Vidrift"); null for streams from the CineBase server. */
+    val provider: String? = null,
 )
 
 data class SubtitleTrack(
@@ -315,15 +327,122 @@ internal fun streamCandidates(
     return result
 }
 
-/** Turns the /api/v1/streams endpoints answers into playable streams. */
+// Headers OkHttp / ExoPlayer set themselves, or that only make sense hop by hop: never taken from Kari
+private val KARI_DROPPED_HEADERS = setOf(
+    "host", "content-length", "connection", "keep-alive", "proxy-connection", "proxy-authenticate",
+    "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "accept-encoding", "range",
+)
+private val HEADER_NAME = Regex("""^[!#$%&'*+.^_`|~0-9A-Za-z-]+$""")
+private val MP4_URL = Regex("""\.mp4(?:[?#]|$)""", RegexOption.IGNORE_CASE)
+private val ENGLISH = Regex("eng", RegexOption.IGNORE_CASE)
+
+/**
+ * Kari's headers for a stream's own host, as (headers, User-Agent): the User-Agent goes apart (else
+ * [appUserAgent]); hop-by-hop ones and anything OkHttp would refuse (CR / LF, non-ASCII) are dropped.
+ */
+internal fun kariHeaders(raw: Map<String, String>, appUserAgent: String): Pair<Map<String, String>, String> {
+    var ua = appUserAgent
+    val headers = LinkedHashMap<String, String>()
+    for ((rawName, rawValue) in raw) {
+        val name = rawName.trim()
+        val value = rawValue.trim()
+        if (!HEADER_NAME.matches(name) || value.isEmpty() || !value.all { it == '\t' || it in ' '..'~' }) continue
+        when {
+            name.equals("User-Agent", ignoreCase = true) -> if (value.length <= 512) ua = value
+            name.lowercase() in KARI_DROPPED_HEADERS -> Unit
+            else -> headers[name] = value
+        }
+    }
+    return headers to ua
+}
+
+/**
+ * Subtitles of a Kari answer the website's way: through Kari when it has a `proxyUrl` (already
+ * absolute), each file once, "English" when unnamed, default when flagged or English. Seek-preview
+ * tracks are left out, as in [mapSubtitles].
+ */
+internal fun kariSubtitles(subs: List<KariSubtitle>): List<SubtitleTrack> {
+    val files = HashSet<String>() // the same file comes through Kari and, for each source, without
+    return subs.mapNotNull { s ->
+        val url = s.proxyUrl ?: s.url ?: return@mapNotNull null
+        if (!files.add(s.url ?: url)) return@mapNotNull null
+        val label = s.label ?: s.lang ?: "English"
+        if (url.toHttpUrlOrNull() == null || SniffRules.isPreviewSubtitle(url, label)) return@mapNotNull null
+        SubtitleTrack(
+            url = url,
+            label = label,
+            isDefault = s.default || ENGLISH.containsMatchIn(label),
+            code = StreamOptions.normalizeAudioCode(s.lang ?: s.label)?.takeIf { StreamOptions.isApiAudioCode(it) },
+        )
+    }.distinctBy { it.url }
+}
+
+/**
+ * A Kari `/api/stream` answer as ExoPlayer candidates, in Kari's order. Per source: the stream at its
+ * own host with the headers Kari names, then the same stream through Kari's proxy. DASH is skipped, and
+ * so is anything neither HLS nor MP4 (the website's player doesn't play those either). Anime carry no
+ * language marks: sub / dub is their choice, as on the website.
+ */
+internal fun kariCandidates(answer: KariStreamResponse, userAgent: String, anime: Boolean): List<ResolvedStream> {
+    class Kept(val source: KariSource, val url: String?, val proxy: String?, val isHls: Boolean)
+    val kept = answer.sources.mapNotNull { s ->
+        val url = s.url?.trim()?.takeIf { it.isNotEmpty() }
+        val proxy = s.proxyUrl?.trim()?.takeIf { it.isNotEmpty() }
+        if (url == null && proxy == null) return@mapNotNull null
+        val type = s.type?.trim()?.lowercase()
+        if (type == "dash" || url.orEmpty().lowercase().contains(".mpd")) return@mapNotNull null
+        val isHls = type == "hls" || url.orEmpty().contains(".m3u8")
+        val isMp4 = type == "mp4" || MP4_URL.containsMatchIn(url.orEmpty())
+        if (!isHls && !isMp4) return@mapNotNull null
+        Kept(s, url, proxy, isHls)
+    }
+    val subtitles = kariSubtitles(answer.subtitles + kept.flatMap { it.source.subtitles })
+    val result = mutableListOf<ResolvedStream>()
+    for (k in kept) {
+        val s = k.source
+        val quality = s.quality?.trim()?.takeIf { it.isNotEmpty() } ?: s.height?.takeIf { it > 0 }?.let { "${it}p" }
+        fun add(url: String, headers: Map<String, String>, ua: String) {
+            if (url.toHttpUrlOrNull() == null) return
+            if (result.any { it.url == url && it.headers == headers && it.userAgent == ua }) return
+            result += ResolvedStream(
+                url = url,
+                isHls = k.isHls || SniffRules.isHls(url),
+                headers = headers,
+                userAgent = ua,
+                subtitles = subtitles,
+                quality = quality,
+                audioLabel = s.audioLabel.takeUnless { anime },
+                language = s.language.takeUnless { anime },
+                preferredAudio = s.preferredAudio.takeUnless { anime },
+                provider = s.resolverDisplayName ?: s.resolver,
+            )
+        }
+        k.url?.let { url ->
+            val (headers, ua) = kariHeaders(s.headers, userAgent)
+            add(url, headers, ua)
+        }
+        k.proxy?.let { add(it, emptyMap(), userAgent) }
+    }
+    return result
+}
+
+/**
+ * Direct (Auto) streams. With a [kari], Kari is asked first, the way the website's player does: a quick
+ * (or, with `all`, full) answer for the TMDB id, else search -> episodes -> stream. When Kari isn't
+ * there, fails, takes too long or has nothing, the /api/v1/streams endpoints answer as before.
+ */
 class DirectStreamResolver(
     private val api: CineApi,
     private val apiClient: ApiClient,
     private val userAgent: String,
+    private val kari: KariApi? = null,
 ) {
+    // Searches that found nothing a moment ago: the "all servers" retry right after doesn't search again
+    private val kariFoundNothing = ConcurrentHashMap<String, Long>()
+
     /**
-     * Candidate streams in the server's order (the first answered fastest). Throws ApiException /
-     * IOException when no server has the title.
+     * Candidate streams, Kari's first (in Kari's order), else the server's order (the first answered
+     * fastest). Throws ApiException / IOException when no server has the title.
      */
     suspend fun resolve(
         detail: TitleDetail,
@@ -335,6 +454,8 @@ class DirectStreamResolver(
         audioLang: String? = null,
         subLang: String? = null,
     ): List<ResolvedStream> {
+        val fromKari = askKari(detail, source, season, episode, all)
+        if (fromKari.isNotEmpty()) return fromKari
         val item = detail.item
         val response = if (detail.isAnime) {
             api.animeStreams(
@@ -368,5 +489,164 @@ class DirectStreamResolver(
         return response.sources.flatMap { s ->
             streamCandidates(s, subtitles, userAgent, apiClient::resolve)
         }
+    }
+
+    // ------------------------------------------------------------ Kari
+
+    /** Kari's streams, or empty: then the CineBase server is asked. Only cancellation gets out of here. */
+    private suspend fun askKari(
+        detail: TitleDetail,
+        source: PlaybackSource.Direct,
+        season: Int?,
+        episode: Int?,
+        all: Boolean,
+    ): List<ResolvedStream> {
+        val kari = kari ?: return emptyList()
+        if (kari.isCoolingDown) return emptyList()
+        return try {
+            if (kari.baseUrl() == null) return emptyList()
+            // Like the website: a sleeping Kari gets about a minute, then ours is asked instead
+            val budget = if (detail.isAnime) KARI_ANIME_BUDGET_MS else KARI_BUDGET_MS
+            withTimeoutOrNull(budget) { kariStreams(kari, detail, source, season, episode, all) }
+                ?: emptyList<ResolvedStream>().also { System.err.println("Kari: no answer after ${budget / 1000} s") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            System.err.println("Kari: ${e.message}")
+            emptyList()
+        }
+    }
+
+    private suspend fun kariStreams(
+        kari: KariApi,
+        detail: TitleDetail,
+        source: PlaybackSource.Direct,
+        season: Int?,
+        episode: Int?,
+        all: Boolean,
+    ): List<ResolvedStream> {
+        val item = detail.item
+        val anime = detail.isAnime
+        val series = !anime && item.type == "Series"
+        val mode = when {
+            anime -> KariApi.MODE_ANIME
+            series -> KariApi.MODE_TV
+            else -> KariApi.MODE_MOVIES
+        }
+        val tmdbId = item.tmdbId?.trim()
+        // Films and shows with a TMDB id: one question, quick (verified start) or everything
+        if (!anime && tmdbId != null && POSITIVE_ID.matches(tmdbId)) {
+            val s = if (series) season ?: 1 else null
+            val e = if (series) episode ?: 1 else null
+            try {
+                val answer = if (all) kari.fullStream(tmdbId, mode, s, e) else kari.quickStream(tmdbId, mode, s, e)
+                val streams = kariCandidates(answer, userAgent, anime = false)
+                if (streams.isNotEmpty()) return streams
+            } catch (ex: KariException) {
+                if (ex.down) throw ex
+                System.err.println("Kari: ${ex.message}")
+            }
+        }
+
+        // Else by name, like fetchKariDirect in public/js/player.js
+        val title = item.title.trim()
+        if (title.isEmpty()) return emptyList()
+        val audio = if (anime) source.audio else null
+        val key = "$mode:${item.anilistId ?: tmdbId ?: title}:${season ?: 1}:${episode ?: 1}:${audio.orEmpty()}"
+        val now = System.currentTimeMillis()
+        if ((kariFoundNothing[key] ?: 0L) > now) return emptyList()
+        val found = searchKari(kari, detail, mode, title, season, episode, audio)
+        if (found.isEmpty()) {
+            if (kariFoundNothing.size > 100) kariFoundNothing.entries.removeIf { it.value <= now }
+            kariFoundNothing[key] = now + KARI_NOTHING_TTL_MS
+        }
+        return found
+    }
+
+    /** Up to 3 search results, best first; the first one with a playable stream wins. */
+    private suspend fun searchKari(
+        kari: KariApi,
+        detail: TitleDetail,
+        mode: String,
+        title: String,
+        season: Int?,
+        episode: Int?,
+        audio: String?,
+    ): List<ResolvedStream> {
+        val item = detail.item
+        val results = kari.search(title, mode)
+        val matches = KariApi.matches(results, tmdbId = item.tmdbId, anilistId = item.anilistId, title = title, year = item.releaseYear)
+            .take(KARI_MATCHES)
+        if (matches.isEmpty()) System.err.println("Kari: nothing found for \"$title\" ($mode)")
+        for (match in matches) {
+            try {
+                val streams = matchStreams(kari, match, detail, mode, title, season, episode, audio)
+                if (streams.isNotEmpty()) return streams
+            } catch (e: KariException) {
+                if (e.down) throw e
+                System.err.println("Kari: ${match.provider}: ${e.message}")
+            }
+        }
+        return emptyList()
+    }
+
+    /** The streams of one search result: for a show or anime only of the very episode asked for. */
+    private suspend fun matchStreams(
+        kari: KariApi,
+        match: KariSearchResult,
+        detail: TitleDetail,
+        mode: String,
+        title: String,
+        season: Int?,
+        episode: Int?,
+        audio: String?,
+    ): List<ResolvedStream> {
+        val item = detail.item
+        val anime = detail.isAnime
+        val episodic = anime || mode == KariApi.MODE_TV
+        val id = match.id ?: return emptyList()
+        val provider = match.provider ?: return emptyList()
+        val matchTitle = match.title ?: title
+        val tmdbId = match.tmdbId ?: item.tmdbId
+        val anilistId = match.anilistId ?: item.anilistId
+        var epId = id
+        // Anime are numbered straight through (the app's anime "season" is only a 100-episode tab)
+        var epSeason = if (anime) 1 else season?.takeIf { it > 0 } ?: 1
+        var epNum = episode?.takeIf { it > 0 } ?: 1
+        if (episodic) {
+            val list = kari.episodes(id, provider, mode, matchTitle, tmdbId, anilistId, audio)
+            if (list.isNotEmpty()) {
+                val picked = KariApi.pickEpisode(list, epSeason, epNum, anime)
+                if (picked == null) {
+                    System.err.println("Kari: $provider does not have episode $epNum${if (anime) "" else " of season $epSeason"}")
+                    return emptyList()
+                }
+                epId = picked.id ?: return emptyList()
+                KariApi.jsNumber(picked.season).takeIf { it.isFinite() && it != 0.0 }?.let { epSeason = it.toInt() }
+                KariApi.jsNumber(picked.episode).takeIf { it.isFinite() && it != 0.0 }?.let { epNum = it.toInt() }
+            }
+        }
+        val answer = kari.stream(
+            id = epId,
+            mediaId = id,
+            provider = provider,
+            mode = mode,
+            title = matchTitle,
+            season = if (episodic) epSeason else null,
+            episode = if (episodic) epNum else null,
+            tmdbId = tmdbId,
+            anilistId = anilistId,
+            audio = audio,
+            all = !anime,
+        )
+        return kariCandidates(answer, userAgent, anime)
+    }
+
+    private companion object {
+        val POSITIVE_ID = Regex("""^[1-9]\d*$""")
+        const val KARI_MATCHES = 3
+        const val KARI_BUDGET_MS = 75_000L
+        const val KARI_ANIME_BUDGET_MS = 45_000L
+        const val KARI_NOTHING_TTL_MS = 2 * 60 * 1000L
     }
 }

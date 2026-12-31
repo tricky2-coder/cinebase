@@ -92,6 +92,8 @@ fun MainScreen(container: MobileContainer, state: SessionState.Ready) {
                     LaunchedEffect(Unit) { nav.popBackStack() }
                     return@composable
                 }
+                // Kari may be asleep on its free host: wake it while the page is read, as the website does
+                LaunchedEffect(Unit) { container.kari.warmUp() }
                 DetailScreen(
                     ref = TitleRef(source, id),
                     container = container,
@@ -111,7 +113,7 @@ fun MainScreen(container: MobileContainer, state: SessionState.Ready) {
                 }
                 PhonePlayerScreen(
                     request = req,
-                    deps = PlayerDeps(container.api, container.apiClient, container.progress, container.prefs, state.profile.id),
+                    deps = PlayerDeps(container.api, container.apiClient, container.progress, container.prefs, state.profile.id, kari = container.kari),
                     onExit = { nav.popBackStack() },
                 )
             }

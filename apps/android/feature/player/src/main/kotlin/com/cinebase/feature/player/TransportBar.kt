@@ -73,6 +73,7 @@ internal enum class Zone { BAR, BUTTONS, TABS, PANEL }
 internal enum class OsdButton(val glyph: Glyph, val label: String) {
     SUBTITLES(Glyph.SUBTITLES, "Subtitles"),
     AUDIO(Glyph.AUDIO, "Audio"),
+    SERVER(Glyph.SERVER, "Server"),
     PLAYBACK(Glyph.PLAYBACK, "Playback"),
     NEXT(Glyph.NEXT, "Next Episode"),
 }

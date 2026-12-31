@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.cinebase.core.ui.ReduceMotion
 
 /** Line icons in the spirit of the SF Symbols the tvOS player uses (drawn, so no icon font is needed). */
-internal enum class Glyph { SUBTITLES, AUDIO, PLAYBACK, NEXT }
+internal enum class Glyph { SUBTITLES, AUDIO, SERVER, PLAYBACK, NEXT }
 
 @Composable
 internal fun GlyphIcon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
@@ -58,7 +58,17 @@ internal fun GlyphIcon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier,
                     drawLine(tint, Offset(x, h * (0.5f - f / 2)), Offset(x, h * (0.5f + f / 2)), w * 0.09f, StrokeCap.Round)
                 }
             }
-            // gauge.with.needle (playback speed, quality, server)
+            // server.rack: two units, each with a status light and a vent
+            Glyph.SERVER -> {
+                for (top in floatArrayOf(0.14f, 0.54f)) {
+                    drawRoundRect(tint, Offset(w * 0.08f, h * top), Size(w * 0.84f, h * 0.32f),
+                        CornerRadius(w * 0.09f), style = stroke)
+                    val mid = h * (top + 0.16f)
+                    drawCircle(tint, w * 0.055f, Offset(w * 0.26f, mid))
+                    drawLine(tint, Offset(w * 0.46f, mid), Offset(w * 0.74f, mid), stroke.width, StrokeCap.Round)
+                }
+            }
+            // gauge.with.needle (playback speed, quality)
             Glyph.PLAYBACK -> {
                 drawArc(tint, startAngle = 150f, sweepAngle = 240f, useCenter = false,
                     topLeft = Offset(w * 0.08f, h * 0.1f), size = Size(w * 0.84f, h * 0.84f), style = stroke)

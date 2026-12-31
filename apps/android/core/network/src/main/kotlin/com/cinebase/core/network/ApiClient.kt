@@ -118,6 +118,17 @@ class ApiClient(
      */
     val mediaHttpClient: OkHttpClient get() = mediaClient
 
+    /**
+     * For other services (Kari): the same connection pool and timeouts, but never our token, never a
+     * token refresh, no cookies and no HTTP cache.
+     */
+    val externalHttpClient: OkHttpClient by lazy {
+        transport.newBuilder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .authenticator(Authenticator.NONE)
+            .build()
+    }
+
     // Stream and subtitle lookups keep exactly their old client: the server marks them cacheable for
     // 5 min, but a retry after a dead link must reach the server, not get the same links back.
     private val uncachedPaths = listOf(url("streams").encodedPath, url("subtitles").encodedPath)

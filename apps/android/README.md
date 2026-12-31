@@ -23,7 +23,7 @@ or run on an emulator / TV (see "What has and hasn't been verified" below).
 | `:feature:search` | Search-as-you-type + Android TV voice search. |
 | `:feature:detail` | Title page: Play/Resume, My List toggle, season tabs + episodes, cast, related, more like this. |
 | `:feature:settings` | Switch profile, default server, auto-next, sign out. |
-| `:feature:player` | Player screen in the style of the Apple TV (tvOS) player: thin progress bar, round glass buttons (Subtitles, Audio, Playback, Next), frosted popover menus, Info / Episodes tabs, skip and scrub, "Up Next" card; glass menu for the WebView player. See "TV player controls". |
+| `:feature:player` | Player screen in the style of the Apple TV (tvOS) player: thin progress bar, round glass buttons (Subtitles, Audio, Server, Playback, Next), frosted popover menus, Info / Episodes tabs, skip and scrub, "Up Next" card; glass menu for the WebView player. See "TV player controls". |
 | `:feature:person` | Person / voice-actor pages (bio, Known For, filmography), Follow + release-alert toggle, Notifications list. |
 | `:app-tv` | Application, manual dependency wiring, navigation, left navigation rail (with unread count), launcher banner, Watch Next publisher, `cinebase://title/...` deep links. |
 | `:app-mobile` | **Phone / tablet app** (Material 3, touch): sign-in, Who's Watching + PIN, Home, Search, My List, title page, full-screen landscape player with Media3's touch controls, Settings. Uses `:core:*` and `:core:presentation` only, no TV UI. |
@@ -71,7 +71,18 @@ Pressing Play (or an episode) opens the player with the user's default server fi
   itself is shown full screen in a WebView that refuses pop-ups, blocks off-site redirects and answers
   known ad hosts with nothing. The remote's arrows go to the page; play/pause and fast-forward/rewind
   keys are mapped. **Back** opens a menu (server, reload, exit).
-- **Direct:** `/api/v1/streams/media` or `/api/v1/streams/anime/:id/:ep` (Sub and Dub for anime).
+- **Direct (Auto) asks Kari first**, the way the website's player does (`KariApi`, `DirectStreamResolver`):
+  a quick answer for the TMDB id (`/api/stream?startup=quick`; **Search All Sources** asks
+  `startup=full&all=1`), else Kari's search → episodes → stream, trying up to 3 results that match the
+  TMDB / AniList id (a different title or a missing episode never plays). Each Kari stream is tried at
+  its own host with the headers Kari names, then through Kari's proxy. Kari's address comes from
+  `-Pcinebase.kariUrl=https://…` or, when that is empty, from the CineBase server's
+  `GET /api/v1/kari` (its `KARI_API_URL`; nothing when `KARI_API_KEY` is set, since that key must stay
+  on the server). The CineBase token is never sent to Kari. Kari is woken while a title page is open
+  (it sleeps on a free host), gets up to 75 s (45 s for anime), and when it is unreachable it is skipped
+  for 2 minutes.
+- **Direct without Kari** (not configured, down, or nothing found): `/api/v1/streams/media` or
+  `/api/v1/streams/anime/:id/:ep` (Sub and Dub for anime).
   Streams that need a Referer, or whose playlist is encrypted, go through
   `/api/v1/streams/proxy` with the Bearer token; others are fetched straight from the host.
   The token is only ever sent to the CineBase server, never to stream hosts.
@@ -116,7 +127,7 @@ Modelled on the tvOS system player (`feature/player`: `TransportBar.kt`, `GlassM
   | | ▲ / ▼ | show the controls / show them with the Info panel |
   | Progress bar | ◀ ▶ | skip 10 s while playing; while paused, or held, scrub (10 s → 30 s → 90 s steps) with a time bubble; release / OK jumps, Back cancels |
   | | ▲ / ▼ | buttons / tabs |
-  | Buttons | ◀ ▶, OK | move, open the menu (Subtitles, Audio, Playback › Speed / Quality / Server) or play the next episode |
+  | Buttons | ◀ ▶, OK | move, open the menu (Subtitles, Audio, Server, Playback › Speed / Quality) or play the next episode |
   | Tabs | ◀ ▶, ▼ / OK | switch Info / Episodes, enter the episode row (OK plays an episode) |
   | Anywhere | Menu ☰ / Captions | open or close the Subtitles menu |
   | Anywhere | Back | one level out: menu page → menu → panel → tabs → controls → exit |
@@ -127,6 +138,16 @@ Modelled on the tvOS system player (`feature/player`: `TransportBar.kt`, `GlassM
   focus, so it can't be lost while layers fade; TalkBack / VoiceView hear where it is through a live
   region. The release of any key the controls used is consumed too, so an OK that resumes playback can't
   click the Up Next card that appeared meanwhile. The layout stays left-to-right in every language.
+
+- **Server button** (rack icon): every server for the title with a tick on the playing one ("Kari" next
+  to Direct (Auto) when Kari found its stream), and **Search All Sources**, which asks Direct (Auto)
+  for every source it knows and continues from the same point.
+- **Quality** (Playback › Quality) offers **4K, 1080p and 720p**. Each is a ceiling: adaptive (HLS)
+  streams play the best size at or below it and still drop lower when the connection can't keep up;
+  when the server sends each size as a stream of its own, the player moves to the one of that size.
+  Sizes go by the frame, so a 1920×800 scope film counts as 1080p. A note says when the video has
+  nothing bigger ("This video goes up to 1080p."). Every video starts at **Settings → Default
+  resolution** (1080p unless changed); a pick in the menu lasts for that video only.
 
 - **Playground (debug builds only):** the same controls on a public sample stream, no server or sign-in:
 

@@ -17,12 +17,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import com.cinebase.core.data.AppPreferences
 import com.cinebase.core.data.ProgressSync
+import com.cinebase.core.data.QualityTier
 import com.cinebase.core.model.Episode
 import com.cinebase.core.model.PlayRequest
 import com.cinebase.core.model.PlayerOption
 import com.cinebase.core.network.ApiClient
 import com.cinebase.core.network.CineApi
 import com.cinebase.core.network.HistoryRequest
+import com.cinebase.core.network.KariApi
 import com.cinebase.core.player.CinePlayer
 import com.cinebase.core.player.DirectStreamResolver
 import com.cinebase.core.player.EmbedUrls
@@ -53,6 +55,8 @@ class PlayerDeps(
     val progress: ProgressSync,
     val prefs: AppPreferences,
     val profileId: Int,
+    /** Kari, which the Direct (Auto) server asks first; null = only the CineBase server. */
+    val kari: KariApi? = null,
 )
 
 /** Where playback currently stands. */
@@ -97,8 +101,13 @@ data class PlayerUiState(
     val audioTracks: List<TrackOption> = emptyList(),
     val serverAudioOptions: List<ServerAudioOption> = emptyList(),
     val animeAudioOptions: List<AnimeAudioOption> = emptyList(),
+    /** 4K / 1080p / 720p while ExoPlayer plays; empty otherwise (the web player has its own). */
     val qualityOptions: List<QualityOption> = emptyList(),
-    val selectedQuality: String = QUALITY_AUTO_LABEL,
+    val selectedQuality: String = QualityTier.DEFAULT.label,
+    /** "This video goes up to 1080p." when it has nothing bigger. */
+    val qualityNote: String? = null,
+    /** Where the Direct server found the stream now playing ("Kari"); null otherwise. */
+    val serverDetail: String? = null,
     val onlineSubtitlesSearching: Boolean = false,
     val onlineSubtitlesStatus: String? = null,
     val next: EpisodeRef? = null,
@@ -116,12 +125,7 @@ data class PlayerUiState(
     val episodes: List<Episode> = emptyList(),
     val episodesSeason: Int? = null,
     val episodesLoading: Boolean = false,
-) {
-    companion object {
-        const val QUALITY_AUTO = "auto"
-        const val QUALITY_AUTO_LABEL = "Auto"
-    }
-}
+)
 
 /**
  * Hybrid playback (plan.md §3.3):
@@ -158,10 +162,7 @@ class PlayerViewModel(
     /** Per stream: retried once without side-loaded subtitles / once after a network error. */
     private var droppedSubtitles = false
     private var networkRetried = false
-    /** Height of the video track the user picked ("720p"), re-applied on the next stream. */
-    private var restoreQuality = false
-
-    private val resolver = DirectStreamResolver(deps.api, deps.apiClient, UserAgents.browser(app))
+    private val resolver = DirectStreamResolver(deps.api, deps.apiClient, UserAgents.browser(app), deps.kari)
     private val historyKey = detail.historyKey()
     private val sources = PlaybackSources.forTitle(detail, deps.prefs.preferredServerKey.value)
     private val serverOrigin: String = deps.apiClient.baseUrl.let { u ->
@@ -203,8 +204,8 @@ class PlayerViewModel(
     private var restoreAudio = false
     private var preferredAnimeAudio: String = (sources.firstOrNull() as? PlaybackSource.Direct)?.audio
         ?: PlaybackSource.AUDIO_SUB
-    private var preferredQuality: String? = null
-    private var selectedQuality: String = PlayerUiState.QUALITY_AUTO_LABEL
+    /** Ceiling for the video size: Settings' default, changed for this video in the Quality menu. */
+    private var qualityTier: QualityTier = deps.prefs.defaultQuality.value
 
     private val _state = MutableStateFlow(
         PlayerUiState(
@@ -242,6 +243,7 @@ class PlayerViewModel(
 
     init {
         exoPlayer.addListener(listener)
+        applyQualityCap()
         start(sources.firstOrNull(), startPositionMs)
         loadEpisodes()
         viewModelScope.launch {
@@ -284,57 +286,64 @@ class PlayerViewModel(
         }
     }
 
-    /** Height from a picked quality label like "720p"; null for Auto or server labels like "HD". */
-    private fun preferredHeight(): Int? =
-        preferredQuality?.let { Regex("""^(\d{3,4})p$""", RegexOption.IGNORE_CASE).find(it.trim()) }
-            ?.groupValues?.get(1)?.toIntOrNull()
+    // ------------------------------------------------------------ quality: 4K / 1080p / 720p
 
-    private fun buildQualityOptions(tracks: Tracks): Pair<List<QualityOption>, String> {
-        data class EmbeddedVideo(val id: String, val height: Int, val bitrate: Int, val selected: Boolean)
-        val embeddedByHeight = LinkedHashMap<Int, EmbeddedVideo>()
-        tracks.groups.forEachIndexed { gi, group ->
-            if (group.type != C.TRACK_TYPE_VIDEO) return@forEachIndexed
-            for (i in 0 until group.length) {
-                if (!group.isTrackSupported(i)) continue
-                val format = group.getTrackFormat(i)
-                if (format.height <= 0) continue
-                val entry = EmbeddedVideo("$gi:$i", format.height, format.bitrate, group.isTrackSelected(i))
-                val existing = embeddedByHeight[format.height]
-                if (existing == null || (entry.selected && !existing.selected) ||
-                    (entry.selected == existing.selected && entry.bitrate > existing.bitrate)
-                ) {
-                    embeddedByHeight[format.height] = entry
-                }
-            }
-        }
-        val embeddedSorted = embeddedByHeight.values.sortedByDescending { it.height }
-        val seenRanks = embeddedSorted.map { it.height }.toMutableSet()
-        val seenLabels = embeddedSorted.map { "${it.height}p".lowercase() }.toMutableSet()
+    /** Size class of a server stream from its label ("1080p", "4K", "HD"); null when it doesn't say. */
+    private fun ResolvedStream.tier(): QualityTier? =
+        quality?.let { QualityTier.ofLines(StreamOptions.qualityRank(it)) }
 
-        val rawOptions = buildList {
-            embeddedSorted.forEach { v ->
-                add(QualityOption("track:${v.id}", "${v.height}p", false))
-            }
-            StreamOptions.serverQualities(allCandidates).forEach { q ->
-                val rank = StreamOptions.qualityRank(q)
-                val isDuplicate = if (rank > 0) rank in seenRanks else q.lowercase() in seenLabels
-                if (!isDuplicate) {
-                    if (rank > 0) seenRanks += rank else seenLabels += q.lowercase()
-                    add(QualityOption("server:$q", q, false))
-                }
-            }
-        }
-        val wantAuto = selectedQuality.equals(PlayerUiState.QUALITY_AUTO_LABEL, ignoreCase = true)
-        val matchedIndex = if (wantAuto) -1 else rawOptions.indexOfFirst {
-            StreamOptions.qualitiesMatch(it.label, selectedQuality)
-        }
-        val autoSelected = matchedIndex < 0
-        val options = listOf(
-            QualityOption(PlayerUiState.QUALITY_AUTO, PlayerUiState.QUALITY_AUTO_LABEL, autoSelected)
-        ) + rawOptions.mapIndexed { index, opt -> opt.copy(selected = index == matchedIndex) }
-        val effectiveLabel = if (autoSelected) PlayerUiState.QUALITY_AUTO_LABEL else rawOptions[matchedIndex].label
-        return options to effectiveLabel
+    private fun ResolvedStream.speaks(code: String): Boolean =
+        StreamOptions.audioChoice(this)?.code.equals(code, ignoreCase = true)
+
+    /**
+     * The stream to start, from [streams] in the server's order (the first answered fastest): one
+     * in the chosen audio language when there is one; of those, one of exactly the chosen size, else
+     * the first that isn't bigger (an unlabelled one is usually a playlist with every size in it),
+     * else the smallest.
+     */
+    private fun pickCandidate(streams: List<ResolvedStream>, audioCode: String? = preferredAudioCode): ResolvedStream? {
+        val audio = StreamOptions.normalizeAudioCode(audioCode)
+        val pool = audio?.let { code -> streams.filter { it.speaks(code) } }?.takeIf { it.isNotEmpty() } ?: streams
+        return pool.firstOrNull { it.tier() == qualityTier }
+            ?: pool.firstOrNull { s -> s.tier().let { it == null || it.lines <= qualityTier.lines } }
+            ?: pool.minByOrNull { it.tier()?.lines ?: Int.MAX_VALUE }
     }
+
+    /**
+     * Caps adaptive (HLS) streams at the chosen size. Below the cap ExoPlayer still adapts, so a
+     * slow connection drops to a smaller size instead of stalling.
+     */
+    private fun applyQualityCap() {
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+            .setMaxVideoSize(qualityTier.maxWidth, qualityTier.maxHeight)
+            .build()
+    }
+
+    /** The biggest size among [tracks]' video this TV can play; null before they're known. */
+    private fun tracksTier(tracks: Tracks): QualityTier? = tracks.groups
+        .filter { it.type == C.TRACK_TYPE_VIDEO }
+        .flatMap { group -> (0 until group.length).filter(group::isTrackSupported).map(group::getTrackFormat) }
+        .mapNotNull { QualityTier.of(it.width, it.height) }
+        .maxByOrNull { it.lines }
+
+    /** The biggest size this video comes in: the playing stream's tracks and every server stream's label. */
+    private fun bestTier(tracks: Tracks): QualityTier? =
+        (listOfNotNull(tracksTier(tracks)) + allCandidates.mapNotNull { it.tier() }).maxByOrNull { it.lines }
+
+    private fun PlayerUiState.withQuality(tracks: Tracks): PlayerUiState {
+        val best = bestTier(tracks)
+        return copy(
+            qualityOptions = QualityTier.entries.map { QualityOption(it.name, it.label, it == qualityTier) },
+            selectedQuality = qualityTier.label,
+            qualityNote = best?.takeIf { it != QualityTier.UHD }?.let { "This video goes up to ${it.label}." },
+        )
+    }
+
+    /** "Kari" when Direct's stream came from Kari; null for the CineBase server's own and for embeds. */
+    private fun serverDetail(): String? =
+        if (current is PlaybackSource.Direct && currentStream?.provider != null) "Kari" else null
 
     private suspend fun resolveDirect(source: PlaybackSource.Direct, all: Boolean): List<ResolvedStream> = try {
         resolver.resolve(
@@ -343,7 +352,7 @@ class PlayerViewModel(
             season = season,
             episode = episode,
             all = all,
-            quality = preferredQuality,
+            quality = qualityTier.label,
             audioLang = apiAudioLang(),
             subLang = preferredSubLang,
         )
@@ -389,6 +398,8 @@ class PlayerViewModel(
                 serverAudioOptions = emptyList(),
                 animeAudioOptions = buildAnimeAudioOptions(),
                 qualityOptions = emptyList(),
+                qualityNote = null,
+                serverDetail = null,
                 onlineSubtitlesSearching = false,
             )
         }
@@ -425,8 +436,7 @@ class PlayerViewModel(
                     }
                     if (myAttempt != attempt) return@launch
                     allCandidates = streams
-                    val first = StreamOptions.findBestCandidate(streams, audioCode = preferredAudioCode, quality = preferredQuality)
-                        ?: streams.firstOrNull()
+                    val first = pickCandidate(streams)
                     if (first == null) {
                         fallbackToNext("${current?.label ?: "This server"} has no stream for this title right now.")
                     } else {
@@ -453,16 +463,13 @@ class PlayerViewModel(
         networkRetried = false
         restoreSubtitle = subtitleLabel != null
         restoreAudio = audioTrackLabel != null || preferredAudioCode != null
-        restoreQuality = preferredHeight() != null
-        val (qualityOptions, effectiveQuality) = buildQualityOptions(Tracks.EMPTY)
         _state.update {
             it.copy(
                 stage = Stage.Native,
                 serverAudioOptions = buildServerAudioOptions(),
                 animeAudioOptions = buildAnimeAudioOptions(),
-                qualityOptions = qualityOptions,
-                selectedQuality = effectiveQuality,
-            )
+                serverDetail = serverDetail(),
+            ).withQuality(Tracks.EMPTY)
         }
         playCurrent(merged)
     }
@@ -512,6 +519,8 @@ class PlayerViewModel(
                 serverAudioOptions = emptyList(),
                 animeAudioOptions = buildAnimeAudioOptions(),
                 qualityOptions = emptyList(),
+                qualityNote = null,
+                serverDetail = null,
                 onlineSubtitlesSearching = false,
                 onlineSubtitlesStatus = null,
             )
@@ -605,9 +614,10 @@ class PlayerViewModel(
                 .setPreferredAudioLanguage(targetCode)
                 .build()
         }
-        val target = StreamOptions.findBestCandidate(allCandidates, audioCode = targetCode, quality = preferredQuality)
+        val target = allCandidates.filter { it.speaks(targetCode) }.let { pickCandidate(it, targetCode) }
         when {
-            target != null && target !== currentStream && target != currentStream -> {
+            // By address: the playing copy may carry extra subtitles found online
+            target != null && target.url != currentStream?.url -> {
                 startPositionMs = livePositionMs()
                 candidates = StreamOptions.remainingCandidates(allCandidates, target, targetCode)
                 playNative(target)
@@ -622,56 +632,28 @@ class PlayerViewModel(
         }
     }
 
-    /** Picks "Auto", an embedded video height track ("track:<gi>:<ti>"), or a server quality ("server:<label>"). */
+    /**
+     * 4K / 1080p / 720p picked in the Quality menu ([id] is a [QualityTier] name), for this video
+     * only. Adaptive streams change size in place; when the server sends each size as a stream of
+     * its own, playback moves to the one of that size, from where it was.
+     */
     fun selectQuality(id: String) {
-        when {
-            id == PlayerUiState.QUALITY_AUTO -> {
-                selectedQuality = PlayerUiState.QUALITY_AUTO_LABEL
-                preferredQuality = null
-                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-                    .build()
-                val (options, effective) = buildQualityOptions(exoPlayer.currentTracks)
-                _state.update { it.copy(qualityOptions = options, selectedQuality = effective) }
-            }
-            id.startsWith("track:") -> {
-                val (groupIndex, trackIndex) = id.removePrefix("track:")
-                    .split(':')
-                    .mapNotNull { it.toIntOrNull() }
-                    .takeIf { it.size == 2 } ?: return
-                val group = exoPlayer.currentTracks.groups.getOrNull(groupIndex) ?: return
-                if (group.type != C.TRACK_TYPE_VIDEO || trackIndex !in 0 until group.length || !group.isTrackSupported(trackIndex)) return
-                val format = group.getTrackFormat(trackIndex)
-                val label = if (format.height > 0) "${format.height}p" else PlayerUiState.QUALITY_AUTO_LABEL
-                selectedQuality = label
-                preferredQuality = if (format.height > 0) label else null
-                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-                    .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
-                    .build()
-                val (options, effective) = buildQualityOptions(exoPlayer.currentTracks)
-                _state.update { it.copy(qualityOptions = options, selectedQuality = effective) }
-            }
-            id.startsWith("server:") -> {
-                val label = id.removePrefix("server:").trim()
-                if (label.isEmpty()) return
-                selectedQuality = label
-                preferredQuality = label
-                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-                    .build()
-                val target = StreamOptions.findBestCandidate(allCandidates, audioCode = preferredAudioCode, quality = label)
-                if (target != null && target !== currentStream && target != currentStream) {
-                    startPositionMs = livePositionMs()
-                    candidates = StreamOptions.remainingCandidates(allCandidates, target, preferredAudioCode)
-                    playNative(target)
-                } else {
-                    val (options, effective) = buildQualityOptions(exoPlayer.currentTracks)
-                    _state.update { it.copy(qualityOptions = options, selectedQuality = effective) }
-                }
-            }
+        val tier = QualityTier.entries.firstOrNull { it.name == id } ?: return
+        qualityTier = tier
+        applyQualityCap()
+        val active = currentStream
+        // How big the playing stream goes: its tracks, else its label. A labelled stream is one size
+        // (move to the stream of the new size); a playlist only needs moving when it can't go that big.
+        val reach = tracksTier(exoPlayer.currentTracks) ?: active?.tier()
+        val move = _state.value.stage == Stage.Native && active != null && reach != null && reach != tier &&
+            (active.tier() != null || reach.lines < tier.lines)
+        val target = if (move) pickCandidate(allCandidates)?.takeIf { it.tier() == tier && it.url != active?.url } else null
+        if (target != null) {
+            startPositionMs = livePositionMs()
+            candidates = StreamOptions.remainingCandidates(allCandidates, target, preferredAudioCode)
+            playNative(target)
+        } else {
+            _state.update { it.withQuality(exoPlayer.currentTracks) }
         }
     }
 
@@ -865,16 +847,13 @@ class PlayerViewModel(
         val rawAudio = list(C.TRACK_TYPE_AUDIO)
         val textTracks = rawText.map { it.option }
         val audioTracks = rawAudio.map { it.option }
-        val (qualityOptions, effectiveQuality) = buildQualityOptions(tracks)
         _state.update {
             it.copy(
                 textTracks = textTracks,
                 audioTracks = audioTracks,
                 serverAudioOptions = buildServerAudioOptions(),
                 animeAudioOptions = buildAnimeAudioOptions(),
-                qualityOptions = qualityOptions,
-                selectedQuality = effectiveQuality,
-            )
+            ).let { s -> if (s.stage == Stage.Native) s.withQuality(tracks) else s }
         }
         // Media3 overrides are group-specific. Sidecar tracks often only have a label,
         // so a language preference alone cannot restore them on the next episode.
@@ -884,21 +863,6 @@ class PlayerViewModel(
                 restoreSubtitle = false
                 if (!match.selected) selectTrack(C.TRACK_TYPE_TEXT, match.id)
             }
-        }
-        // A picked height ("720p") was an override on the old stream's track group; find the same
-        // height in this stream's video tracks so the menu's tick stays true.
-        if (restoreQuality) {
-            val height = preferredHeight()
-            val match = height?.let { h ->
-                tracks.groups.withIndex().firstNotNullOfOrNull { (gi, group) ->
-                    if (group.type != C.TRACK_TYPE_VIDEO) return@firstNotNullOfOrNull null
-                    (0 until group.length).firstOrNull { i ->
-                        group.isTrackSupported(i) && group.getTrackFormat(i).height == h
-                    }?.let { i -> "track:$gi:$i" to group.isTrackSelected(i) }
-                }
-            }
-            if (match != null || tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }) restoreQuality = false
-            if (match != null && !match.second) selectQuality(match.first)
         }
         if (restoreAudio) {
             val byLabel = audioTrackLabel?.let { wanted ->
@@ -1064,7 +1028,7 @@ class PlayerViewModel(
                     source = source,
                     season = next.season,
                     episode = next.episode,
-                    quality = preferredQuality,
+                    quality = qualityTier.label,
                     audioLang = apiAudioLang(),
                     subLang = preferredSubLang,
                 )

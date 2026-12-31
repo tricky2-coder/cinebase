@@ -37,6 +37,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cinebase.core.data.CatalogRepository
 import com.cinebase.core.data.Loadable
 import com.cinebase.core.data.PreferredServer
+import com.cinebase.core.data.QualityTier
 import com.cinebase.core.data.SessionState
 import com.cinebase.core.model.CatalogItem
 import com.cinebase.core.model.CatalogRow
@@ -186,6 +187,7 @@ fun MyListScreen(container: MobileContainer, onOpen: (CatalogItem) -> Unit) {
 fun SettingsScreen(container: MobileContainer, state: SessionState.Ready) {
     val server by container.prefs.preferredServer.collectAsStateWithLifecycle()
     val autoNext by container.prefs.autoNext.collectAsStateWithLifecycle()
+    val quality by container.prefs.defaultQuality.collectAsStateWithLifecycle()
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -204,6 +206,15 @@ fun SettingsScreen(container: MobileContainer, state: SessionState.Ready) {
                 modifier = Modifier.clickable {
                     val all = PreferredServer.entries
                     container.prefs.setPreferredServer(all[(all.indexOf(server) + 1) % all.size])
+                },
+            )
+            ListItem(
+                headlineContent = { Text("Default resolution") },
+                supportingContent = { Text("Videos start at this size, or the best below it. Tap to change.") },
+                trailingContent = { Text(quality.label) },
+                modifier = Modifier.clickable {
+                    val all = QualityTier.entries
+                    container.prefs.setDefaultQuality(all[(quality.ordinal + 1) % all.size])
                 },
             )
             ListItem(

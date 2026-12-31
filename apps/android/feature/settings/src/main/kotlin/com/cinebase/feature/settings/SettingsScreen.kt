@@ -23,6 +23,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.cinebase.core.data.AppPreferences
 import com.cinebase.core.data.PreferredServer
+import com.cinebase.core.data.QualityTier
 import com.cinebase.core.data.SessionRepository
 import com.cinebase.core.model.Profile
 import com.cinebase.core.model.User
@@ -50,6 +51,7 @@ fun SettingsScreen(
         }
     }
     val autoNext by prefs.autoNext.collectAsStateWithLifecycle()
+    val quality by prefs.defaultQuality.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var confirmSignOut by remember { mutableStateOf(false) }
     // "Press again to sign out" only stays armed for a moment, so a later stray OK can't sign out
@@ -82,6 +84,14 @@ fun SettingsScreen(
                 headlineContent = { Text("Default server") },
                 supportingContent = { Text("Tried first when you press Play. Press to change.") },
                 trailingContent = { Text(PreferredServer.labelForKey(serverKey)) },
+            )
+            ListItem(
+                selected = false,
+                // 4K → 1080p → 720p → 4K: the order the player's Quality menu lists them in
+                onClick = { prefs.setDefaultQuality(QualityTier.entries[(quality.ordinal + 1) % QualityTier.entries.size]) },
+                headlineContent = { Text("Default resolution") },
+                supportingContent = { Text("Videos start at this size, or the best below it. Press to change.") },
+                trailingContent = { Text(quality.label) },
             )
             ListItem(
                 selected = false,

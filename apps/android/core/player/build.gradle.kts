@@ -26,4 +26,5 @@ dependencies {
     implementation(libs.androidx.media3.datasource.okhttp)
 
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
 }

@@ -312,6 +312,18 @@ router.get('/streams/anime/:id/:ep', requireApiProfile, h(async (req, res) => {
 // segments arrive every few seconds and the profile was already checked when the stream was resolved.
 router.get('/streams/proxy', requireApiUser, createProxyHandler(APP_PROXY, { hideUpstreamAuthErrors: true }));
 
+// Where the apps ask Kari (kari-api) for streams themselves, as the website's player does: { url } or
+// { url: null }. Null as well when Kari needs a key (KARI_API_KEY): that key stays on the server.
+function kariUrlForApps(env = process.env) {
+  const url = String(env.KARI_API_URL || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/[^/\s]+/i.test(url) || String(env.KARI_API_KEY || '').trim()) return null;
+  return url;
+}
+
+router.get('/kari', privateNoStore, requireApiUser, (req, res) => {
+  res.json({ url: kariUrlForApps() });
+});
+
 // ================================================================ WATCHLIST / HISTORY
 
 const pid = req => req.apiAuth.profileId;

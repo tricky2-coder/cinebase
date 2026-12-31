@@ -72,6 +72,16 @@ class AppPreferences(context: Context) {
         _autoNext.value = enabled
     }
 
+    private val _defaultQuality = MutableStateFlow(QualityTier.fromStored(prefs.getString(KEY_QUALITY, null)))
+
+    /** Resolution every video starts at (the player's Quality menu changes it for that video only). */
+    val defaultQuality: StateFlow<QualityTier> = _defaultQuality.asStateFlow()
+
+    fun setDefaultQuality(tier: QualityTier) {
+        prefs.edit { putString(KEY_QUALITY, tier.name) }
+        _defaultQuality.value = tier
+    }
+
     /**
      * Name shown on the /pair page and in the account's device list: the name the user gave the
      * device ("Living Room Fire TV"), else maker + model (on Fire TV that is a code like "Amazon AFTMM").
@@ -90,5 +100,6 @@ class AppPreferences(context: Context) {
     private companion object {
         const val KEY_SERVER = "preferred_server"
         const val KEY_AUTO_NEXT = "auto_next"
+        const val KEY_QUALITY = "default_quality"
     }
 }

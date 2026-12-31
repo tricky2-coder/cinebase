@@ -288,6 +288,8 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                     LaunchedEffect(Unit) { nav.popBackStack() }
                     return@composable
                 }
+                // Kari may be asleep on its free host: wake it while the page is read, as the website does
+                LaunchedEffect(Unit) { container.kari.warmUp() }
                 DetailScreen(
                     ref = TitleRef(source, id),
                     catalog = container.catalog,
@@ -325,6 +327,7 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                         progress = container.progress,
                         prefs = container.prefs,
                         profileId = state.profile.id,
+                        kari = container.kari,
                     ),
                     onExit = { nav.popBackStack() },
                 )

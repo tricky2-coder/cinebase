@@ -24,6 +24,9 @@ interface PlayerActions {
     fun findOnlineSubtitles()
     fun switchSource(source: PlaybackSource)
     fun setSpeed(speed: Float)
+
+    /** Direct (Auto) asks every source it knows (Kari's full search), from where playback is. */
+    fun searchAllSources() {}
 }
 
 internal class ViewModelActions(private val vm: PlayerViewModel) : PlayerActions {
@@ -42,4 +45,5 @@ internal class ViewModelActions(private val vm: PlayerViewModel) : PlayerActions
     override fun findOnlineSubtitles() = vm.findOnlineSubtitles()
     override fun switchSource(source: PlaybackSource) = vm.switchSource(source)
     override fun setSpeed(speed: Float) = vm.setSpeed(speed)
+    override fun searchAllSources() = vm.retryAllSources()
 }

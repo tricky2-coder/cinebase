@@ -231,6 +231,7 @@ private fun PlayerControlsContent(
     val buttons = buildList {
         add(OsdButton.SUBTITLES)
         if (hasAudioOptions(state)) add(OsdButton.AUDIO)
+        if (state.sources.isNotEmpty()) add(OsdButton.SERVER)
         add(OsdButton.PLAYBACK)
         if (state.next != null) add(OsdButton.NEXT)
     }
@@ -250,6 +251,7 @@ private fun PlayerControlsContent(
             findOnlineSubtitles = controls::findOnlineSubtitles,
             selectSource = controls::switchSource,
             selectSpeed = controls::setSpeed,
+            searchAllSources = controls::searchAllSources,
         )
     }
     val menuItemsNow = menu?.let { menuItems(it.page, state, menuActions) }
@@ -263,6 +265,7 @@ private fun PlayerControlsContent(
         val page = when (button) {
             OsdButton.SUBTITLES -> MenuPage.SUBTITLES
             OsdButton.AUDIO -> MenuPage.AUDIO
+            OsdButton.SERVER -> MenuPage.SERVER
             OsdButton.PLAYBACK -> MenuPage.PLAYBACK
             OsdButton.NEXT -> { controls.playNext(); hideOsd(); return }
         }

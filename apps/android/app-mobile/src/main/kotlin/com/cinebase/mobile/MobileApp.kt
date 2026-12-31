@@ -17,6 +17,7 @@ import com.cinebase.core.data.SessionState
 import com.cinebase.core.data.cache.CacheDatabase
 import com.cinebase.core.network.ApiClient
 import com.cinebase.core.network.CineApi
+import com.cinebase.core.network.KariApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -32,6 +33,9 @@ class MobileContainer(app: Application) {
     private var sessionRef: SessionRepository? = null
     val apiClient = ApiClient(baseUrl, tokens, onSessionExpired = { sessionRef?.onSessionExpired() })
     val api = CineApi(apiClient)
+
+    /** Kari, which Direct (Auto) asks first. Never gets our token; its address is BuildConfig's or the server's. */
+    val kari = KariApi(apiClient, configuredUrl = BuildConfig.KARI_API_URL)
 
     /** Outlives screens, so "save progress on exit" finishes after the player closes. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

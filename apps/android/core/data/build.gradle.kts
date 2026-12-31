@@ -29,4 +29,5 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.security.crypto)
     api(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
 }

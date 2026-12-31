@@ -8,6 +8,8 @@ plugins {
 }
 
 val baseUrl = (project.findProperty("cinebase.baseUrl") as String?) ?: "http://10.0.2.2:3000"
+// Kari, the stream finder Direct (Auto) asks first: `cinebase.kariUrl`, or empty to ask the server (/api/v1/kari)
+val kariUrl = ((project.findProperty("cinebase.kariUrl") as String?) ?: "").trim()
 
 android {
     namespace = "com.cinebase.mobile"
@@ -20,6 +22,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
+        buildConfigField("String", "KARI_API_URL", "\"$kariUrl\"")
     }
 
     buildTypes {

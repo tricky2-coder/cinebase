@@ -6,6 +6,8 @@ plugins {
 
 // Server the app talks to: gradle.properties `cinebase.baseUrl`, or -Pcinebase.baseUrl=... on the command line
 val baseUrl = (project.findProperty("cinebase.baseUrl") as String?) ?: "http://10.0.2.2:3000"
+// Kari, the stream finder Direct (Auto) asks first: `cinebase.kariUrl`, or empty to ask the server (/api/v1/kari)
+val kariUrl = ((project.findProperty("cinebase.kariUrl") as String?) ?: "").trim()
 
 android {
     namespace = "com.cinebase.tv"
@@ -18,6 +20,7 @@ android {
         versionCode = 1
         versionName = "0.2.0"
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
+        buildConfigField("String", "KARI_API_URL", "\"$kariUrl\"")
     }
 
     buildTypes {
@@ -50,11 +53,18 @@ android {
 tasks.configureEach {
     if (name == "preReleaseBuild") {
         val url = baseUrl
+        val kari = kariUrl
         doFirst {
             if (!url.startsWith("https://", ignoreCase = true)) {
                 throw GradleException(
                     "cinebase.baseUrl must be an https:// URL for release builds (cleartext is disabled), " +
                         "but it is \"$url\". Set it in gradle.properties or pass -Pcinebase.baseUrl=https://your-site.example"
+                )
+            }
+            if (kari.isNotEmpty() && !kari.startsWith("https://", ignoreCase = true)) {
+                throw GradleException(
+                    "cinebase.kariUrl must be an https:// URL for release builds (cleartext is disabled), " +
+                        "but it is \"$kari\". Leave it empty to let the CineBase server say where Kari is."
                 )
             }
         }

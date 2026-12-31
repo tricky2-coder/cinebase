@@ -28,6 +28,7 @@ import com.cinebase.core.model.TitleInfo
 import com.cinebase.core.player.EpisodeNavigator
 import com.cinebase.core.player.EpisodeRef
 import com.cinebase.core.player.PlaybackSource
+import com.cinebase.core.data.QualityTier
 import com.cinebase.core.presentation.PlayerUiState
 import com.cinebase.core.presentation.QualityOption
 import com.cinebase.core.presentation.Stage
@@ -120,11 +121,9 @@ private val sampleSources = listOf(
     PlaybackSource.Direct(),
 )
 
-private val sampleQualities = listOf("auto" to "Auto", "1080" to "1080p", "720" to "720p", "480" to "480p")
-
 /** Stands in for PlayerViewModel: real ExoPlayer transport, pretend servers / quality / episodes. */
 private class PlaygroundSession(private val player: ExoPlayer, private val scope: CoroutineScope) : PlayerActions {
-    private var quality = "auto"
+    private var quality = QualityTier.DEFAULT
     private var nextDismissed = false
 
     val state = MutableStateFlow(
@@ -180,8 +179,10 @@ private class PlaygroundSession(private val player: ExoPlayer, private val scope
                 speed = player.playbackParameters.speed,
                 textTracks = tracks(C.TRACK_TYPE_TEXT),
                 audioTracks = tracks(C.TRACK_TYPE_AUDIO),
-                qualityOptions = sampleQualities.map { (id, label) -> QualityOption(id, label, id == quality) },
-                selectedQuality = sampleQualities.first { it.first == quality }.second,
+                qualityOptions = QualityTier.entries.map { QualityOption(it.name, it.label, it == quality) },
+                selectedQuality = quality.label,
+                qualityNote = bestTier()?.takeIf { it != QualityTier.UHD }?.let { "This video goes up to ${it.label}." },
+                serverDetail = if (s.current is PlaybackSource.Direct) "Kari" else null,
                 nextOffered = offer || (s.nextOffered && player.playbackState == Player.STATE_ENDED),
                 countdown = if (offer) ((remaining + 999) / 1000).toInt() else null,
             )
@@ -226,7 +227,18 @@ private class PlaygroundSession(private val player: ExoPlayer, private val scope
 
     override fun selectServerAudio(code: String) = Unit
     override fun selectAnimeAudio(audio: String) = Unit
-    override fun selectQuality(id: String) { quality = id }
+    override fun selectQuality(id: String) {
+        quality = QualityTier.entries.firstOrNull { it.name == id } ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(quality.maxWidth, quality.maxHeight)
+            .build()
+    }
+
+    private fun bestTier(): QualityTier? = player.currentTracks.groups
+        .filter { it.type == C.TRACK_TYPE_VIDEO }
+        .flatMap { g -> (0 until g.length).filter(g::isTrackSupported).map(g::getTrackFormat) }
+        .mapNotNull { QualityTier.of(it.width, it.height) }
+        .maxByOrNull { it.lines }
     override fun findOnlineSubtitles() {
         state.update { it.copy(onlineSubtitlesSearching = true, onlineSubtitlesStatus = null) }
         scope.launch {

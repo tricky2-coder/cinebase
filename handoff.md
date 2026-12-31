@@ -110,7 +110,7 @@ Known limits: an access token keeps working for up to 15 minutes after its devic
 
 **Android TV app — Gradle build, tvOS-style player, Fire TV review (2026-12-31, branch `tv-and-android-app`):**
 - **Builds:** Gradle 9.5.1 (wrapper checked in), JDK 17, Android SDK 35. `:app-tv` builds in debug and release (R8 on); the release APK is unsigned (no `signingConfig`), and a release build now fails unless `cinebase.baseUrl` is https. On Windows, if Gradle fails with "Unable to establish loopback connection", set `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<a folder with a long path>` (the JDK can't use an 8.3 short TEMP path).
-- **Player:** controls modelled on the Apple TV player: a thin progress bar, round glass buttons (Subtitles, Audio, Playback › Speed / Quality / Server, Next), frosted popover menus, Info / Episodes tabs (any episode can be played from the row), 10 s skip with hold-to-scrub, and an Up Next card. The glass blurs a small `PixelCopy` of the video on a worker thread. A debug-only `PlayerPlaygroundActivity` runs the same controls on a public sample stream with no server. Details and the remote table: `apps/android/README.md` § "TV player controls".
+- **Player:** controls modelled on the Apple TV player: a thin progress bar, round glass buttons (Subtitles, Audio, Playback › Speed / Quality, Next; a Server button was added later the same day), frosted popover menus, Info / Episodes tabs (any episode can be played from the row), 10 s skip with hold-to-scrub, and an Up Next card. The glass blurs a small `PixelCopy` of the video on a worker thread. A debug-only `PlayerPlaygroundActivity` runs the same controls on a public sample stream with no server. Details and the remote table: `apps/android/README.md` § "TV player controls".
 - **Fire TV fixes from a five-area review:**
   - Crashes and app kills:
     - Back to a title page no longer crashes.
@@ -154,6 +154,29 @@ Known limits: an access token keeps working for up to 15 minutes after its devic
     - The app reads stream fields that `media-streams.js` / `anivexa.js` never send: `withHeaders`, `marks`, `label`, `language`, `audioLabel`, `preferredAudio`, and subtitle `code` / `label`.
   - **Server:** in `services/tokens.js`, a failed compare-and-swap during refresh returns 401, which the app must treat as "revoked". Re-read the row and apply the grace rule, or return a retryable 503.
   - **Not built:** seek-bar thumbnails, Baseline Profiles, display frame-rate matching, a release signing config.
+
+**Android TV app — Server button, Direct (Auto) through Kari, 4K / 1080p / 720p (2026-12-31, branch `tv-and-android-app`):** the owner approved Kari work for this change only.
+- **Server button:** the player has its own Server button (rack icon) between Audio and Playback. Its menu lists every server with a tick ("Kari" beside Direct (Auto) when Kari found the stream) and **Search All Sources** (Kari's full search, from the same point). Server is no longer under Playback.
+- **Direct (Auto) asks Kari first**, like the website's player:
+  - The order is a quick answer for the TMDB id, then search → episodes → stream with the same id-matching rules as `kariMatches`. If that finds nothing, it falls back to `/api/v1/streams/*` as before.
+  - Each stream plays from its own host with Kari's headers. Kari's proxy is only a last resort.
+  - The CineBase token is never sent to Kari.
+  - Code: `core/network/.../KariApi.kt` and `core/player/.../Streams.kt` (`DirectStreamResolver`).
+  - The app learns Kari's address from `-Pcinebase.kariUrl` or from the new **`GET /api/v1/kari`** (`routes/api-v1.js`). That route returns `KARI_API_URL`, or null when it is unset or `KARI_API_KEY` is set.
+  - **To switch it on, set `KARI_API_URL` on the deployed server.** Without it, Direct behaves exactly as before.
+- **Quality** offers only **4K, 1080p and 720p** (`core/data/.../QualityTier.kt`):
+  - Each option is a ceiling: adaptive streams still drop lower on a slow connection.
+  - Sizes are judged by the frame, so a 1920×872 film is 1080p.
+  - A per-size stream is switched to when the server sends one.
+  - **Settings → Default resolution** sets the starting size (1080p unless changed), on the TV and on the phone.
+- **Verified:**
+  - 84 unit tests pass: 18 for `KariApi` and 10 for the Kari resolver, all against MockWebServer, plus 5 for the quality tiers.
+  - Both apps build.
+  - On the emulator playground: the Server menu, the Quality menu with its "goes up to 1080p" note, and the 720p cap held during playback.
+- **Not verified:** a live Kari: no real Kari host or production server was called.
+- **Open:**
+  - Kari proxy data isn't counted the way the website's `kari-data.js` counts it.
+  - With `KARI_API_KEY` set, the apps can't use Kari until the server forwards stream requests to Kari itself.
 
 1. **Native TV App — Phase 2 (IN PROGRESS, 2026-11-30):** `apps/android/` written: `:core:model`, `:core:network`, `:core:data`, `:core:ui`, `:feature:auth|home|search|detail|settings`, `:app-tv` (pairing + QR, password login, Who's Watching + PIN pad, nav rail, home with debounced hero, Movies/Series/Anime grids, My List, search + voice, detail with seasons/episodes/cast, settings). See `apps/android/README.md`. **Verified:** all modules compile with kotlinc against the real libraries (see the Phase 3 note). **Update 2026-12-31:** the Gradle build and an emulator run are now done; a real Fire TV is still untested. See "Android TV app — Gradle build, tvOS-style player, Fire TV review" above. `minSdk` is 26 (Fire OS 7+) — kept on purpose (decided 2026-11-30); Fire OS 6 devices (API 25: Fire TV Stick 2nd gen, 2018 Fire TV Stick 4K) won't install it, and Vega OS devices (Fire TV Stick 4K Select) can't run Android apps at all.
 2. **Phase 3:** Hybrid ExoPlayer / WebView playback engine, progress sync, auto-next.

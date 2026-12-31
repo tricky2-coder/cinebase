@@ -332,6 +332,17 @@ async function verify() {
     assert(r.status === 400, `SSRF guard status ${r.status}`);
   });
 
+  await check('Kari address for the apps needs sign-in and is a URL or null, never with a key', async () => {
+    let r = await api('/api/v1/kari');
+    assert(r.status === 401, `anonymous status ${r.status}`);
+    r = await api('/api/v1/kari', { cookie });
+    assert(r.status === 200 && r.json && 'url' in r.json, `status ${r.status} ${r.text.slice(0, 80)}`);
+    assert(r.json.url === null || /^https?:\/\/[^/]+/.test(r.json.url), `url ${r.json.url}`);
+    assert(!(r.json.url || '').endsWith('/'), 'trailing slash');
+    if ((process.env.KARI_API_KEY || '').trim()) assert(r.json.url === null, 'a Kari key must keep the address on the server');
+    assert(/no-store/.test(r.headers.get('cache-control') || ''), 'cacheable');
+  });
+
   await check('Web proxy route still works after moving it to services/hls-proxy.js', async () => {
     const r = await fetch(`${base}/api/anime/proxy?url=${encodeURIComponent('http://localhost/x')}`, { headers: { Cookie: cookie }, redirect: 'manual' });
     assert(r.status === 400, `status ${r.status}`);

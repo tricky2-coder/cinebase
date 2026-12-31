@@ -84,6 +84,7 @@ internal class MenuActions(
     val findOnlineSubtitles: () -> Unit,
     val selectSource: (PlaybackSource) -> Unit,
     val selectSpeed: (Float) -> Unit,
+    val searchAllSources: () -> Unit = {},
 )
 
 internal val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
@@ -152,20 +153,37 @@ internal fun menuItems(page: MenuPage, state: PlayerUiState, actions: MenuAction
         if (state.qualityOptions.isNotEmpty()) {
             add(MenuItem.Option("Quality", detail = state.selectedQuality, opens = MenuPage.QUALITY))
         }
-        if (state.sources.size > 1) {
-            add(MenuItem.Option("Server", detail = state.current?.label, opens = MenuPage.SERVER))
-        }
     }
 
     MenuPage.SPEED -> SPEEDS.map { s ->
         MenuItem.Option(speedLabel(s), selected = s == state.speed) { actions.selectSpeed(s) }
     }
 
-    MenuPage.QUALITY -> state.qualityOptions.map { q ->
-        MenuItem.Option(q.label, selected = q.selected) { actions.selectQuality(q.id) }
+    MenuPage.QUALITY -> buildList {
+        state.qualityOptions.forEach { q ->
+            add(MenuItem.Option(q.label, selected = q.selected) { actions.selectQuality(q.id) })
+        }
+        state.qualityNote?.let { add(MenuItem.Note(it)) }
     }
 
-    MenuPage.SERVER, MenuPage.WEB_SERVERS -> state.sources.map { s ->
+    // The Server button's own menu: every server, where the playing one found its stream, and a
+    // wider search for Direct (Auto)
+    MenuPage.SERVER -> buildList {
+        add(MenuItem.Header("SERVER"))
+        state.sources.forEach { s ->
+            val playing = s.id == state.current?.id
+            add(MenuItem.Option(s.label, selected = playing, detail = if (playing) state.serverDetail else null) {
+                if (!playing) actions.selectSource(s)
+            })
+        }
+        if (state.sources.any { it is PlaybackSource.Direct && !it.anime }) {
+            add(MenuItem.Divider)
+            add(MenuItem.Option("Search All Sources", id = "search-all") { actions.searchAllSources() })
+            add(MenuItem.Note("Direct (Auto) asks every source it knows. This can take up to a minute."))
+        }
+    }
+
+    MenuPage.WEB_SERVERS -> state.sources.map { s ->
         MenuItem.Option(s.label, selected = s.id == state.current?.id) {
             if (s.id != state.current?.id) actions.selectSource(s)
         }

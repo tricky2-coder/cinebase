@@ -19,5 +19,7 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     api(project(":core:player"))
+    // Media session: Alexa voice transport controls on Fire TV, HDMI-CEC media keys, "Now Playing"
+    implementation(libs.androidx.media3.session)
     api(libs.androidx.lifecycle.viewmodel)
 }

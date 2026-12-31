@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +56,8 @@ internal sealed interface MenuItem {
         /** Keeps the menu open after the action (e.g. searching for subtitles). */
         val keepOpen: Boolean = false,
         val enabled: Boolean = true,
+        /** Keeps focus on this row while its label changes ("Find…" → "Searching…"); defaults to the label. */
+        val id: String = label,
         val action: () -> Unit = {},
     ) : MenuItem
     data class Note(val text: String) : MenuItem
@@ -115,6 +116,7 @@ internal fun menuItems(page: MenuPage, state: PlayerUiState, actions: MenuAction
             label = if (state.onlineSubtitlesSearching) "Searching Online…" else "Find Online Subtitles",
             keepOpen = true,
             enabled = !state.onlineSubtitlesSearching,
+            id = "find-online",
         ) { actions.findOnlineSubtitles() })
         state.onlineSubtitlesStatus?.let { add(MenuItem.Note(it)) }
     }
@@ -174,33 +176,44 @@ internal fun menuItems(page: MenuPage, state: PlayerUiState, actions: MenuAction
 
 // ---------------------------------------------------------------- state + keys
 
-/** Which page is open (with the pages it came from) and which row has focus. */
+/**
+ * Which page is open (with the pages it came from) and which row has focus. Focus is kept by row
+ * identity, not position, so rows appearing or relabelling (new subtitles found, "Searching…")
+ * don't move it onto something else.
+ */
 @Stable
 internal class MenuState(root: MenuPage) {
     var stack by mutableStateOf(listOf(root))
         private set
-    /** Index into the page's items; -1 means "the ticked row, else the first". */
-    var focus by mutableIntStateOf(-1)
+    /** Key of the focused row (its id plus which duplicate it is); null means "the ticked row, else the first". */
+    var focusKey by mutableStateOf<String?>(null)
 
     val page: MenuPage get() = stack.last()
     val canGoBack: Boolean get() = stack.size > 1
-
-    fun push(page: MenuPage) { stack = stack + page; focus = -1 }
-    fun pop(): Boolean {
-        if (stack.size <= 1) return false
-        val from = stack.last()
-        stack = stack.dropLast(1)
-        focus = -1
-        lastPopped = from
-        return true
-    }
 
     /** After going back, focus returns to the row that opened the sub-page. */
     var lastPopped: MenuPage? = null
         private set
 
+    fun push(page: MenuPage) { stack = stack + page; focusKey = null; lastPopped = null }
+    fun pop(): Boolean {
+        if (stack.size <= 1) return false
+        val from = stack.last()
+        stack = stack.dropLast(1)
+        focusKey = null
+        lastPopped = from
+        return true
+    }
+
+    fun focus(items: List<MenuItem>, index: Int) {
+        focusKey = keyAt(items, index)
+    }
+
     fun focusedIndex(items: List<MenuItem>): Int {
-        if (focus in items.indices && (items[focus] as? MenuItem.Option)?.enabled == true) return focus
+        focusKey?.let { key ->
+            val i = items.indices.firstOrNull { keyAt(items, it) == key }
+            if (i != null) return i
+        }
         lastPopped?.let { from ->
             val i = items.indexOfFirst { it is MenuItem.Option && it.opens == from }
             if (i >= 0) return i
@@ -208,6 +221,15 @@ internal class MenuState(root: MenuPage) {
         val ticked = items.indexOfFirst { it is MenuItem.Option && it.selected && it.enabled }
         if (ticked >= 0) return ticked
         return items.indexOfFirst { it is MenuItem.Option && it.enabled }
+    }
+
+    private companion object {
+        /** "English#1" for the second row whose id is "English"; null for headers and notes. */
+        fun keyAt(items: List<MenuItem>, index: Int): String? {
+            val option = items.getOrNull(index) as? MenuItem.Option ?: return null
+            val repeat = (0 until index).count { (items[it] as? MenuItem.Option)?.id == option.id }
+            return "${option.id}#$repeat"
+        }
     }
 }
 
@@ -223,7 +245,7 @@ internal fun handleMenuKey(keyCode: Int, menu: MenuState, items: List<MenuItem>,
             i += step
             if (i !in items.indices) return
             val item = items[i]
-            if (item is MenuItem.Option && item.enabled) { menu.focus = i; return }
+            if (item is MenuItem.Option && item.enabled) { menu.focus(items, i); return }
         }
     }
     when (keyCode) {
@@ -263,6 +285,7 @@ internal fun GlassMenu(
 ) {
     val focused = menu.focusedIndex(items)
     val list = rememberLazyListState()
+    val reduce = ReduceMotion.current
     LaunchedEffect(focused, menu.page) {
         if (focused < 0) return@LaunchedEffect
         val visible = list.layoutInfo.visibleItemsInfo
@@ -270,10 +293,11 @@ internal fun GlassMenu(
         val last = visible.lastOrNull()?.index ?: 0
         // Keep the header in view when focus is on the first row
         val target = if (focused <= 1) 0 else focused
+        suspend fun scrollTo(index: Int) = if (reduce) list.scrollToItem(index) else list.animateScrollToItem(index)
         when {
             visible.isEmpty() -> list.scrollToItem((focused - 2).coerceAtLeast(0))
-            target < first -> list.animateScrollToItem(target)
-            focused > last - 1 -> list.animateScrollToItem((focused - VISIBLE_ROWS + 2).coerceAtLeast(0))
+            target < first -> scrollTo(target)
+            focused > last - 1 -> scrollTo((focused - VISIBLE_ROWS + 2).coerceAtLeast(0))
         }
     }
     val shape = RoundedCornerShape(TvDims.MenuCorner)

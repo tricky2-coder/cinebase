@@ -251,7 +251,16 @@ object UserAgents {
     fun browser(webViewUserAgent: String): String =
         webViewUserAgent.replace("; wv)", ")").replace("Version/4.0 ", "")
 
-    fun browser(context: Context): String = browser(WebSettings.getDefaultUserAgent(context))
+    /**
+     * Never throws: while Amazon WebView is missing or being updated, getDefaultUserAgent fails,
+     * and Direct playback (which only needs the string) must still work.
+     */
+    fun browser(context: Context): String =
+        runCatching { browser(WebSettings.getDefaultUserAgent(context)) }.getOrDefault(FALLBACK)
+
+    /** A current desktop-class Chrome on Android TV, used only when the WebView can't be asked. */
+    private const val FALLBACK =
+        "Mozilla/5.0 (Linux; Android 11; AFTKA) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 }
 
 /**

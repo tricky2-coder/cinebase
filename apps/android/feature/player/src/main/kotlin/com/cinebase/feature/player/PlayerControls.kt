@@ -48,12 +48,6 @@ import com.cinebase.core.ui.Images
 import com.cinebase.core.ui.ReduceMotion
 import com.cinebase.core.ui.RemoteImage
 
-internal fun hasLanguageOptions(state: PlayerUiState): Boolean =
-    state.audioTracks.isNotEmpty() ||
-        state.textTracks.isNotEmpty() ||
-        state.serverAudioOptions.isNotEmpty() ||
-        state.animeAudioOptions.isNotEmpty()
-
 /** Focusable capsule button (real Compose focus), white when focused, glass otherwise. */
 @Composable
 internal fun PillButton(
@@ -96,7 +90,13 @@ internal fun NextEpisodeCard(
 ) {
     val playFocus = remember { FocusRequester() }
     val shape = RoundedCornerShape(18.dp)
-    val nextEpisode = state.next?.let { ref -> state.episodes.firstOrNull { it.n == ref.episode } }
+    // Only from the loaded list when it is the next episode's season: after a season finale the list
+    // still holds the old season, whose "episode 1" is the wrong one.
+    val nextEpisode = state.next?.let { ref ->
+        if ((ref.season ?: state.season) != state.episodesSeason) null
+        else state.episodes.firstOrNull { it.n == ref.episode }
+    }
+    val nextName = nextEpisode?.displayName()
     Column(
         modifier.padding(end = TvDims.SideMargin, bottom = TvDims.BottomMargin).width(340.dp)
             .glass(shape, backdrop).padding(14.dp),
@@ -109,10 +109,10 @@ internal fun NextEpisodeCard(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("UP NEXT", style = TvType.MenuHeader, color = TvColors.Secondary)
-                Text(nextEpisode?.name?.takeIf { it.isNotBlank() } ?: state.nextLabel ?: "Next Episode",
+                Text(nextName ?: state.nextLabel ?: "Next Episode",
                     style = TvType.MenuRow.copy(fontSize = 15.sp), color = TvColors.Primary,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (nextEpisode != null) state.nextLabel?.let {
+                if (nextName != null) state.nextLabel?.let {
                     Text(it, style = TvType.Caption, color = TvColors.Secondary, maxLines = 1)
                 }
             }

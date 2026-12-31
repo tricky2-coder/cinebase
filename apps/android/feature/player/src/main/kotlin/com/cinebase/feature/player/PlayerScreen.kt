@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -56,14 +58,21 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.Button
@@ -71,7 +80,6 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
-import androidx.media3.common.Player
 import com.cinebase.core.model.PlayRequest
 import com.cinebase.core.model.TitleDetail
 import com.cinebase.core.player.EpisodeRef
@@ -99,21 +107,25 @@ fun PlayerScreen(request: PlayRequest, deps: PlayerDeps, onExit: () -> Unit) {
     val actions = remember(vm) { ViewModelActions(vm) }
 
     LaunchedEffect(state.finished) { if (state.finished) onExit() }
-    // Home button / screensaver: pause and save the position
+    // Home button / screensaver: pause and save the position; nothing starts playing until we're back
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onAppBackgrounded() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { vm.onAppForegrounded() }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        when (val stage = state.stage) {
-            Stage.Native -> TvPlayerControls(vm.exoPlayer, state, request.detail, actions, onExit)
-            is Stage.Web -> WebPlayer(vm, stage, state, onExit)
-            is Stage.Sniffing -> {
-                SnifferHost(stage, vm)
-                StatusScreen(state, request.detail.item.backdropUrl, onExit)
+    // Laid out like tvOS in every language: the remote's arrows always move the way they point
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            when (val stage = state.stage) {
+                Stage.Native -> TvPlayerControls(vm.exoPlayer, state, request.detail, actions, onExit)
+                is Stage.Web -> WebPlayer(vm, stage, state, onExit)
+                is Stage.Sniffing -> {
+                    SnifferHost(stage, vm)
+                    StatusScreen(state, request.detail.item.backdropUrl, onExit)
+                }
+                is Stage.Loading -> StatusScreen(state, request.detail.item.backdropUrl, onExit)
+                is Stage.Failed -> FailedScreen(state, stage.message, vm, onExit)
             }
-            is Stage.Loading -> StatusScreen(state, request.detail.item.backdropUrl, onExit)
-            is Stage.Failed -> FailedScreen(state, stage.message, vm, onExit)
+            if (state.stage is Stage.Web && state.nextOffered) UpNext(actions, state, null)
         }
-        if (state.stage is Stage.Web && state.nextOffered) UpNext(actions, state, null)
     }
 }
 
@@ -130,7 +142,12 @@ private fun BoxScope.UpNext(actions: PlayerActions, state: PlayerUiState, backdr
 @Composable
 private fun SnifferHost(stage: Stage.Sniffing, vm: PlayerViewModel) {
     val context = LocalContext.current
-    val sniffer = remember { MediaSniffer(context) }
+    // Amazon WebView can be missing or mid-update; then embed servers are skipped instead of crashing
+    val sniffer = remember { runCatching { MediaSniffer(context) }.getOrNull() }
+    if (sniffer == null) {
+        LaunchedEffect(Unit) { vm.onWebViewUnavailable() }
+        return
+    }
     AndroidView(
         factory = { sniffer.view.apply { layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) } },
         onRelease = { sniffer.destroy() },
@@ -151,17 +168,21 @@ private val dpadKeys = okKeys + setOf(
     AndroidKeyEvent.KEYCODE_DPAD_UP, AndroidKeyEvent.KEYCODE_DPAD_DOWN,
     AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
 )
+private val horizontalKeys = setOf(
+    AndroidKeyEvent.KEYCODE_DPAD_LEFT, AndroidKeyEvent.KEYCODE_DPAD_RIGHT,
+    AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AndroidKeyEvent.KEYCODE_MEDIA_REWIND,
+)
 
 // ---------------------------------------------------------------- native player + tvOS-style controls
 
 /**
  * Remote model, after the tvOS player:
  *  - Controls hidden: OK plays/pauses and shows them; ◀ ▶ skip 10 s (hold to scrub); ▲ shows them;
- *    ▼ shows them with the Info / Episodes tabs.
+ *    ▼ shows them with the Info panel.
  *  - Controls shown: focus starts on the progress bar (◀ ▶ skip, hold to scrub, OK plays/pauses);
  *    ▲ goes to the round buttons (Subtitles, Audio, Playback, Next), ▼ to the tabs and their panel.
  *  - Back steps out one level: menu page → menu → panel → tabs → controls → exit.
- *  - Menu (☰) and Captions open Subtitles. Rewind / Fast-forward skip and scrub like ◀ ▶.
+ *  - Menu (☰) and Captions open or close Subtitles. Rewind / Fast-forward skip and scrub like ◀ ▶.
  * Focus is tracked here rather than with Compose focus, so it can't be lost while layers fade.
  */
 @Composable
@@ -172,13 +193,28 @@ fun TvPlayerControls(
     controls: PlayerActions,
     onExit: () -> Unit,
 ) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        PlayerControlsContent(player, state, detail, controls, onExit)
+    }
+}
+
+@Composable
+private fun PlayerControlsContent(
+    player: Player,
+    state: PlayerUiState,
+    detail: TitleDetail,
+    controls: PlayerActions,
+    onExit: () -> Unit,
+) {
     val reduce = ReduceMotion.current
     val backdrop = remember { GlassBackdrop() }
+    DisposableEffect(backdrop) { onDispose { backdrop.release() } }
     var playerView by remember { mutableStateOf<PlayerView?>(null) }
 
     var osdVisible by remember { mutableStateOf(true) }
     var zone by remember { mutableStateOf(Zone.BAR) }
-    var buttonIndex by remember { mutableIntStateOf(0) }
+    // Kept by identity: the Audio button comes and goes with the track list
+    var focusedButton by remember { mutableStateOf(OsdButton.SUBTITLES) }
     var tabIndex by remember { mutableIntStateOf(0) }
     var episodeIndex by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf<MenuState?>(null) }
@@ -190,6 +226,7 @@ fun TvPlayerControls(
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     val buttonBounds = remember { mutableStateMapOf<OsdButton, Rect>() }
     val rootFocus = remember { FocusRequester() }
+    val keys = remember { KeyRoute() }
 
     val buttons = buildList {
         add(OsdButton.SUBTITLES)
@@ -201,7 +238,7 @@ fun TvPlayerControls(
         add(InfoTab.INFO)
         if (detail.isSeries) add(InfoTab.EPISODES)
     }
-    val currentButton = buttonIndex.coerceIn(0, buttons.lastIndex)
+    val currentButton = buttons.indexOf(focusedButton).let { if (it >= 0) it else 0 }
     val currentTab = tabIndex.coerceIn(0, tabs.lastIndex)
 
     val menuActions = remember(controls) {
@@ -215,6 +252,7 @@ fun TvPlayerControls(
             selectSpeed = controls::setSpeed,
         )
     }
+    val menuItemsNow = menu?.let { menuItems(it.page, state, menuActions) }
 
     fun touch() { interaction++ }
     fun showOsd(at: Zone = Zone.BAR) { osdVisible = true; zone = at; touch() }
@@ -228,12 +266,17 @@ fun TvPlayerControls(
             OsdButton.PLAYBACK -> MenuPage.PLAYBACK
             OsdButton.NEXT -> { controls.playNext(); hideOsd(); return }
         }
-        buttonIndex = buttons.indexOf(button).coerceAtLeast(0)
+        focusedButton = button
         osdVisible = true
         zone = Zone.BUTTONS
         scrubTarget = null
         menu = MenuState(page)
         touch()
+    }
+
+    fun moveButton(step: Int) {
+        val from = buttons.indexOf(focusedButton).takeIf { it >= 0 } ?: 0
+        buttons.getOrNull((from + step).coerceIn(0, buttons.lastIndex))?.let { focusedButton = it }
     }
 
     fun skip(forward: Boolean) {
@@ -295,18 +338,19 @@ fun TvPlayerControls(
                 in okKeys -> if (firstPress) { if (scrubTarget != null) commitScrub(play = true) else toggle() }
             }
             Zone.BUTTONS -> when (code) {
-                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> buttonIndex = (currentButton - 1).coerceAtLeast(0)
-                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> buttonIndex = (currentButton + 1).coerceAtMost(buttons.lastIndex)
+                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> moveButton(-1)
+                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> moveButton(1)
                 AndroidKeyEvent.KEYCODE_DPAD_DOWN -> zone = Zone.BAR
                 in okKeys -> if (firstPress) buttons.getOrNull(currentButton)?.let(::openMenu)
             }
             Zone.TABS -> when (code) {
-                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> tabIndex = (currentTab - 1).coerceAtLeast(0)
-                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> tabIndex = (currentTab + 1).coerceAtMost(tabs.lastIndex)
+                // Read the state itself, not this frame's copy: two presses can arrive before a redraw
+                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> tabIndex = (tabIndex.coerceIn(0, tabs.lastIndex) - 1).coerceAtLeast(0)
+                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> tabIndex = (tabIndex.coerceIn(0, tabs.lastIndex) + 1).coerceAtMost(tabs.lastIndex)
                 AndroidKeyEvent.KEYCODE_DPAD_UP -> zone = Zone.BAR
                 AndroidKeyEvent.KEYCODE_DPAD_DOWN, in okKeys -> {
-                    if (tabs[currentTab] == InfoTab.EPISODES && state.episodes.isNotEmpty()) {
-                        episodeIndex = state.episodes.indexOfFirst { it.n == state.episode }.coerceAtLeast(0)
+                    if (tabs[tabIndex.coerceIn(0, tabs.lastIndex)] == InfoTab.EPISODES && state.episodes.isNotEmpty()) {
+                        episodeIndex = currentEpisode(state)?.let(state.episodes::indexOf)?.coerceAtLeast(0) ?: 0
                         zone = Zone.PANEL
                     }
                 }
@@ -326,16 +370,11 @@ fun TvPlayerControls(
         }
     }
 
-    fun onKey(event: KeyEvent): Boolean {
-        val code = event.nativeKeyEvent.keyCode
-        val down = event.type == KeyEventType.KeyDown
-        // Compose otherwise moves focus to the parent first on a TV Back key.
-        if (code == AndroidKeyEvent.KEYCODE_BACK) {
-            if (state.nextOffered) return false // the Up Next card's own Back handler
-            if (!down && !event.nativeKeyEvent.isCanceled) back()
-            return true
-        }
-        if (down) when (code) {
+    /** Key down; true when the controls used it. */
+    fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        // Back acts on release (below); taking the press too stops Compose moving focus on it
+        if (code == AndroidKeyEvent.KEYCODE_BACK) return true
+        when (code) {
             AndroidKeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { if (scrubTarget != null) commitScrub(play = true) else toggle(); return true }
             AndroidKeyEvent.KEYCODE_MEDIA_PLAY -> { if (scrubTarget != null) commitScrub(play = true) else controls.play(); showOsd(); return true }
             AndroidKeyEvent.KEYCODE_MEDIA_PAUSE -> { controls.pause(); showOsd(); return true }
@@ -343,24 +382,22 @@ fun TvPlayerControls(
             AndroidKeyEvent.KEYCODE_MEDIA_REWIND -> { menu = null; horizontal(event, false); return true }
             AndroidKeyEvent.KEYCODE_MEDIA_NEXT -> { if (state.next != null) controls.playNext(); return true }
         }
-        val horizontalKey = code == AndroidKeyEvent.KEYCODE_DPAD_LEFT || code == AndroidKeyEvent.KEYCODE_DPAD_RIGHT ||
-            code == AndroidKeyEvent.KEYCODE_MEDIA_FAST_FORWARD || code == AndroidKeyEvent.KEYCODE_MEDIA_REWIND
-        if (!down) {
-            // Releasing a held ◀ ▶ while playing jumps to where the scrub got to
-            if (horizontalKey && scrubTarget != null && state.playWhenReady && menu == null) commitScrub()
-            return !state.nextOffered && (code in dpadKeys || horizontalKey)
-        }
         // The Up Next card uses real focus for its two buttons
         if (state.nextOffered) return false
 
+        if (code == AndroidKeyEvent.KEYCODE_CAPTIONS || code == AndroidKeyEvent.KEYCODE_MENU) {
+            // Fire TV's ☰ toggles subtitles, like Prime Video
+            if (menu?.stack?.firstOrNull() == MenuPage.SUBTITLES) { menu = null; zone = Zone.BUTTONS; touch() }
+            else openMenu(OsdButton.SUBTITLES)
+            return true
+        }
         menu?.let { m ->
-            val used = handleMenuKey(code, m, menuItems(m.page, state, menuActions)) { menu = null; zone = Zone.BUTTONS }
+            val used = handleMenuKey(code, m, menuItemsNow ?: menuItems(m.page, state, menuActions)) {
+                menu = null
+                zone = Zone.BUTTONS
+            }
             touch()
             return used || code in dpadKeys
-        }
-        if (code == AndroidKeyEvent.KEYCODE_CAPTIONS || code == AndroidKeyEvent.KEYCODE_MENU) {
-            openMenu(OsdButton.SUBTITLES)
-            return true
         }
         if (code !in dpadKeys) return false
         if (!osdVisible) {
@@ -369,7 +406,7 @@ fun TvPlayerControls(
                 AndroidKeyEvent.KEYCODE_DPAD_LEFT -> horizontal(event, false)
                 AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> horizontal(event, true)
                 AndroidKeyEvent.KEYCODE_DPAD_UP -> showOsd(Zone.BAR)
-                AndroidKeyEvent.KEYCODE_DPAD_DOWN -> showOsd(Zone.TABS)
+                AndroidKeyEvent.KEYCODE_DPAD_DOWN -> { tabIndex = 0; showOsd(Zone.TABS) } // ▼ opens Info, like a swipe down
             }
             return true
         }
@@ -377,9 +414,36 @@ fun TvPlayerControls(
         onZoneKey(code, event)
         return true
     }
+
+    /** Key up; true when the controls used it. */
+    fun onKeyUp(code: Int, event: KeyEvent): Boolean {
+        if (code == AndroidKeyEvent.KEYCODE_BACK) {
+            if (!event.nativeKeyEvent.isCanceled) {
+                // One press closes the Up Next card (as Cancel would), else steps back a level
+                if (state.nextOffered) controls.dismissNext() else back()
+            }
+            return true
+        }
+        // Releasing a held ◀ ▶ while playing jumps to where the scrub got to
+        if (code in horizontalKeys && scrubTarget != null && state.playWhenReady && menu == null) commitScrub()
+        return !state.nextOffered && (code in dpadKeys || code in horizontalKeys)
+    }
+
+    fun onKey(event: KeyEvent): Boolean {
+        val code = event.nativeKeyEvent.keyCode
+        if (event.type == KeyEventType.KeyDown) {
+            val used = onKeyDown(code, event)
+            if (used) keys.pressed += code
+            return used
+        }
+        if (event.type != KeyEventType.KeyUp) return false
+        // The release of a press the controls used is theirs too, even if focus moved meanwhile: an OK
+        // that resumed playback must not click the Up Next card that appeared before it was let go.
+        val ours = keys.pressed.remove(code)
+        return onKeyUp(code, event) || ours
+    }
     // Two references to a local function compare equal, so Modifier.onPreviewKeyEvent(::onKey) would
     // keep the first composition's handler and its stale values. Route keys through a holder instead.
-    val keys = remember { KeyRoute() }
     SideEffect { keys.handler = ::onKey }
 
     // Hide the controls after a quiet spell while playing (longer while browsing Info / Episodes)
@@ -393,7 +457,7 @@ fun TvPlayerControls(
     }
     // The Up Next card takes over; give focus back to the root once it goes
     LaunchedEffect(state.nextOffered) {
-        if (state.nextOffered) hideOsd() else rootFocus.requestFocus()
+        if (state.nextOffered) hideOsd() else runCatching { rootFocus.requestFocus() }
     }
     // A new episode (from the tabs or Up Next) starts with fresh controls
     LaunchedEffect(state.season, state.episode) { episodeIndex = 0 }
@@ -405,7 +469,7 @@ fun TvPlayerControls(
         if (!glassOn) return@LaunchedEffect
         while (true) {
             backdrop.capture(playerView?.videoSurfaceView)
-            delay(if (playing) 200 else 700)
+            delay(if (playing) 300 else 800)
         }
     }
 
@@ -418,7 +482,27 @@ fun TvPlayerControls(
             else -> 0
         }
     }
+    // The screensaver may start while paused (Fire TV starts it after a few idle minutes)
+    val keepAwake = state.playWhenReady
     val fadeMs = if (reduce) 0 else 180
+
+    // TalkBack / VoiceView: the controls draw their own focus, so say where it is
+    val spoken: String? = when {
+        !osdVisible || state.nextOffered -> null
+        menu != null -> {
+            val m = menu!!
+            val items = menuItemsNow.orEmpty()
+            val option = items.getOrNull(m.focusedIndex(items)) as? MenuItem.Option
+            listOfNotNull(m.page.title, option?.label, if (option?.selected == true) "selected" else null).joinToString(", ")
+        }
+        scrubTarget != null -> "Go to ${formatTime(scrubTarget!!)}"
+        zone == Zone.BAR -> if (state.playWhenReady) "Progress bar, playing" else "Progress bar, paused"
+        zone == Zone.BUTTONS -> "${focusedButton.label} button"
+        zone == Zone.TABS -> "${tabs[currentTab].label} tab"
+        else -> state.episodes.getOrNull(episodeIndex)?.let { e ->
+            listOfNotNull("Episode ${e.n}", e.displayName()).joinToString(", ")
+        }
+    }
 
     Box(
         Modifier
@@ -428,6 +512,7 @@ fun TvPlayerControls(
             .focusRequester(rootFocus)
             // Keep the parent in the focus tree while its children fade in and out.
             .focusable()
+            .semantics { spoken?.let { contentDescription = it; liveRegion = LiveRegionMode.Polite } }
     ) {
         AndroidView(
             factory = { ctx ->
@@ -435,7 +520,6 @@ fun TvPlayerControls(
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     useController = false
                     this.player = player
-                    keepScreenOn = true
                     isFocusable = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     // Same text size as before, but measured on the whole screen, so the lift below doesn't shrink it
@@ -444,8 +528,11 @@ fun TvPlayerControls(
                     subtitleView?.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale, true)
                 }.also { playerView = it }
             },
-            // Subtitles move up while the controls are showing
-            update = { it.subtitleView?.setPadding(0, 0, 0, liftPx) },
+            update = {
+                // Subtitles move up while the controls are showing
+                it.subtitleView?.setPadding(0, 0, 0, liftPx)
+                it.keepScreenOn = keepAwake
+            },
             onRelease = { it.player = null; backdrop.clear() },
             modifier = Modifier.fillMaxSize(),
         )
@@ -476,34 +563,34 @@ fun TvPlayerControls(
             )
         }
 
+        // Where the focused button is; read while laying out, so moving buttons don't recompose this
+        val anchor: () -> Rect? = { buttonBounds[focusedButton]?.translate(-rootOrigin) }
+
         // Name of the focused button, floating above it
-        val focusedButton = buttons.getOrNull(currentButton)
-        val focusedBounds = focusedButton?.let { buttonBounds[it] }?.translate(-rootOrigin)
-        if (osdVisible && zone == Zone.BUTTONS && menu == null && focusedButton != null && focusedBounds != null) {
+        if (osdVisible && zone == Zone.BUTTONS && menu == null && !state.nextOffered) {
             Text(
                 focusedButton.label, style = TvType.Caption, color = TvColors.Primary,
-                modifier = Modifier.anchoredAbove(focusedBounds, gap = 12.dp, alignEnd = false),
+                modifier = Modifier.anchoredAbove(anchor, gap = 12.dp, alignEnd = false),
             )
         }
 
-        menu?.let { m ->
-            if (focusedBounds != null) {
-                val appear = remember(m) { Animatable(if (reduce) 1f else 0f) }
-                LaunchedEffect(m) { appear.animateTo(1f, tween(170)) }
-                GlassMenu(
-                    menu = m,
-                    items = menuItems(m.page, state, menuActions),
-                    backdrop = backdrop,
-                    modifier = Modifier
-                        .anchoredAbove(focusedBounds, gap = 14.dp, alignEnd = true)
-                        .graphicsLayer {
-                            alpha = appear.value
-                            val s = 0.94f + 0.06f * appear.value
-                            scaleX = s; scaleY = s
-                            transformOrigin = TransformOrigin(1f, 1f)
-                        },
-                )
-            }
+        val shownMenu = menu
+        if (shownMenu != null && menuItemsNow != null) {
+            val appear = remember(shownMenu) { Animatable(if (reduce) 1f else 0f) }
+            LaunchedEffect(shownMenu) { appear.animateTo(1f, tween(170)) }
+            GlassMenu(
+                menu = shownMenu,
+                items = menuItemsNow,
+                backdrop = backdrop,
+                modifier = Modifier
+                    .anchoredAbove(anchor, gap = 14.dp, alignEnd = true)
+                    .graphicsLayer {
+                        alpha = appear.value
+                        val s = 0.94f + 0.06f * appear.value
+                        scaleX = s; scaleY = s
+                        transformOrigin = TransformOrigin(1f, 1f)
+                    },
+            )
         }
 
         AnimatedVisibility(
@@ -519,27 +606,32 @@ fun TvPlayerControls(
         // Keep the focused offer inside the native remote handler for pause and rewind.
         if (state.nextOffered) UpNext(controls, state, backdrop)
     }
-    LaunchedEffect(Unit) { rootFocus.requestFocus() }
+    LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
 }
 
-/** Holds the latest key handler, so the root's modifier never needs replacing. */
+/** Holds the latest key handler (so the root's modifier never needs replacing) and the keys it took. */
 private class KeyRoute {
     var handler: (KeyEvent) -> Boolean = { false }
+    /** Key codes whose press the controls used; their release is consumed too. */
+    val pressed = HashSet<Int>()
 }
 
 /**
  * Lays a child out at its natural size, just above [anchor] (in this box's coordinates): either
  * centred on it or with its right edge on the anchor's right edge, kept inside the safe area.
+ * [anchor] is read during layout; with no anchor yet, nothing is placed.
  */
-private fun Modifier.anchoredAbove(anchor: Rect, gap: Dp, alignEnd: Boolean, margin: Dp = TvDims.SideMargin) =
+private fun Modifier.anchoredAbove(anchor: () -> Rect?, gap: Dp, alignEnd: Boolean, margin: Dp = TvDims.SideMargin) =
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val rect = anchor()
         layout(constraints.maxWidth, constraints.maxHeight) {
+            if (rect == null) return@layout
             val m = margin.roundToPx()
-            val rawX = if (alignEnd) anchor.right.roundToInt() + 6.dp.roundToPx() - placeable.width
-            else (anchor.center.x - placeable.width / 2f).roundToInt()
+            val rawX = if (alignEnd) rect.right.roundToInt() + 6.dp.roundToPx() - placeable.width
+            else (rect.center.x - placeable.width / 2f).roundToInt()
             val x = rawX.coerceIn(m, max(m, constraints.maxWidth - m - placeable.width))
-            val y = (anchor.top - gap.toPx() - placeable.height).roundToInt().coerceAtLeast(24.dp.roundToPx())
+            val y = (rect.top - gap.toPx() - placeable.height).roundToInt().coerceAtLeast(24.dp.roundToPx())
             placeable.place(x, y)
         }
     }
@@ -551,11 +643,21 @@ private fun WebPlayer(vm: PlayerViewModel, stage: Stage.Web, state: PlayerUiStat
     val context = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
     val web = remember {
-        ShieldedWebPlayer(context, object : ShieldedWebPlayer.Listener {
-            override fun onProgress(positionSeconds: Double, durationSeconds: Double) = vm.onWebProgress(positionSeconds, durationSeconds)
-            override fun onEnded() = vm.onWebEnded()
-        })
+        runCatching {
+            ShieldedWebPlayer(context, object : ShieldedWebPlayer.Listener {
+                override fun onProgress(positionSeconds: Double, durationSeconds: Double) = vm.onWebProgress(positionSeconds, durationSeconds)
+                override fun onEnded() = vm.onWebEnded()
+                override fun onRendererGone() = vm.onWebRendererGone()
+            })
+        }.getOrNull()
     }
+    if (web == null) {
+        LaunchedEffect(Unit) { vm.onWebViewUnavailable() }
+        return
+    }
+    // Home pressed: the page's video pauses with the app
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { web.onHostPaused() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { web.onHostResumed() }
     AndroidView(
         factory = {
             web.view.apply {
@@ -604,7 +706,9 @@ private fun WebMenu(
             if (state.animeAudioOptions.isNotEmpty()) {
                 val current = state.animeAudioOptions.firstOrNull { it.selected }?.audio ?: PlaybackSource.AUDIO_SUB
                 val next = if (current == PlaybackSource.AUDIO_DUB) PlaybackSource.AUDIO_SUB else PlaybackSource.AUDIO_DUB
-                add(MenuItem.Option(if (next == PlaybackSource.AUDIO_DUB) "Switch to Dub" else "Switch to Sub") { onSelectAnimeAudio(next) })
+                add(MenuItem.Option(if (next == PlaybackSource.AUDIO_DUB) "Switch to Dub" else "Switch to Sub", id = "anime-audio") {
+                    onSelectAnimeAudio(next)
+                })
             }
             state.current?.let { current -> add(MenuItem.Option("Reload") { onSource(current) }) }
             if (state.sources.size > 1) add(MenuItem.Option("Server", detail = state.current?.label, opens = MenuPage.WEB_SERVERS))
@@ -644,7 +748,7 @@ private fun WebMenu(
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = TvDims.SideMargin, bottom = TvDims.BottomMargin),
         )
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 @Composable
@@ -662,7 +766,7 @@ private fun ServerPicker(state: PlayerUiState, onSource: (PlaybackSource) -> Uni
             }
         }
     }
-    LaunchedEffect(Unit) { first.requestFocus() }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
 // ---------------------------------------------------------------- loading / failure
@@ -707,7 +811,7 @@ private fun FailedScreen(state: PlayerUiState, message: String, vm: PlayerViewMo
                     OutlinedButton(onClick = onExit) { Text("Back") }
                 }
             }
-            LaunchedEffect(Unit) { first.requestFocus() }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
         }
     }
 }

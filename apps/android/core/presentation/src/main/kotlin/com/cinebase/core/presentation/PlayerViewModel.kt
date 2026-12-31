@@ -9,7 +9,12 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.annotation.OptIn
+import androidx.media3.common.ParserException
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
 import com.cinebase.core.data.AppPreferences
 import com.cinebase.core.data.ProgressSync
 import com.cinebase.core.model.Episode
@@ -138,6 +143,24 @@ class PlayerViewModel(
     private val cine = CinePlayer(app, deps.apiClient.mediaHttpClient)
     val exoPlayer: ExoPlayer get() = cine.exoPlayer
 
+    /**
+     * Alexa ("pause", "rewind 30 seconds"), HDMI-CEC TV remotes and the system's Now Playing reach
+     * the player through this. The remote's own media keys still go to the screen first.
+     */
+    private val session: MediaSession = MediaSession.Builder(app, cine.exoPlayer)
+        .setId("cinebase-player-${SystemClock.elapsedRealtimeNanos()}")
+        .build()
+
+    /** False between Home (ON_STOP) and coming back: a stream that resolves then must not start playing. */
+    private var foreground = true
+    /** Amazon WebView missing or mid-update: embed servers are skipped. */
+    private var webViewAvailable = true
+    /** Per stream: retried once without side-loaded subtitles / once after a network error. */
+    private var droppedSubtitles = false
+    private var networkRetried = false
+    /** Height of the video track the user picked ("720p"), re-applied on the next stream. */
+    private var restoreQuality = false
+
     private val resolver = DirectStreamResolver(deps.api, deps.apiClient, UserAgents.browser(app))
     private val historyKey = detail.historyKey()
     private val sources = PlaybackSources.forTitle(detail, deps.prefs.preferredServerKey.value)
@@ -212,7 +235,7 @@ class PlayerViewModel(
             if (playbackState == Player.STATE_ENDED) onEnded()
         }
 
-        override fun onPlayerError(error: PlaybackException) = onNativeError()
+        override fun onPlayerError(error: PlaybackException) = onNativeError(error)
 
         override fun onTracksChanged(tracks: Tracks) = publishTracks(tracks)
     }
@@ -260,6 +283,11 @@ class PlayerViewModel(
             )
         }
     }
+
+    /** Height from a picked quality label like "720p"; null for Auto or server labels like "HD". */
+    private fun preferredHeight(): Int? =
+        preferredQuality?.let { Regex("""^(\d{3,4})p$""", RegexOption.IGNORE_CASE).find(it.trim()) }
+            ?.groupValues?.get(1)?.toIntOrNull()
 
     private fun buildQualityOptions(tracks: Tracks): Pair<List<QualityOption>, String> {
         data class EmbeddedVideo(val id: String, val height: Int, val bitrate: Int, val selected: Boolean)
@@ -367,6 +395,7 @@ class PlayerViewModel(
 
         when (effectiveSource) {
             is PlaybackSource.Embed -> {
+                if (!webViewAvailable) return fallbackToNext("${effectiveSource.label} needs the web player, which isn't available on this device.")
                 val url = EmbedUrls.build(
                     effectiveSource.option,
                     season,
@@ -420,8 +449,11 @@ class PlayerViewModel(
             subtitles = (stream.subtitles + extraSubtitles).distinctBy { it.url }
         )
         currentStream = merged
+        droppedSubtitles = false
+        networkRetried = false
         restoreSubtitle = subtitleLabel != null
         restoreAudio = audioTrackLabel != null || preferredAudioCode != null
+        restoreQuality = preferredHeight() != null
         val (qualityOptions, effectiveQuality) = buildQualityOptions(Tracks.EMPTY)
         _state.update {
             it.copy(
@@ -432,7 +464,19 @@ class PlayerViewModel(
                 selectedQuality = effectiveQuality,
             )
         }
-        cine.play(merged, startPositionMs)
+        playCurrent(merged)
+    }
+
+    private fun playCurrent(stream: ResolvedStream, withSubtitles: Boolean = true) {
+        cine.play(
+            stream,
+            startPositionMs,
+            autoPlay = foreground,
+            title = detail.item.title,
+            subtitle = _state.value.episodeLabel,
+            artworkUrl = detail.item.backdropUrl ?: detail.item.posterUrl,
+            withSubtitles = withSubtitles,
+        )
     }
 
     /** Result of Stage A, delivered by the sniffer host on the screen. */
@@ -474,8 +518,24 @@ class PlayerViewModel(
         }
     }
 
-    private fun onNativeError() {
+    private fun onNativeError(error: PlaybackException) {
         startPositionMs = livePositionMs()
+        val stream = currentStream
+        // Media3 fails the whole item when a side-loaded subtitle file 404s or isn't the format its
+        // URL suggests (SRT served as .vtt). Try the same stream once without them before moving on.
+        if (stream != null && stream.subtitles.isNotEmpty() && !droppedSubtitles && error.isSubtitleSuspect(stream)) {
+            droppedSubtitles = true
+            currentStream = stream.copy(subtitles = emptyList())
+            playCurrent(stream, withSubtitles = false)
+            return
+        }
+        // A Wi-Fi blip shouldn't send a good stream to the WebView or the next server: retry it once
+        if (stream != null && !networkRetried && error.errorCode in NETWORK_ERRORS) {
+            networkRetried = true
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = foreground
+            return
+        }
         val embed = nativeFromEmbed
         when {
             embed != null && current == embed -> showWeb(embed) // sniffed stream refused: Stage B
@@ -726,7 +786,9 @@ class PlayerViewModel(
     fun seekBy(deltaMs: Long) {
         if (_state.value.stage != Stage.Native) return
         val duration = exoPlayer.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0, duration)
+        // Stop a second short of the end: a skip with under 10 s left shouldn't close a movie
+        val end = if (duration == Long.MAX_VALUE) duration else (duration - 1_000).coerceAtLeast(0)
+        val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0, maxOf(end, minOf(exoPlayer.currentPosition, duration)))
         if (target < duration) endedHandled = false
         exoPlayer.seekTo(target)
         _state.update { it.copy(positionMs = exoPlayer.currentPosition) }
@@ -823,6 +885,21 @@ class PlayerViewModel(
                 if (!match.selected) selectTrack(C.TRACK_TYPE_TEXT, match.id)
             }
         }
+        // A picked height ("720p") was an override on the old stream's track group; find the same
+        // height in this stream's video tracks so the menu's tick stays true.
+        if (restoreQuality) {
+            val height = preferredHeight()
+            val match = height?.let { h ->
+                tracks.groups.withIndex().firstNotNullOfOrNull { (gi, group) ->
+                    if (group.type != C.TRACK_TYPE_VIDEO) return@firstNotNullOfOrNull null
+                    (0 until group.length).firstOrNull { i ->
+                        group.isTrackSupported(i) && group.getTrackFormat(i).height == h
+                    }?.let { i -> "track:$gi:$i" to group.isTrackSelected(i) }
+                }
+            }
+            if (match != null || tracks.groups.any { it.type == C.TRACK_TYPE_VIDEO }) restoreQuality = false
+            if (match != null && !match.second) selectQuality(match.first)
+        }
         if (restoreAudio) {
             val byLabel = audioTrackLabel?.let { wanted ->
                 rawAudio.firstOrNull { it.option.label.equals(wanted, ignoreCase = true) }?.option
@@ -844,13 +921,30 @@ class PlayerViewModel(
     // ------------------------------------------------------------ WebView (Stage B) callbacks
 
     fun onWebProgress(positionSeconds: Double, durationSeconds: Double) {
+        if (durationSeconds * 1000 < MIN_WEB_DURATION_MS) return // an ad's clock would overwrite the resume point
         webPositionMs = (positionSeconds * 1000).toLong()
         webDurationMs = (durationSeconds * 1000).toLong()
     }
 
     fun onWebEnded() {
         if (_state.value.stage !is Stage.Web) return
+        // Ads and previews on embed pages end too: only trust "ended" near the end of a full-length video
+        if (webDurationMs < MIN_WEB_DURATION_MS || webPositionMs < webDurationMs - 90_000) return
         onEnded()
+    }
+
+    /** The embed page's WebView renderer was killed (low memory): hand over to the next server. */
+    fun onWebRendererGone() {
+        if (_state.value.stage !is Stage.Web) return
+        startPositionMs = livePositionMs()
+        fallbackToNext("${current?.label ?: "The web player"} stopped.")
+    }
+
+    /** Amazon WebView is missing or being updated: skip every embed server from now on. */
+    fun onWebViewUnavailable() {
+        webViewAvailable = false
+        val stage = _state.value.stage
+        if (stage is Stage.Sniffing || stage is Stage.Web) fallbackToNext("This device's web player isn't available right now.")
     }
 
     // ------------------------------------------------------------ episodes
@@ -1042,6 +1136,9 @@ class PlayerViewModel(
 
     private fun historyRequest(positionMs: Long, durationMs: Long): HistoryRequest? {
         val key = historyKey ?: return null
+        // Without a duration the server stores 0, which drops the title from Watch Next and moves
+        // it to the front of Continue Watching (Back while loading, or an embed that never says).
+        if (durationMs <= 0) return null
         return HistoryRequest(
             mediaType = key.type,
             mediaId = key.id,
@@ -1065,16 +1162,48 @@ class PlayerViewModel(
         deps.progress.saveNow(deps.profileId, historyRequest(position, liveDurationMs()))
     }
 
-    /** App went to the background (Home button): pause and save. */
+    /** App went to the background (Home button): pause and save; anything that starts later stays paused. */
     fun onAppBackgrounded() {
+        foreground = false
         if (_state.value.stage == Stage.Native) exoPlayer.pause()
         saveNow()
+    }
+
+    /** Back from Home: new streams may start playing again (a paused one stays paused). */
+    fun onAppForegrounded() {
+        foreground = true
     }
 
     override fun onCleared() {
         onlineSubtitlesJob?.cancel()
         saveNow()
         exoPlayer.removeListener(listener)
+        session.release()
         cine.release()
     }
+}
+
+/** Embed "ended" / progress from anything shorter is an ad or a preview, not the title. */
+private const val MIN_WEB_DURATION_MS = 120_000L
+
+/** Connection drops and timeouts: worth one more try on the same stream. */
+private val NETWORK_ERRORS = setOf(
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+)
+
+/**
+ * True when the error may come from one of [stream]'s side-loaded subtitle files: an HTTP error on
+ * one of their URLs, or a parse error (a subtitle in the wrong format is the usual one).
+ */
+@OptIn(UnstableApi::class)
+private fun PlaybackException.isSubtitleSuspect(stream: ResolvedStream): Boolean {
+    val urls = stream.subtitles.mapTo(HashSet()) { it.url }
+    var cause: Throwable? = this
+    while (cause != null) {
+        if (cause is HttpDataSource.HttpDataSourceException && cause.dataSpec.uri.toString() in urls) return true
+        if (cause is ParserException) return true
+        cause = cause.cause
+    }
+    return false
 }

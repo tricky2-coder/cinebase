@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -103,20 +104,24 @@ internal fun TransportOverlay(
     val panelOpen = zone == Zone.TABS || zone == Zone.PANEL
     val reduce = ReduceMotion.current
     Box(Modifier.fillMaxSize()) {
-        // Scrim: just enough to keep white text legible over bright video
-        val scrimTop by animateFloatAsState(if (panelOpen) 0.28f else 0.5f, tween(if (reduce) 0 else 220), label = "scrim")
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Color.Transparent,
-            scrimTop to Color.Transparent,
-            1f to Color.Black.copy(alpha = if (panelOpen) 0.86f else 0.66f),
-        )))
+        // Scrim: just enough to keep white text legible over bright video. Read while drawing, so
+        // its animation redraws one box instead of recomposing the controls every frame.
+        val scrimTop = animateFloatAsState(if (panelOpen) 0.28f else 0.5f, tween(if (reduce) 0 else 220), label = "scrim")
+        val scrimBottom = animateFloatAsState(if (panelOpen) 0.86f else 0.66f, tween(if (reduce) 0 else 220), label = "scrimEnd")
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.verticalGradient(
+                0f to Color.Transparent,
+                scrimTop.value to Color.Transparent,
+                1f to Color.Black.copy(alpha = scrimBottom.value),
+            ))
+        })
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .padding(start = TvDims.SideMargin, end = TvDims.SideMargin, bottom = TvDims.BottomMargin),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 24.dp)) {
-                    val episodeName = state.episodes.firstOrNull { it.n == state.episode }?.name?.takeIf { it.isNotBlank() }
+                    val episodeName = currentEpisode(state)?.displayName()
                     val overline = listOfNotNull(state.episodeLabel, episodeName).joinToString("  ·  ")
                     if (overline.isNotEmpty()) {
                         Text(overline, style = TvType.Subtitle, color = TvColors.Secondary, maxLines = 1,
@@ -161,9 +166,15 @@ internal fun TransportOverlay(
                 exit = fadeOut(tween(if (reduce) 0 else 140)) + shrinkVertically(tween(if (reduce) 0 else 200), shrinkTowards = Alignment.Top, clip = false),
             ) {
                 Box(Modifier.fillMaxWidth().padding(top = 14.dp).height(TvDims.PanelHeight)) {
+                    // Only what each panel shows is passed in, so the half-second clock ticks skip them
                     when (tabs.getOrNull(tabIndex)) {
-                        InfoTab.EPISODES -> EpisodesPanel(state, if (zone == Zone.PANEL) episodeIndex else null)
-                        else -> InfoPanel(detail, state)
+                        InfoTab.EPISODES -> EpisodesPanel(
+                            episodes = state.episodes,
+                            loading = state.episodesLoading,
+                            playingEpisode = if (state.episodesSeason == state.season) state.episode else null,
+                            focusedIndex = if (zone == Zone.PANEL) episodeIndex else null,
+                        )
+                        else -> InfoPanel(detail, currentEpisode(state), state.episodeLabel)
                     }
                 }
             }
@@ -318,10 +329,17 @@ private fun TimeLabels(elapsedMs: Long, remainingMs: Long?, fraction: Float) {
 
 // ---------------------------------------------------------------- panels
 
+/** The episode now playing, if the loaded list is for the season now playing. */
+internal fun currentEpisode(state: PlayerUiState): Episode? =
+    if (state.episodesSeason != state.season) null else state.episodes.firstOrNull { it.n == state.episode }
+
+/** The episode's own name, or null when it has none ("Episode 37" is what the server fills in for anime). */
+internal fun Episode.displayName(): String? =
+    name.trim().takeIf { it.isNotEmpty() && !it.equals("Episode $n", ignoreCase = true) }
+
 @Composable
-private fun InfoPanel(detail: TitleDetail, state: PlayerUiState) {
+private fun InfoPanel(detail: TitleDetail, episode: Episode?, episodeLabel: String?) {
     val item = detail.item
-    val episode = state.episodes.firstOrNull { it.n == state.episode }
     val still = episode?.still?.let(Images::still)
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         val imageShape = RoundedCornerShape(10.dp)
@@ -332,17 +350,20 @@ private fun InfoPanel(detail: TitleDetail, state: PlayerUiState) {
                 .clip(imageShape).background(Color.White.copy(alpha = 0.08f)))
         }
         Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(episode?.name?.takeIf { it.isNotBlank() } ?: item.title, style = TvType.Headline,
+            val episodeName = episode?.displayName()
+            Text(episodeName ?: item.title, style = TvType.Headline,
                 color = TvColors.Primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val meta = buildList {
-                if (episode != null) state.episodeLabel?.let(::add)
+                // The label already is the headline's "Episode 37" when the episode has no name of its own
+                if (episode != null && episodeName != null) episodeLabel?.let(::add)
                 item.releaseYear?.takeIf { it.isNotBlank() }?.let(::add)
                 item.rating?.takeIf { it > 0 }?.let { add("★ " + "%.1f".format(it)) }
                 (episode?.runtime ?: item.durationMin)?.takeIf { it > 0 }?.let { add(runtimeLabel(it)) }
                 item.genre?.takeIf { it.isNotBlank() }?.let(::add)
             }
             if (meta.isNotEmpty()) {
-                Text(meta.joinToString("  ·  "), style = TvType.Caption, color = TvColors.Secondary, maxLines = 1)
+                Text(meta.joinToString("  ·  "), style = TvType.Caption, color = TvColors.Secondary, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
             }
             val about = episode?.overview?.takeIf { it.isNotBlank() } ?: item.synopsis
             if (!about.isNullOrBlank()) {
@@ -364,19 +385,21 @@ private fun runtimeLabel(minutes: Int): String {
 }
 
 @Composable
-private fun EpisodesPanel(state: PlayerUiState, focusedIndex: Int?) {
+private fun EpisodesPanel(episodes: List<Episode>, loading: Boolean, playingEpisode: Int?, focusedIndex: Int?) {
     when {
-        state.episodesLoading -> Box(Modifier.fillMaxSize()) {
+        loading -> Box(Modifier.fillMaxSize()) {
             Spinner(Modifier.size(28.dp).align(Alignment.CenterStart))
         }
-        state.episodes.isEmpty() -> Text("Episodes aren't available right now.", style = TvType.Body,
+        episodes.isEmpty() -> Text("Episodes aren't available right now.", style = TvType.Body,
             color = TvColors.Secondary, modifier = Modifier.padding(top = 8.dp))
         else -> {
             val list = rememberLazyListState(
-                initialFirstVisibleItemIndex = (state.episodes.indexOfFirst { it.n == state.episode } - 1).coerceAtLeast(0)
+                initialFirstVisibleItemIndex = (episodes.indexOfFirst { it.n == playingEpisode } - 1).coerceAtLeast(0)
             )
+            val reduce = ReduceMotion.current
             LaunchedEffect(focusedIndex) {
-                if (focusedIndex != null) list.animateScrollToItem((focusedIndex - 1).coerceAtLeast(0))
+                val target = ((focusedIndex ?: return@LaunchedEffect) - 1).coerceAtLeast(0)
+                if (reduce) list.scrollToItem(target) else list.animateScrollToItem(target)
             }
             LazyRow(
                 state = list,
@@ -385,8 +408,8 @@ private fun EpisodesPanel(state: PlayerUiState, focusedIndex: Int?) {
                 contentPadding = PaddingValues(start = TvDims.SideMargin + 2.dp, end = TvDims.SideMargin + 40.dp, top = 8.dp),
                 modifier = Modifier.fillMaxSize().bleed(TvDims.SideMargin),
             ) {
-                itemsIndexed(state.episodes, key = { _, e -> e.n }) { i, ep ->
-                    EpisodeCard(ep, focused = i == focusedIndex, playing = ep.n == state.episode)
+                itemsIndexed(episodes, key = { _, e -> e.n }) { i, ep ->
+                    EpisodeCard(ep, focused = i == focusedIndex, playing = ep.n == playingEpisode)
                 }
             }
         }
@@ -429,7 +452,10 @@ private fun EpisodeCard(episode: Episode, focused: Boolean, playing: Boolean) {
         }
         Text("EPISODE ${episode.n}", style = TvType.MenuHeader,
             color = if (focused) TvColors.Primary else TvColors.Tertiary, maxLines = 1)
-        Text(episode.name.ifBlank { "Episode ${episode.n}" }, style = TvType.MenuRow,
-            color = if (focused) TvColors.Primary else TvColors.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Unnamed (anime) episodes show the number once, not "EPISODE 37 / Episode 37"
+        episode.displayName()?.let { name ->
+            Text(name, style = TvType.MenuRow,
+                color = if (focused) TvColors.Primary else TvColors.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

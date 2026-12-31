@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -96,6 +97,8 @@ internal fun embedRequestHeaders(pageUrl: String, referer: String?): Map<String,
 class MediaSniffer(context: Context) {
     val view: WebView = WebView(context)
     private val userAgent: String = UserAgents.browser(view.settings.userAgentString)
+    /** Set when low memory killed the renderer: the view may then only be destroyed. */
+    private var rendererGone = false
 
     init {
         view.applyPlayerSettings(userAgent, loadImages = false)
@@ -106,6 +109,7 @@ class MediaSniffer(context: Context) {
 
     /** @return the stream, or null if none was seen within [timeoutMs] (then use Stage B). */
     suspend fun sniff(pageUrl: String, timeoutMs: Long = DEFAULT_TIMEOUT_MS, referer: String? = null): SniffResult? {
+        if (rendererGone) return null // a dead WebView can't load anything; Stage B gets a fresh one
         val pageHost = pageUrl.toHttpUrlOrNull()?.host ?: return null
         val pageOrigin = pageUrl.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}/" } ?: return null
         val found = CompletableDeferred<SniffResult>()
@@ -140,14 +144,26 @@ class MediaSniffer(context: Context) {
             override fun onPageFinished(v: WebView, url: String?) {
                 v.evaluateJavascript(MUTE_JS, null)
             }
+
+            // Low memory can kill the WebView's renderer; the default kills the whole app with it.
+            // Give up on sniffing instead (the screen then shows Stage B in a fresh WebView).
+            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                rendererGone = true
+                found.completeExceptionally(IllegalStateException("WebView renderer gone"))
+                return true
+            }
         }
         val headers = embedRequestHeaders(pageUrl, referer)
         if (headers.isNotEmpty()) view.loadUrl(pageUrl, headers) else view.loadUrl(pageUrl)
         return try {
             withTimeoutOrNull(timeoutMs) { found.await() }?.let { it.copy(subtitles = it.subtitles.ifEmpty { subtitles.toList() }) }
+        } catch (e: IllegalStateException) {
+            null // renderer gone: nothing was found
         } finally {
-            view.stopLoading()
-            view.loadUrl("about:blank")
+            if (!rendererGone) {
+                view.stopLoading()
+                view.loadUrl("about:blank")
+            }
         }
     }
 
@@ -161,7 +177,7 @@ class MediaSniffer(context: Context) {
     )
 
     fun destroy() {
-        view.stopLoading()
+        if (!rendererGone) view.stopLoading()
         view.destroy()
     }
 
@@ -184,16 +200,19 @@ class ShieldedWebPlayer(context: Context, private val listener: Listener) {
     interface Listener {
         fun onProgress(positionSeconds: Double, durationSeconds: Double)
         fun onEnded()
+        /** The renderer was killed (low memory); this player is dead and has been destroyed. */
+        fun onRendererGone() {}
     }
 
     val view: WebView = WebView(context)
     private val main = Handler(Looper.getMainLooper())
     private var pageHost: String = ""
     private var destroyed = false
+    private var rendererGone = false
 
     private val poll = object : Runnable {
         override fun run() {
-            if (destroyed) return
+            if (destroyed || rendererGone) return
             view.evaluateJavascript(POLL_JS) { result -> parsePoll(result) }
             main.postDelayed(this, 5_000)
         }
@@ -214,6 +233,17 @@ class ShieldedWebPlayer(context: Context, private val listener: Listener) {
 
             override fun onPageFinished(v: WebView, url: String?) {
                 v.evaluateJavascript(BRIDGE_JS, null)
+            }
+
+            // The default for a killed renderer is to kill the app. Stop using this WebView (it can't
+            // be reused) and let the screen hand over; its teardown destroys the view.
+            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (!destroyed && !rendererGone) {
+                    rendererGone = true
+                    main.removeCallbacks(poll)
+                    listener.onRendererGone()
+                }
+                return true
             }
         }
         view.setOnKeyListener { _, keyCode, event ->
@@ -251,11 +281,27 @@ class ShieldedWebPlayer(context: Context, private val listener: Listener) {
         }
     }
 
+    /** App went to the background: pause the page's video and its timers. */
+    fun onHostPaused() {
+        if (destroyed || rendererGone) return
+        view.evaluateJavascript("document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});", null)
+        view.onPause()
+    }
+
+    /** Back in the foreground: timers resume; the video stays paused until the viewer plays it. */
+    fun onHostResumed() {
+        if (destroyed || rendererGone) return
+        view.onResume()
+    }
+
     fun destroy() {
+        if (destroyed) return
         destroyed = true
         main.removeCallbacks(poll)
-        view.stopLoading()
-        view.removeJavascriptInterface("CineBridge")
+        if (!rendererGone) {
+            view.stopLoading()
+            view.removeJavascriptInterface("CineBridge")
+        }
         view.destroy()
     }
 
@@ -272,9 +318,11 @@ class ShieldedWebPlayer(context: Context, private val listener: Listener) {
     private inner class Bridge {
         // Called on the WebView's JavaBridge thread
         @JavascriptInterface
-        fun onPlayerEvent(event: String?, time: Double, duration: Double) {
+        fun onPlayerEvent(event: String?, time: Double, duration: Double, origin: String?) {
             main.post {
                 if (destroyed) return@post
+                // Ad frames can post look-alike player events; ignore known ad hosts
+                if (AdBlocklist.isBlocked(origin?.toHttpUrlOrNull()?.host)) return@post
                 if (time >= 0 && duration > 0 && duration.isFinite()) listener.onProgress(time, duration)
                 if (event == "ended" || event == "complete") listener.onEnded()
             }
@@ -301,7 +349,7 @@ class ShieldedWebPlayer(context: Context, private val listener: Listener) {
       var ev = s.event || d.event; if (typeof ev !== 'string') return;
       var t = s.currentTime != null ? s.currentTime : (d.currentTime != null ? d.currentTime : d.time);
       var dur = s.duration != null ? s.duration : d.duration;
-      CineBridge.onPlayerEvent(String(ev), Number(t) >= 0 ? Number(t) : -1, Number(dur) > 0 ? Number(dur) : -1);
+      CineBridge.onPlayerEvent(String(ev), Number(t) >= 0 ? Number(t) : -1, Number(dur) > 0 ? Number(dur) : -1, String(e.origin || ''));
     } catch (x) {}
   });
 })();"""

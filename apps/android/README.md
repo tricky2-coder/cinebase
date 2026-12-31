@@ -16,7 +16,7 @@ or run on an emulator / TV (see "What has and hasn't been verified" below).
 | `:core:network` | `ApiClient` (Bearer auth, single-flight token refresh on 401, session-expiry callback) and typed `CineApi`. Pure JVM, unit-tested with MockWebServer. |
 | `:core:data` | Encrypted token store, Room snapshot cache (instant cold start), `SessionRepository`, `CatalogRepository`, `LibraryRepository`, `AppPreferences`. |
 | `:core:ui` | TV theme, poster cards/rows (GPU-only focus scale, focus restoration), PIN pad, loading/error views, TMDB image sizing. |
-| `:core:player` | Playback engine: Media3 ExoPlayer setup (15–50 s buffer), server ordering, embed-URL building, the 5-second headless WebView stream sniffer (Stage A), the ad-shielded WebView fallback (Stage B), next-episode logic. Pure parts unit-tested. |
+| `:core:player` | Playback engine: Media3 ExoPlayer setup (15–50 s buffer), server ordering, embed-URL building, the 8-second headless WebView stream sniffer (Stage A), the ad-shielded WebView fallback (Stage B), next-episode logic. Pure parts unit-tested. |
 | `:core:presentation` | ViewModels shared by both apps: title detail (seasons, resume point, My List) and the hybrid player (stage machine, server hand-over, progress sync, auto-next). |
 | `:feature:auth` | QR / 6-character pairing, username/password fallback, Who's Watching + PIN. |
 | `:feature:home` | Home (debounced hero + rows, Continue Watching / My Watchlist first), Movies / Series / Anime browse grids with genre chips, My List. |
@@ -65,7 +65,7 @@ Pressing Play (or an episode) opens the player with the user's default server fi
 (Settings → Default server), then the website's order: **Vidy → Server 1 → Direct → other mirrors**.
 
 - **Embed servers (Vidy, Server 1, …), Stage A:** the embed page loads in a hidden WebView for up to
-  5 s. The first `.m3u8` / `.mp4` request it makes is captured with its `Referer` / `Origin` / `Cookie`
+  8 s. The first `.m3u8` / `.mp4` request it makes is captured with its `Referer` / `Origin` / `Cookie`
   headers and played in ExoPlayer, so the remote, subtitles and resume work natively.
 - **Stage B:** if nothing was captured, or ExoPlayer can't play the captured stream, the embed page
   itself is shown full screen in a WebView that refuses pop-ups, blocks off-site redirects and answers
@@ -75,14 +75,23 @@ Pressing Play (or an episode) opens the player with the user's default server fi
   Streams that need a Referer, or whose playlist is encrypted, go through
   `/api/v1/streams/proxy` with the Bearer token; others are fetched straight from the host.
   The token is only ever sent to the CineBase server, never to stream hosts.
-- A server that can't play the title hands over to the next untried server automatically.
+- A server that can't play the title hands over to the next untried server automatically. Before
+  that, a stream gets one retry after a network error, and one retry without its side-loaded subtitle
+  files if one of them broke it (a 404, or SRT served under a .vtt name).
 - **Progress** is written to Room every 5 s and sent to `/api/v1/history` every 15 s, on pause, on
   episode change and on exit (it finishes even after the screen closes), using the same
   `media_type` / `media_id` keys as the website, so Continue Watching and resume points are shared
-  between the TV and the web.
+  between the TV and the web. Nothing is saved until the duration is known (leaving while it loads
+  keeps the old resume point), and progress or "ended" from anything under 2 minutes on an embed
+  page (an ad) is ignored.
 - **Auto-next:** at 85 % (or 90 s left) the next Direct episode is resolved in the background; in
   the last 10 s a "Next episode in Ns" card appears, and the next episode starts at the end when
   Settings → auto-next is on.
+- **Fire TV:** audio focus (Alexa ducks or pauses the film), a media session (Alexa "pause / resume /
+  rewind", HDMI-CEC TV remotes, Now Playing), a 40 MB buffer cap on 1–1.5 GB sticks, decoder fallback,
+  nothing starts playing while the app is behind the home screen (a stream that resolves after Home
+  stays paused, and the embed page's video pauses), and a killed or missing WebView hands over to the
+  next server instead of crashing the app.
 
 ## TV player controls
 
@@ -95,24 +104,29 @@ Modelled on the tvOS system player (`feature/player`: `TransportBar.kt`, `GlassM
   face to SF Pro; `INTER-LICENSE.txt`), sizes are tvOS points halved (1920×1080 = 960×540 dp).
 - **Glass:** Android can't blur a video SurfaceView (RenderEffect needs API 31; Fire OS 8 is API 30).
   While glass is on screen, a 128×72 copy of the video frame is taken with `PixelCopy` every
-  200 ms (700 ms when paused), box-blurred on the CPU and drawn behind each glass shape; a dark
-  tint keeps text readable over bright scenes. If copying fails (DRM), a plain tint is used.
+  300 ms (800 ms when paused) on a worker thread (up to Android 13 the copy blocks its thread),
+  box-blurred there and drawn behind each glass shape; a dark tint keeps text readable over bright
+  scenes. If copying keeps failing (DRM), a plain tint is used and it retries every 5 s.
 - **Remote:**
 
   | Where | Key | Does |
   | --- | --- | --- |
   | Controls hidden | OK | play / pause and show the controls |
-  | | ◀ ▶, Rewind / Fast-forward | skip 10 s (round "10" indicator, presses add up); hold to scrub |
+  | | ◀ ▶, Rewind / Fast-forward | skip 10 s (round "10" indicator, presses add up) and show the controls; hold to scrub |
   | | ▲ / ▼ | show the controls / show them with the Info panel |
   | Progress bar | ◀ ▶ | skip 10 s while playing; while paused, or held, scrub (10 s → 30 s → 90 s steps) with a time bubble; release / OK jumps, Back cancels |
   | | ▲ / ▼ | buttons / tabs |
   | Buttons | ◀ ▶, OK | move, open the menu (Subtitles, Audio, Playback › Speed / Quality / Server) or play the next episode |
   | Tabs | ◀ ▶, ▼ / OK | switch Info / Episodes, enter the episode row (OK plays an episode) |
-  | Anywhere | Menu ☰ / Captions | Subtitles menu |
+  | Anywhere | Menu ☰ / Captions | open or close the Subtitles menu |
   | Anywhere | Back | one level out: menu page → menu → panel → tabs → controls → exit |
+  | Up Next card | OK / Back | its focused button / dismiss the card (one press) |
 
-  Controls hide after 5 s while playing (12 s on the Info / Episodes panel) and stay up while paused.
-  Focus is tracked in state rather than with Compose focus, so it can't be lost while layers fade.
+  Controls hide after 5 s while playing (12 s on the Info / Episodes panel) and stay up while paused;
+  the screen may sleep (screensaver) while paused. Focus is tracked in state rather than with Compose
+  focus, so it can't be lost while layers fade; TalkBack / VoiceView hear where it is through a live
+  region. The release of any key the controls used is consumed too, so an OK that resumes playback can't
+  click the Up Next card that appeared meanwhile. The layout stays left-to-right in every language.
 
 - **Playground (debug builds only):** the same controls on a public sample stream, no server or sign-in:
 
@@ -138,7 +152,10 @@ Unix-socket pipe can't use a TEMP path with an 8.3 short name. Set
 | Gradle build of `:app-tv` (debug) and `:app-mobile` (Kotlin), 35 unit tests | Gradle 9.5.1, JDK 17, Android SDK 35 (2026-12-31) |
 | TV player controls | Debug playground on an Android TV 13 emulator (1920×1080, xhdpi): controls, menus and sub-pages, Info / Episodes panels and playing an episode, skip, scrub, Up Next, glass over live video |
 
-**Not verified yet:** a release build (R8), the signed-in app against a live server, a real Fire TV
+A release build (`:app-tv:assembleRelease`, R8 on) builds; the APK is unsigned (no `signingConfig`),
+so sign it before installing on a device.
+
+**Not verified yet:** the release APK running, the signed-in app against a live server, a real Fire TV
 (glass cost on a Stick Lite, PixelCopy on its video path), and real-world sniffing/WebView behaviour
 against the live Vidy / Server 1 pages.
 The sniffer depends on those sites' current code; when it finds nothing, the WebView fallback takes over.

@@ -26,7 +26,7 @@ object EpisodeNavigator {
             if (nextEpisode > total) return null
             return EpisodeRef(animeTab(detail, nextEpisode) ?: season, nextEpisode)
         }
-        val index = seasons.indexOfFirst { it.n == (season ?: seasons.first().n) }
+        val index = seasons.indexOfFirst { it.n == (season ?: seasons.firstOrNull()?.n ?: return null) }
         if (index < 0) return null
         val count = seasons[index].episodes ?: return null
         if (episode < count) return EpisodeRef(seasons[index].n, episode + 1)

@@ -132,6 +132,13 @@ class PlayerLogicTest {
     }
 
     @Test
+    fun `a series with no seasons listed has no next episode and doesn't crash`() {
+        val empty = detail("""{"item":{"id":7,"tmdb_id":7,"title":"X","type":"Series"},"seasons":[]}""")
+        assertNull(EpisodeNavigator.next(empty, null, 1))
+        assertEquals(EpisodeRef(1, 4), EpisodeNavigator.next(series, null, 3))
+    }
+
+    @Test
     fun `movies have no next episode`() {
         val movie = detail("""{"item":{"id":27205,"tmdb_id":27205,"title":"Inception","type":"Movie"}}""")
         assertNull(EpisodeNavigator.next(movie, null, null))

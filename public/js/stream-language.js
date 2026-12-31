@@ -145,16 +145,19 @@
   function withMaster(s) {
     const master = String(s?.manifestUrl || '').trim();
     if (!master || master === s.url || !/^https?:\/\//i.test(master) || /[\r\n\0]/.test(master) || s.type === 'mp4' || s.type === 'dash') return s;
-    let proxyUrl = '';
-    if (s.proxyUrl) {
+    // Kari names the master's own proxy link (manifestProxyUrl); older Kari only the master, so its link is made from the
+    // variant's, which holds the address in plain sight. A sealed ticket (url=<token>) can't be rewritten: keep the variant.
+    let proxyUrl = typeof s.manifestProxyUrl === 'string' ? s.manifestProxyUrl.trim() : '';
+    if (!proxyUrl && s.proxyUrl) {
       try {
         const absolute = /^https?:\/\//i.test(s.proxyUrl);
         const u = new URL(s.proxyUrl, 'http://relative.invalid');
-        if (u.searchParams.has('url')) {
+        if (/^https?:\/\//i.test(u.searchParams.get('url') || '')) {
           u.searchParams.set('url', master);
           proxyUrl = absolute ? u.href : u.pathname + u.search;
         }
       } catch {}
+      if (!proxyUrl) return s;
     }
     return { ...s, url: master, proxyUrl, variantUrl: s.url };
   }

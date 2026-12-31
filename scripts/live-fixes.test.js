@@ -30,6 +30,14 @@ test('a video-only variant is played from its master, through the same proxy', (
   assert.equal(withMaster({ ...plain, manifestUrl: 'javascript:alert(1)' }).url, plain.url);
 });
 
+test("Kari's own link to the master wins, and a sealed ticket is never rewritten", () => {
+  const named = withMaster({ ...bingr('720p'), manifestProxyUrl: 'https://kari.example/api/proxy?url=SEALEDMASTER.m3u8' });
+  assert.equal(named.proxyUrl, 'https://kari.example/api/proxy?url=SEALEDMASTER.m3u8');
+  assert.equal(named.url, 'https://cdn.example/v/main/master.m3u8');
+  const ticket = { ...bingr('720p'), proxyUrl: '/api/proxy?url=SEALEDVARIANT.m3u8' };
+  assert.equal(withMaster(ticket), ticket, 'no plain address to swap: the variant stays as it was');
+});
+
 test('the server gives the apps the master too, once for all its variants', () => {
   const kari = require('../services/kari-client');
   const out = kari.normalizeStreamPayload({ sources: [bingr('1080p'), bingr('720p'), { resolver: 'cno', type: 'hls', quality: '720p', url: 'https://other.example/x.m3u8', proxyUrl: 'https://kari.example/api/proxy?url=https%3A%2F%2Fother.example%2Fx.m3u8' }] }, { base: 'https://kari.example', audio: 'sub', isAnime: false, preferredQuality: '', language: 'en' });

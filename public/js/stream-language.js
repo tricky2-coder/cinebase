@@ -174,9 +174,9 @@
   function foreignSubtitle(sub, { title = '', year = 0 } = {}) {
     let file = '';
     try {
+      // A proxy's address holds the file's, sometimes twice over (Kari's proxy, then the provider's /sub?url=)
       let u = new URL(String(sub?.url || ''));
-      const inner = u.searchParams.get('url') || '';
-      if (/^https?:\/\//i.test(inner)) u = new URL(inner);
+      for (let i = 0; i < 3 && /^https?:\/\//i.test(u.searchParams.get('url') || ''); i++) u = new URL(u.searchParams.get('url'));
       file = decodeURIComponent(u.pathname.split('/').pop() || '');
     } catch {
       return false;

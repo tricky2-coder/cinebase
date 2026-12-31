@@ -97,6 +97,7 @@ test("a subtitle for another film, or a video playlist named as a subtitle, is l
   const sub = url => ({ url });
   assert.equal(foreignSubtitle(sub('https://api.playhq.example/sub?url=https://sub.ourmovie.example/sub/movies/Good.Boys.2019.srt'), doomsday), true);
   assert.equal(foreignSubtitle(sub('https://late-water.example.workers.dev/video.m3u8?q=UXN0a21X'), doomsday), true);
+  assert.equal(foreignSubtitle(sub('https://kari.example/api/proxy?headers=%7B%7D&url=' + encodeURIComponent('https://api.playhq.example/sub?url=https://sub.ourmovie.example/sub/movies/Good.Boys.2019.srt')), doomsday), true, 'through two proxies');
   assert.equal(foreignSubtitle(sub('https://late-water.example.workers.dev/video.m3u8?q=UXN0a21X')), true, 'a playlist is never a subtitle');
   for (const ok of [
     'https://cno.example/api/subs/file/movie/1003596/os-1962833515.vtt', // long numbers are not years

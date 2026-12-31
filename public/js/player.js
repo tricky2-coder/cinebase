@@ -1121,7 +1121,7 @@
             languageCode(other.code || other.label) !== code) continue;
         seen.add(other.url);
         choices.push(other);
-        if (choices.length === 3) break;
+        if (choices.length === 5) break; // providers send junk under a language's name too (31 Dec 2026)
       }
       return choices;
     }

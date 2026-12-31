@@ -11,7 +11,7 @@
 ### Where things stand
 | Part | Branch | State |
 | --- | --- | --- |
-| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | 31 Dec, evening: a check of the deployed site found 15 faults, all fixed (`c52fd7c` to `0075eee`). Among them: Bingr streams without sound, notice and bumper clips, anime without subtitles, a sign-in that ran out mid-film. See `docs/live-audit-2026-12-31.md`. Earlier on 31 Dec: Netflix-style subtitles, Netflix and Apple TV player looks, four server tiers, full Settings (section 4b, last entry). Before that `9494c6d`: 1080p/4K ranking fixes, `autoLevelCapping` reset, Artplayer Subtitles UI (CC button + tracks + online search + local `.vtt`/`.srt` + persisted style/delay), `/api/subtitles` + `/api/v1/subtitles`, backend `marks`/`audioTracks` preservation, per-language subtitle trim. |
+| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | 31 Dec, evening: a check of the deployed site found 22 faults, all fixed (`c52fd7c` to `673fab1`). Among them: Bingr streams without sound, notice and bumper clips, anime without subtitles, another film's and a trailer's subtitles, slow deep resumes, a sign-in that ran out mid-film. Checked signed in, in the full player. See `docs/live-audit-2026-12-31.md`. Earlier on 31 Dec: Netflix-style subtitles, Netflix and Apple TV player looks, four server tiers, full Settings (section 4b, last entry). Before that `9494c6d`: 1080p/4K ranking fixes, `autoLevelCapping` reset, Artplayer Subtitles UI (CC button + tracks + online search + local `.vtt`/`.srt` + persisted style/delay), `/api/subtitles` + `/api/v1/subtitles`, backend `marks`/`audioTracks` preservation, per-language subtitle trim. |
 | Website, released | `main` / `redirect-fix` → https://cinebase-tau.vercel.app | At `4a30d17` (Kari v8.9.6 sync). Ready to fast-forward from `all-ui-fixes` after previewing `cinebase-ui.vercel.app`. |
 | Kari Go REST API | `kari-api` `main` | `4120a5c`: v8.9.6 (28 providers) + `effectiveSourceHeight` sorting/JSON fix, `audio_manifest.go` / `source_enrichment.go` / `catflix` / `source_aggregator.go` height fixes. Local `kari-api.exe` rebuilt & verified (`0` missing heights on 1080p/1440p/4K HLS). |
 | iPhone, iPad, Apple TV | `ios-ipad-and-apple-tv` | `abf6506`: server audio language switching, tvOS anime Sub/Dub Audio menu, `quality`/`audioLang`/`subLang` pass-through, `"Auto"` quality option, `/api/v1/subtitles` lookup. Static Swift checks passed; needs Xcode compile/test on Mac. |
@@ -25,7 +25,11 @@ The iPhone/iPad and Android phone apps talk to cinebase-ui unless told otherwise
 2. **Optional Kari warning-clip hardening:** CineBase's `80 KB` read cap is now done; in `kari-api`, `ShortWarningVideoMaxDuration` (`internal/player/mpv.go:49`) is still `60.0s` (raise to `90–120s` and optionally filter HTML `/slowdown` URLs like `st.111477.xyz/slowdown`).
 3. **Real-device testing:** test `cinebase-ui.vercel.app` (`9494c6d`: 1080p/4K switching, Artplayer CC button/styles/local `.vtt`/`.srt` upload, audio menu), run `android-app` (`a436fa4`) and `tv-and-android-app` (`945103b`) on devices/emulators, and compile/test `ios-ipad-and-apple-tv` (`abf6506`) in Xcode on a Mac.
 4. **Release timing:** Once `cinebase-ui.vercel.app` looks good, fast-forward `main` and `redirect-fix` from `all-ui-fixes` and push all three. Keep native app branches separate until UI & playback are verified on real devices.
-5. **Signed-in checks of the 31 Dec fixes** on cinebase-ui: the list at the end of `docs/live-audit-2026-12-31.md`. The test sign-in ran out before the last deploy.
+5. **Two 31 Dec fixes not yet seen working:**
+   - The CAM notice on screen (Avengers: Doomsday, fault 20).
+   - A sign-in lasting past 8 hours of use (fault 14).
+
+   Everything else in `docs/live-audit-2026-12-31.md` was checked signed in.
 6. **`kari-api` branch `cinebase/manifest-proxy-url`** (`ba5b887`) adds `manifestProxyUrl` so non-mpv players get Bingr's sound. Its tests have not run (Go is blocked on the laptop it was written on; CI runs only on PRs to main): run `go test ./cmd/api`, merge, deploy. CineBase works without it.
 7. Everything else is in section 6.
 
@@ -282,6 +286,12 @@ On the server, the same change also brought:
 - **Sign-in and start** (`3d0a245`):
   - Sessions roll (8 h from the last visit, not from signing in).
   - The startup guard waits 4 s more, once, for a first piece that is still arriving.
+- **Found in the signed-in check** (`5f334a6` to `673fab1`):
+  - A stream that never showed a picture goes last under all its addresses (`streamFamily`). Cars at 64 min: about 16 s → 11.5 s.
+  - Subtitles for another film or a trailer, and video playlists sent as subtitles, are passed over (`foreignSubtitle`, the trailer check in `prepareCaption`). Five tries per language.
+  - Early notices wait for the video's size (`noticeAfterSize`), because ArtPlayer's resize wiped them.
+  - Google's font sheets no longer hold up the page.
+  - Code-only track names show the language.
 
 **Checks:**
 - `a7ff59a` (23 December 2026): `npm test` (32) and `npm run test:api` (44) passed.

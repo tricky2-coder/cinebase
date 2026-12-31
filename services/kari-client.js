@@ -33,14 +33,11 @@ function browserUrl() {
 }
 
 let lastWakeAt = 0;
-let supportsOnlyFilter = false;
 let supportsSkipEndpoint = true;
 let providerRenames = Object.create(null);
 
 function updateCapabilities(data) {
   if (!data || typeof data !== 'object') return;
-  const flag = data.onlyFilter ?? data.features?.onlyFilter ?? data.features?.only ?? data.capabilities?.onlyFilter;
-  if (typeof flag === 'boolean') supportsOnlyFilter = flag;
   if (data.providerRenames && typeof data.providerRenames === 'object') {
     const next = Object.create(null);
     for (const [k, v] of Object.entries(data.providerRenames)) {
@@ -58,21 +55,24 @@ function resolveProviderAlias(name) {
   return providerRenames[key] || key;
 }
 
-function buildQuickQuery({ mode, tmdbId, imdbId, season, episode }) {
+function cleanLangCode(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (!value || value.length > 12 || !/^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/.test(value)) return '';
+  return value;
+}
+
+function buildQuickQuery({ mode, tmdbId, imdbId, season, episode, audioLang, subLang, openSubtitles }) {
   const prov = resolveProviderAlias('vidrift') || 'vidrift';
-  const extra = { externalSkip: '1', ...(imdbId && /^tt\d+$/i.test(imdbId) && { imdbId }) };
-  if (supportsOnlyFilter) {
-    return {
-      id: String(tmdbId),
-      mediaId: String(tmdbId),
-      provider: prov,
-      only: prov,
-      mode,
-      ...(mode === 'tv' && { season, episode }),
-      ...extra
-    };
-  }
-  return { ...Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode }))), ...extra };
+  const cleanAudioLang = cleanLangCode(audioLang);
+  const cleanSubLang = cleanLangCode(subLang);
+  const extra = {
+    externalSkip: '1',
+    ...(imdbId && /^tt\d+$/i.test(imdbId) && { imdbId }),
+    ...(mode !== 'anime' && { openSubtitles: openSubtitles === false ? '0' : '1' }),
+    ...(cleanAudioLang && { audioLang: cleanAudioLang }),
+    ...(cleanSubLang && { subLang: cleanSubLang })
+  };
+  return { ...Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode }))), provider: prov, ...extra };
 }
 
 function normalizeSkipTimes(rawList, source = 'kari') {
@@ -102,25 +102,117 @@ function headerValue(headers, name) {
   return '';
 }
 
-function fallbackProxyUrl(rawUrl, headers) {
-  if (!headers || typeof headers !== 'object') return '';
-  const refererRaw = headerValue(headers, 'referer');
-  const originRaw = headerValue(headers, 'origin');
-  const secFetchSiteRaw = headerValue(headers, 'sec-fetch-site');
-  const uaRaw = headerValue(headers, 'user-agent');
+function fallbackProxyUrl(rawUrl, headers, { force = false, vtt = false } = {}) {
+  const target = String(rawUrl || '').trim();
+  if (!target || /[\r\n\0]/.test(target)) return '';
+  if (force && !isSafeProxyUrl(target)) return '';
+  const hasHeaders = Boolean(headers && typeof headers === 'object');
+  const refererRaw = hasHeaders ? headerValue(headers, 'referer') : '';
+  const originRaw = hasHeaders ? headerValue(headers, 'origin') : '';
+  const secFetchSiteRaw = hasHeaders ? headerValue(headers, 'sec-fetch-site') : '';
+  const uaRaw = hasHeaders ? headerValue(headers, 'user-agent') : '';
   const referer = /[\r\n\0]/.test(refererRaw) ? '' : refererRaw.trim();
   const origin = originRaw.trim();
   const secFetchSiteNorm = /[\r\n\0]/.test(secFetchSiteRaw) ? '' : secFetchSiteRaw.trim().toLowerCase();
   const secFetchSite = ALLOWED_SEC_FETCH_SITE.has(secFetchSiteNorm) ? secFetchSiteNorm : '';
   const uaClean = /[\r\n\0]/.test(uaRaw) ? '' : uaRaw.trim();
   const ua = uaClean.length <= 512 ? uaClean : '';
-  if (!referer && !secFetchSite && !ua) return '';
-  const qs = new URLSearchParams({ url: rawUrl });
+  if (!force && !referer && !secFetchSite && !ua) return '';
+  const qs = new URLSearchParams({ url: target });
   if (referer) qs.set('referer', referer);
-  if (!origin) qs.set('suppressOrigin', '1');
+  if (referer && !origin) qs.set('suppressOrigin', '1');
   if (secFetchSite) qs.set('secFetchSite', secFetchSite);
   if (ua) qs.set('ua', ua);
+  if (vtt) qs.set('vtt', '1');
   return `/api/anime/proxy?${qs.toString()}`;
+}
+
+function isUsableSubRef(raw) {
+  const value = String(raw || '').trim();
+  if (!value || /[\r\n\0]/.test(value)) return false;
+  if (/^\/(?!\/)/.test(value)) return true;
+  if (/^https?:\/\//i.test(value)) {
+    try { new URL(value); return true; } catch { return false; }
+  }
+  return false;
+}
+
+function looksSrtSub(sub) {
+  const fmt = String(sub?.format || '').trim().toLowerCase();
+  if (fmt === 'srt' || fmt === 'subrip') return true;
+  const rawUrl = String(sub?.url || '');
+  try {
+    const u = new URL(rawUrl);
+    if (u.pathname.toLowerCase().endsWith('.srt')) return true;
+    const f = (u.searchParams.get('format') || '').toLowerCase();
+    return f === 'srt' || f === 'subrip';
+  } catch {
+    return /\.srt(?:[?#]|$)/i.test(rawUrl);
+  }
+}
+
+function normalizeSubtitles(rawSubs, base = baseUrl()) {
+  if (!Array.isArray(rawSubs)) return [];
+  const seenUrls = new Set();
+  const items = [];
+  for (const sub of rawSubs) {
+    if (!sub || typeof sub !== 'object') continue;
+    if (sub.preview === true || sub.kind === 'thumbnails' || sub.type === 'thumbnails') continue;
+
+    let url = '';
+    if (isUsableSubRef(sub.proxyUrl)) {
+      url = absolutizeProxyUrl(sub.proxyUrl, base);
+    } else if (isUsableSubRef(sub.url)) {
+      const rawUrl = String(sub.url).trim();
+      if (/^\/(?!\/)/.test(rawUrl)) {
+        url = rawUrl.startsWith('/api/anime/proxy?') ? rawUrl : absolutizeProxyUrl(rawUrl, base);
+      } else {
+        const subHeaders = sub.headers || (sub.referer ? { Referer: sub.referer } : null);
+        url = fallbackProxyUrl(rawUrl, subHeaders, { force: true, vtt: looksSrtSub(sub) });
+      }
+    }
+    if (!url || seenUrls.has(url)) continue;
+    seenUrls.add(url);
+
+    const rawLang = String(sub.lang || '').trim();
+    const code = rawLang ? (languageCode(rawLang) || rawLang.toLowerCase()) : '';
+    const label = String(sub.label || sub.lang || 'English').trim() || 'English';
+    const providerName = String(sub.providerName || sub.resolver || '').trim();
+    items.push({
+      url,
+      code,
+      label,
+      lang: label,
+      providerName,
+      explicitDefault: Boolean(sub.default)
+    });
+  }
+
+  let defaultIdx = items.findIndex(item => item.explicitDefault);
+  if (defaultIdx < 0) {
+    defaultIdx = items.findIndex(item => /^(en|eng|english)\b/i.test(item.code) || /^(en|eng|english)\b/i.test(item.label));
+  }
+  const marked = items.map((item, i) => ({
+    url: item.url,
+    code: item.code,
+    label: item.label,
+    lang: item.lang,
+    providerName: item.providerName,
+    default: i === defaultIdx
+  }));
+  // Trim duplicate provider spam per language while keeping all languages and backup tracks.
+  // Allow up to 3 for English/default, 2 for every other language code.
+  const counts = new Map();
+  const kept = [];
+  for (const sub of marked) {
+    const key = (sub.code || sub.label || 'other').toLowerCase();
+    const limit = sub.default || /^(en|eng|english)\b/i.test(key) ? 3 : 2;
+    const seen = counts.get(key) || 0;
+    if (seen >= limit && !sub.default) continue;
+    counts.set(key, seen + 1);
+    kept.push(sub);
+  }
+  return kept;
 }
 
 // Free hosts put Kari to sleep after 15 minutes without a question, and it needs 12 to 16 seconds to get up. So it is
@@ -173,7 +265,12 @@ async function fetchJson(path, query = {}, timeoutMs = 12000) {
   if (!res.ok) {
     const why = typeof data?.error === 'string' ? data.error : JSON.stringify(data?.error || '');
     const message = `${path}: HTTP ${res.status} (${why.replace(/token=[\w.-]+/g, 'token=...').slice(0, 240)})`;
-    throw [401, 429].includes(res.status) || (!oneSource && (res.status === 403 || res.status >= 500)) ? down(message) : new Error(message);
+    const err = Object.assign(new Error(message), {
+      status: res.status,
+      code: typeof data?.code === 'string' ? data.code : ''
+    });
+    if ([401, 429].includes(res.status) || (!oneSource && (res.status === 403 || res.status >= 500))) err.serviceDown = true;
+    throw err;
   }
   if (!data) throw down(`${path}: the answer is not JSON`);
   return data;
@@ -185,9 +282,21 @@ function fits(source, preferredQuality) {
   const height = parseQualityHeight(source.quality), asked = parseQualityHeight(preferredQuality);
   return asked > 0 && asked < 720 ? height === asked : height >= 720;
 }
+function qualityTier(source, preferredQuality) {
+  const height = parseQualityHeight(source.quality), asked = parseQualityHeight(preferredQuality);
+  if (asked > 0 && height === asked) return 0;
+  if (asked === 0 && height >= 1080) return 0;
+  if (height >= 720) return 1;
+  if (height > 0) return 2;
+  return 3;
+}
 const languageTier = (source, preferredQuality) => (source.languageRank < 2 && !fits(source, preferredQuality) ? 2 : source.languageRank);
 // Of equally good ones first what plays without Kari, then what plays through it, last what nobody has looked at
-const byWorth = q => (a, b) => languageTier(a, q) - languageTier(b, q) || fits(b, q) - fits(a, q) || a.cost - b.cost;
+const byWorth = q => (a, b) =>
+  languageTier(a, q) - languageTier(b, q)
+  || fits(b, q) - fits(a, q)
+  || qualityTier(a, q) - qualityTier(b, q)
+  || a.cost - b.cost;
 
 // The results worth trying, best first. Same rules as kariMatches in public/js/player.js.
 function searchMatches(results, { tmdbId, anilistId, title, year }) {
@@ -210,26 +319,7 @@ function searchMatches(results, { tmdbId, anilistId, title, year }) {
 
 function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, language }) {
   const rawSources = Array.isArray(data?.sources) ? data.sources : [];
-  const rawSubs = Array.isArray(data?.subtitles) ? data.subtitles : [];
-  const collectedSubs = [];
-  const files = new Set(); // the same file comes with an address through Kari and, for each source, without
-
-  const pushSub = (sub) => {
-    if (!sub) return;
-    const proxied = absolutizeProxyUrl(sub.proxyUrl, base);
-    const url = proxied || sub.url;
-    if (!url) return;
-    const lang = sub.label || sub.lang || 'English';
-    if (!files.has(sub.url || url)) {
-      files.add(sub.url || url);
-      collectedSubs.push({
-        url,
-        lang,
-        default: Boolean(sub.default || /eng/i.test(lang))
-      });
-    }
-  };
-  rawSubs.forEach(pushSub);
+  const rawSubs = Array.isArray(data?.subtitles) ? data.subtitles.slice() : [];
 
   const playable = rawSources.filter(s =>
     s && (s.proxyUrl || s.url) &&
@@ -243,7 +333,16 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
     const proxied = absolutizeProxyUrl(s.proxyUrl, base)
       || (hasHeaders ? fallbackProxyUrl(s.url, s.headers) : '');
     const isM3U8 = Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8'));
-    if (Array.isArray(s.subtitles)) s.subtitles.forEach(pushSub);
+    if (Array.isArray(s.subtitles)) rawSubs.push(...s.subtitles);
+    const audioTracks = Array.isArray(s.audioTracks)
+      ? s.audioTracks
+          .filter(tr => tr && typeof tr.url === 'string' && /^https?:\/\//i.test(tr.url.trim()) && !/[\r\n\0]/.test(tr.url) && typeof tr.code === 'string' && tr.code.trim())
+          .map(tr => ({ url: tr.url.trim(), code: tr.code.trim().toLowerCase() }))
+      : [];
+    const audioLabel = s.audioLabel || '';
+    const sourceLang = s.language || '';
+    const preferredAudio = s.preferredAudio || '';
+    const audioInfo = s.audio || null;
     return {
       url: proxied || s.url,
       directUrl: hasHeaders ? '' : (s.url || ''),
@@ -251,14 +350,24 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
       // The same stream at its own host, with the headers that host wants to see. Apps can send them, a browser can't.
       withHeaders: hasHeaders && /^https:/i.test(s.url || '') ? { url: s.url, headers: s.headers } : null,
       isM3U8,
+      ...(data.startupSnapshot && s === data.sources[0] && s.proxyUrl && { verifiedStart: true }),
+      isMP4: s.type === "mp4" || /\.mp4(?:[?#]|$)/i.test(s.url || ""),
       quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
       label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
-      audio: `${s.audioLabel || ''} ${s.language || ''} ${s.preferredAudio || ''}`.trim(),
+      audio: `${audioLabel} ${sourceLang} ${preferredAudio}`.trim(),
+      audioLabel,
+      language: sourceLang,
+      preferredAudio,
+      audioInfo,
+      audioTracks,
+      marks: isAnime ? null : { preferredAudio, language: sourceLang, audioLabel, audio: audioInfo },
       languageRank: isAnime ? 2 : languageRank(s, language) // anime has its own choice: sub or dub
     };
   });
 
   if (!sources.length) return null;
+
+  const collectedSubs = normalizeSubtitles(rawSubs, base);
 
   // First what is surely in the right language, last what is surely in another one
   const rankedSources = rankSources(sources, {
@@ -335,7 +444,7 @@ async function check(sources, language, out, until, settled) {
     return {
       ...s,
       ...(s.languageRank === 2 && heard && { languageRank: languageRank(seen[i], language) }),
-      ...(!parseQualityHeight(s.quality) && height > 0 && { quality: `${height}p` }),
+      ...(height > parseQualityHeight(s.quality) && { quality: `${height}p` }),
       ...(way === 'straight' && { directUrl: s.withHeaders?.url || s.directUrl, hasReferer: false }),
       ...(plays && way !== 'headers' && { withHeaders: null }),
       ...(plays && !way && { directUrl: '', hasReferer: true }),
@@ -351,19 +460,24 @@ async function check(sources, language, out, until, settled) {
  * English will do for a title in another language, and so will a language that nobody knows. Same as in player.js.
  * Behind them come the ones that weren't looked at, for when the first ones stop.
  */
-async function quickStreams({ mode, tmdbId, imdbId, season, episode, preferredQuality, language }) {
+async function quickStreams({ mode, tmdbId, imdbId, season, episode, preferredQuality, language, audioLang, subLang, openSubtitles }) {
   const start = Date.now(), until = start + TIME_LIMIT;
-  const query = buildQuickQuery({ mode, tmdbId, imdbId, season, episode });
+  const query = buildQuickQuery({ mode, tmdbId, imdbId, season, episode, audioLang, subLang, openSubtitles });
   const ask = () => fetchJson('/api/stream', query, QUICK_LIMIT - (Date.now() - start));
-  // VidRift sometimes fails by chance, and then has the title a moment later
+  // Retry a transient lookup failure once within the same time budget.
   const data = await ask().catch(err => (err.serviceDown || Date.now() - start > 8000 ? Promise.reject(err) : ask()));
   const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
-  const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
+  const all = (found?.sources || []).filter(s => (s.isM3U8 || s.isMP4) && s.languageRank < 3);
+  const verified = all.find(s => s.verifiedStart && s.languageRank < 2);
+  if (verified && !preferredQuality) {
+    const sources = await withoutKari([verified, ...all.filter(s => s !== verified)]);
+    if (sources.length) return { ...found, sources };
+  }
   const tier = s => languageTier(s, preferredQuality);
   const out = new Set(); // those that don't play, and those that turn out to be in another language
-  const sure = all.filter(s => tier(s) < (languageCode(language) === 'en' ? 2 : 1)).slice(0, 4);
+  const sure = all.filter(s => tier(s) < (languageCode(language) === 'en' ? 2 : 1)).slice(0, 6);
   let sources = await check(sure, language, out, until, true);
-  if (!sources.length) sources = await check(all.filter(s => !sure.includes(s)).slice(0, 5), language, out, until);
+  if (!sources.length) sources = await check(all.filter(s => !sure.includes(s)).slice(0, 6), language, out, until);
   if (!sources.length) return null;
   sources.sort(byWorth(preferredQuality));
   const known = new Set(sources.map(s => s.url));
@@ -375,24 +489,33 @@ async function quickStreams({ mode, tmdbId, imdbId, season, episode, preferredQu
  * half a minute or more: only for apps that ask for it (?all=1) and show something else meanwhile. Vercel ends every
  * request after 60 seconds.
  */
-async function allStreams({ mode, title, tmdbId, imdbId, season, episode, preferredQuality, language }) {
+async function allStreams({ mode, title, tmdbId, imdbId, season, episode, preferredQuality, language, audioLang, subLang, openSubtitles }) {
   const until = Date.now() + 56000;
+  const cleanAudioLang = cleanLangCode(audioLang);
+  const cleanSubLang = cleanLangCode(subLang);
   const data = await fetchJson('/api/stream', {
     id: tmdbId,
     mediaId: tmdbId,
     provider: resolveProviderAlias('movysx') || 'movysx',
+    all: '1',
     mode,
     title,
     tmdbId,
     ...(imdbId && /^tt\d+$/i.test(imdbId) && { imdbId }),
     ...(mode === 'tv' && { season, episode }),
+    ...(mode !== 'anime' && { openSubtitles: openSubtitles === false ? '0' : '1' }),
+    ...(cleanAudioLang && { audioLang: cleanAudioLang }),
+    ...(cleanSubLang && { subLang: cleanSubLang }),
     externalSkip: '1'
   }, 50000);
   const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
-  const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
-  const sources = await check(all.slice(0, 20), language, new Set(), until);
+  const all = (found?.sources || []).filter(s => (s.isM3U8 || s.isMP4) && s.languageRank < 3);
+  const out = new Set();
+  const sources = await check(all.slice(0, 24), language, out, until);
   if (!sources.length) return null;
-  return { ...found, sources: await withoutKari(sources.sort(byWorth(preferredQuality))) };
+  sources.sort(byWorth(preferredQuality));
+  const known = new Set(sources.map(s => s.url));
+  return { ...found, sources: await withoutKari([...sources, ...all.filter(s => !known.has(s.url) && !out.has(s.url))]) };
 }
 
 // When Kari's data for the month is used up, its addresses must not reach the apps either: they would play them.
@@ -433,6 +556,9 @@ async function findStreams({
   audio = 'sub',
   preferredQuality = '',
   language = '',
+  audioLang = '',
+  subLang = '',
+  openSubtitles = true,
   all = false
 } = {}) {
   const base = baseUrl();
@@ -440,7 +566,10 @@ async function findStreams({
 
   const isAnime = mode === 'anime';
   const isSeries = mode === 'tv' || mode === 'series' || isAnime;
-  const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season}:${episode}:${audio}:${preferredQuality}:${language}:${all}`;
+  const cleanAudioLang = cleanLangCode(audioLang);
+  const cleanSubLang = cleanLangCode(subLang);
+  const openSubsFlag = isAnime ? '' : (openSubtitles === false ? '0' : '1');
+  const cacheKey = `${mode}:${anilistId || tmdbId || title}:${season}:${episode}:${audio}:${preferredQuality}:${language}:${cleanAudioLang}:${cleanSubLang}:${openSubsFlag}:${all}`;
   const hit = streamCache.get(cacheKey);
   if (hit && hit.exp > Date.now()) return hit.val;
 
@@ -494,6 +623,9 @@ async function findStreams({
       imdbId: (imdbId && /^tt\d+$/i.test(imdbId)) ? imdbId : undefined,
       anilistId: match.anilistId || anilistId,
       audio: isAnime ? audio : undefined,
+      ...(cleanAudioLang && { audioLang: cleanAudioLang }),
+      ...(cleanSubLang && { subLang: cleanSubLang }),
+      ...(!isAnime && { openSubtitles: openSubtitles === false ? '0' : '1' }),
       externalSkip: '1'
     };
     const streamData = await ask('/api/stream', streamQuery, isLast ? 20000 : 10000);
@@ -501,8 +633,8 @@ async function findStreams({
     if (!normalized) throw new Error('no playable HLS/MP4 sources');
     if (isAnime && startAt + TIME_LIMIT - Date.now() > 2000) { // the order stays, but those that don't play go last: they may only be slow
       const all = normalized.sources, out = new Set();
-      const good = await check(all.slice(0, 4), '', out, startAt + TIME_LIMIT);
-      normalized.sources = [...good, ...all.slice(4), ...all.filter(s => out.has(s.url))];
+      const good = await check(all.slice(0, 6), '', out, startAt + TIME_LIMIT);
+      normalized.sources = [...good, ...all.slice(6), ...all.filter(s => out.has(s.url))];
     }
     normalized.sources = await withoutKari(normalized.sources);
     if (!normalized.sources.length) throw new Error('only through Kari, and its data for this month is used up');
@@ -530,7 +662,10 @@ async function findStreams({
   if (!isAnime && /^\d+$/.test(tmdbId)) {
     const how = all ? 'all sources' : 'quick';
     try {
-      const found = await (all ? allStreams : quickStreams)({ mode, title, tmdbId, imdbId, season, episode, preferredQuality, language });
+      const found = await (all ? allStreams : quickStreams)({
+        mode, title, tmdbId, imdbId, season, episode, preferredQuality, language,
+        audioLang: cleanAudioLang, subLang: cleanSubLang, openSubtitles
+      });
       health.recordSuccess(KARI_ID, Date.now() - startAt);
       if (found) keep(cacheKey, found);
       else console.error(`Kari error: ${how}, nothing for "${title}" (${mode})`);
@@ -599,27 +734,40 @@ async function getSkipMarkers(params = {}) {
 
 async function getSubtitles(params = {}) {
   const base = baseUrl();
-  if (!base || health.isCoolingDown(KARI_ID)) return [];
+  const reqLang = cleanLangCode(params.subLang || params.lang);
+  const fallbackLang = reqLang || 'en';
+  if (!base || health.isCoolingDown(KARI_ID)) return { configured: false, lang: fallbackLang, subtitles: [] };
   const mode = params.mode === 'anime' ? 'anime' : (params.mode === 'tv' || params.mode === 'series' ? 'tv' : 'movies');
+  const title = typeof params.title === 'string' ? params.title.trim().slice(0, 180) : '';
+  const id = typeof params.id === 'string' ? params.id.trim().slice(0, 200) : '';
+  const resolver = typeof params.resolver === 'string' ? params.resolver.trim().slice(0, 80) : '';
   const query = {
     mode,
-    title: params.title || undefined,
+    title: title || undefined,
     tmdbId: /^\d+$/.test(String(params.tmdbId || '')) ? String(params.tmdbId) : undefined,
-    season: mode === 'tv' ? (parseInt(params.season, 10) || 1) : undefined,
-    episode: (mode === 'tv' || mode === 'anime') ? (parseInt(params.episode, 10) || 1) : undefined,
-    lang: params.lang || undefined
+    season: mode === 'tv' ? Math.max(1, parseInt(params.season, 10) || 1) : undefined,
+    episode: (mode === 'tv' || mode === 'anime') ? Math.max(1, parseInt(params.episode, 10) || 1) : undefined,
+    lang: reqLang || undefined,
+    id: id || undefined,
+    resolver: resolver || undefined
   };
-  if (!query.title && !query.tmdbId) return [];
+  if (!query.title && !query.tmdbId && !query.id) {
+    return { configured: false, lang: fallbackLang, subtitles: [] };
+  }
   try {
     const data = await fetchJson('/api/subtitles', query, 5000);
-    const raw = Array.isArray(data?.subtitles) ? data.subtitles : [];
-    return raw.filter(s => s && (s.proxyUrl || s.url)).map(s => ({
-      url: absolutizeProxyUrl(s.proxyUrl, base) || s.url,
-      lang: s.label || s.lang || 'English',
-      default: Boolean(s.default || /eng/i.test(s.label || s.lang || ''))
-    }));
-  } catch {
-    return [];
+    const raw = Array.isArray(data?.subtitles) ? data.subtitles.slice() : [];
+    if (data?.subtitle && typeof data.subtitle === 'object') raw.unshift(data.subtitle);
+    return {
+      configured: Boolean(data?.configured),
+      lang: cleanLangCode(data?.lang) || fallbackLang,
+      subtitles: normalizeSubtitles(raw, base)
+    };
+  } catch (err) {
+    if (err?.status === 404 && (!err.code || err.code === 'no_subtitles')) {
+      return { configured: true, lang: fallbackLang, subtitles: [] };
+    }
+    return { configured: false, lang: fallbackLang, subtitles: [] };
   }
 }
 
@@ -649,6 +797,9 @@ module.exports = {
   wakeUp,
   resolveStreams,
   resolveProviderAlias,
+  cleanLangCode,
+  normalizeSubtitles,
+  normalizeStreamPayload,
   normalizeSkipTimes,
   getCachedSkipMarkers,
   getSkipMarkers,

@@ -16,10 +16,10 @@
         <button type="button" class="on" data-audio="sub">Sub</button><button type="button" data-audio="dub">Dub</button>
       </div>
       <label class="w-select"><%- icon('server', 17) %><select id="anime-server" aria-label="Server">
-        <% [['vidy', 'Vidy (Default)'], ['pstream', 'Server 1'], ['auto', 'Artplayer (Auto)'], ...animeServers.filter(s => s.id !== 'pstream').map(s => [s.id, s.label])].forEach(([value, name]) => { %><option value="<%= value %>"><%= name %></option><% }) %>
+        <% [['auto', 'Kari (Auto)'], ['vidy', 'Vidy'], ['pstream', 'Server 1'], ...animeServers.filter(s => s.id !== 'pstream').map(s => [s.id, s.label])].forEach(([value, name]) => { %><option value="<%= value %>"><%= name %></option><% }) %>
       </select><%- icon('chevron', 15) %></label>
       <% } else if (player.options.length > 1) { %>
-      <label class="w-select"><%- icon('server', 17) %><select id="p-mirror" aria-label="Server"><% player.options.forEach(o => { %><option value="<%= o.domain %>"><%= o.label %></option><% }) %></select><%- icon('chevron', 15) %></label>
+      <label class="w-select"><%- icon('server', 17) %><select id="p-mirror" aria-label="Server"><% player.options.slice().sort((a,b) => Number(b.domain === "artplayer") - Number(a.domain === "artplayer")).forEach(o => { %><option value="<%= o.domain %>"><%= o.domain === 'artplayer' ? 'Kari (Auto)' : o.label %></option><% }) %></select><%- icon('chevron', 15) %></label>
       <% } %>
       <button type="button" class="w-btn wp-chip" id="wp-chip" aria-label="Watch party" title="Watch party"><%- icon('party', 20) %><span></span></button>
       <span class="drop" data-drop>
@@ -39,7 +39,7 @@
     <% } %>
   </header>
   <div class="w-stage">
-    <div class="player"<% if (player) { %> id="player" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>" data-kari-video="<%= kariVideo %>"<% } %><% } %>>
+    <div class="player"<% if (player) { %> id="player" data-viewer="<%= typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : '' %>" data-private="<%= typeof privateViewing !== 'undefined' && privateViewing %>" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>" data-kari-video="<%= kariVideo %>"<% } %><% } %>>
       <% if (player) { %>
       <div class="anime-artplayer" id="<%= player.cfg.anime ? 'anime' : 'media' %>-artplayer" hidden></div>
       <div class="anime-player-msg" id="<%= player.cfg.anime ? 'anime' : 'media' %>-player-msg" hidden></div>

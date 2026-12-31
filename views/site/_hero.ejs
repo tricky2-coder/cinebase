@@ -12,16 +12,20 @@
   ];
   const genreIcon = g => `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GENRE.find(([re]) => re.test(g))[1]}</svg>`;
 %>
-<section class="hero" id="hero" aria-label="Featured">
+<%# Each slide is a labelled group so screen readers hear "slide 2 of 5"; hidden slides are left out of the tree.
+    --focal: where the picture is cropped from, when the data names a focal point (e.g. "60% 20%"). %>
+<section class="hero" id="hero" aria-label="Featured" aria-roledescription="carousel">
   <% slides.forEach((h, i) => {
     const art = h.backdrop_url, name = h.title_en || h.title, lazy = i > 0 ? 'data-' : '';
+    const focal = /^\d{1,3}% \d{1,3}%$/.test(h.focal_point || '') ? `;--focal:${h.focal_point}` : '';
   %>
-  <article class="slide <%= i === 0 ? 'on' : '' %>" data-i="<%= i %>"<% if (art) { %> data-ambient="<%= art %>"<% } %><% if (h.art_color) { %> data-art="<%= h.art_color %>"<% } %>>
-    <div class="slide-bg<%= art ? '' : ' fb' %>" style="--h:<%= (h.id * 47) % 360 %>">
+  <article class="slide <%= i === 0 ? 'on' : '' %>" data-i="<%= i %>" role="group" aria-roledescription="slide" aria-label="<%= i + 1 %> of <%= slides.length %>"<% if (art) { %> data-ambient="<%= art %>"<% } %><% if (h.art_color) { %> data-art="<%= h.art_color %>"<% } %>>
+    <div class="slide-bg<%= art ? '' : ' fb' %>" style="--h:<%= (h.id * 47) % 360 %><%= focal %>">
       <% if (art) { %><img alt="" decoding="<%= i === 0 ? 'sync' : 'async' %>" sizes="(orientation: portrait) and (max-resolution: 2.49dppx) 75vh, 100vw" <%= lazy %>src="<%= art %>"<% if (sizes(art)) { %> <%= lazy %>srcset="<%= sizes(art) %>"<% } %><% if (i === 0) { %> fetchpriority="high"<% } %>><% } %>
     </div>
     <div class="slide-body">
       <% if (h.logo_url) { %>
+      <%# If the logo cannot load, cards.js puts the title back in text (alt holds it) %>
       <h2 class="cj-hero-logo"><img <%= lazy %>src="<%= h.logo_url %>" alt="<%= name %>" decoding="async"<% if (i === 0) { %> fetchpriority="high"<% } %>></h2>
       <% } else { %>
       <h2<% if (h.title_en) { %> data-an-title data-en="<%= h.title_en %>" data-jp="<%= h.title_jp %>"<% } %>><%= name %></h2>
@@ -37,7 +41,7 @@
         <a class="sbtn sbtn-play" href="/watch<%= h.href %>"><%- icon('play', 22) %>Play</a>
         <div class="cj-joined-pill">
           <% if (user) { %>
-          <button type="button" class="cj-joined-btn" title="Add to My List" aria-label="Add to My List" data-cj-add-list
+          <button type="button" class="cj-joined-btn" title="Add to My List" aria-label="Add to My List" aria-pressed="false" data-cj-add-list
             data-media-type="<%= h.anilist_id ? 'anime' : (h.type === 'Series' ? 'series' : 'movie') %>"
             data-media-id="<%= h.anilist_id || h.tmdb_id || h.id %>"
             data-title="<%= name %>"
@@ -54,6 +58,10 @@
   </article>
   <% }) %>
   <% if (slides.length > 1) { %>
-  <div class="dots"><% slides.forEach((h, i) => { %><button type="button" class="<%= i === 0 ? 'on' : '' %>" data-i="<%= i %>" aria-label="Show <%= h.title_en || h.title %>"></button><% }) %></div>
+  <%# The bar under the current dot is the slideshow's clock. Pause holds it; arrow keys move between dots. %>
+  <div class="dots" role="group" aria-label="Choose a featured title">
+    <button type="button" class="hero-pause" aria-label="Pause slideshow" title="Pause slideshow"><svg class="i-pause" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/></svg><svg class="i-play" viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg></button>
+    <% slides.forEach((h, i) => { %><button type="button" class="<%= i === 0 ? 'on' : '' %>" data-i="<%= i %>" aria-label="Show <%= h.title_en || h.title %> (<%= i + 1 %> of <%= slides.length %>)"<% if (i === 0) { %> aria-current="true"<% } %>></button><% }) %>
+  </div>
   <% } %>
 </section>

@@ -517,12 +517,19 @@ router.get('/person/:source/:id', ...catalogCache(3600, 3600), h(async (req, res
 // the web must keep seeing its own URLs. Jellyfin streams only work with the site's session cookie.
 const WEB_PROXY = '/api/anime/proxy';
 const APP_PROXY = '/api/v1/streams/proxy';
-const forApps = (data, userId) => {
+const appProxyRewriter = userId => {
   const st = tokens.signStreamTicket(userId);
-  const app = u => (typeof u === 'string' && u.startsWith(`${WEB_PROXY}?`) ? `${APP_PROXY}${u.slice(WEB_PROXY.length)}&st=${st}` : u);
+  return u => (typeof u === 'string' && u.startsWith(`${WEB_PROXY}?`) ? `${APP_PROXY}${u.slice(WEB_PROXY.length)}&st=${st}` : u);
+};
+const forApps = (data, userId) => {
+  const app = appProxyRewriter(userId);
   return {
     ...data,
-    sources: (data?.sources || []).filter(s => !String(s.url).startsWith('/api/jellyfin/')).map(s => ({ ...s, url: app(s.url) })),
+    sources: (data?.sources || []).filter(s => !String(s.url).startsWith('/api/jellyfin/')).map(s => ({
+      ...s,
+      url: app(s.url),
+      ...(Array.isArray(s.audioTracks) && { audioTracks: s.audioTracks.map(tr => ({ ...tr, url: app(tr.url) })) })
+    })),
     subtitles: (data?.subtitles || []).map(t => ({ ...t, url: app(t.url) }))
   };
 };
@@ -530,6 +537,20 @@ const asStreamError = e => {
   if (e.status === 400) throw e;
   throw Object.assign(e, { source: 'streams' });
 };
+
+router.get('/subtitles', requireApiUser, h(async (req, res) => {
+  const data = await catalog.getSubtitles(req.query).catch(e => {
+    console.error('[api/v1] subtitles failed:', e.message);
+    return { configured: false, lang: 'en', subtitles: [] };
+  });
+  const app = appProxyRewriter(req.apiAuth.userId);
+  res.set('Cache-Control', 'private, max-age=300');
+  res.json({
+    configured: Boolean(data?.configured),
+    lang: data?.lang || 'en',
+    subtitles: (data?.subtitles || []).map(t => ({ ...t, url: app(t.url) }))
+  });
+}));
 
 router.get('/streams/media', requireApiProfile, h(async (req, res) => {
   const data = await catalog.getMediaStreams(req.query).catch(asStreamError);
@@ -582,7 +603,9 @@ router.get('/history/progress/:mediaType/:mediaId', privateNoStore, requireApiPr
 }));
 
 router.post('/history', privateNoStore, requireApiProfile, h(async (req, res) => {
-  await library.saveProgress(uid(req), pid(req), req.body, { allowDefaultHref: true });
+  // Private viewing: the web session's switch, or `private_viewing: true` in the body (checked in library.saveProgress)
+  const privateViewing = req.apiAuth.via === 'session' && library.privateViewingOn(req.session, uid(req), req.apiAuth.profile);
+  await library.saveProgress(uid(req), pid(req), req.body, { allowDefaultHref: true, privateViewing });
   res.json({ success: true });
 }));
 

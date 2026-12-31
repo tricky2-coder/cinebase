@@ -291,12 +291,14 @@ func scoreSource(s StreamSource, prefQ, audio string, isAnime, hasSubs bool, pro
 		qScore = 5000
 	case h == 1080:
 		qScore = 3000
+	case h >= 2160:
+		qScore = 2900
+	case h > 1080:
+		qScore = 2800 + min(h-1080, 99)
 	case h == 720:
 		qScore = 2500
-	case h >= 2160:
-		qScore = 2200
 	case h > 720:
-		qScore = 2000 + min(h, 199)
+		qScore = 2500 + min(h-720, 99)
 	case h > 0:
 		qScore = h
 	case strings.Contains(strings.ToLower(s.Quality), "auto"):

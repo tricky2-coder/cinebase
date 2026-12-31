@@ -13,16 +13,17 @@ function parseQualityHeight(label) {
 }
 
 /**
- * Default ranking: saved preferred quality -> 1080p -> 720p -> 4K -> highest -> Auto.
+ * Default ranking: saved preferred quality -> 1080p -> 4K -> >1080p -> >720p -> 720p -> SD -> Auto.
  */
 function qualityScore(label, preferredQuality = '') {
   const h = parseQualityHeight(label);
   const prefH = parseQualityHeight(preferredQuality);
   if (prefH > 0 && h === prefH) return 5000;
   if (h === 1080) return 3000;
+  if (h >= 2160) return 2900;
+  if (h > 1080) return 2800 + Math.min(h - 1080, 99);
   if (h === 720) return 2500;
-  if (h >= 2160) return 2200;
-  if (h > 720) return 2000 + Math.min(h, 199);
+  if (h > 720) return 2500 + Math.min(h - 720, 99);
   if (h > 0) return h;
   return /auto|default/i.test(String(label || '')) ? 500 : 100;
 }

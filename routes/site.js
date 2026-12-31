@@ -9,8 +9,10 @@ const anilist = require('../services/anilist');
 const mediaStreams = require('../services/media-streams');
 const jellyfin = require('../services/jellyfin');
 const providerResolver = require('../services/provider-resolver');
+const kariClient = require('../services/kari-client');
 const kariData = require('../services/kari-data');
 const party = require('../services/party');
+const search = require('../services/search');
 const { createProxyHandler } = require('../services/hls-proxy');
 
 const router = express.Router();
@@ -35,6 +37,16 @@ const aniDown = (res, e) => {
     message: busy ? 'The anime catalogue is busy right now. Please try again in a minute.' : 'Could not load anime from AniList right now. Please try again.'
   });
 };
+// Only catalogue pages can offer navigation when the remote feed is down.
+function feedUnavailable(e) {
+  return e.status === 429 || e.status >= 500 || e.name === 'TimeoutError' ||
+    e.name === 'AbortError' || (e instanceof TypeError && e.message === 'fetch failed');
+}
+function animeFallback(res, e, animeNav) {
+  if (!feedUnavailable(e)) return aniDown(res, e);
+  res.set('Cache-Control', 'private, no-store');
+  res.render('site/anime_offline', { title: 'Anime', animeNav });
+}
 const tmdbDown = (res, e) => {
   console.error('TMDB request failed:', e.message);
   res.status(502).render('error', { title: 'TMDB unavailable', message: 'Could not load titles from TMDB right now. Please try again.' });
@@ -46,7 +58,6 @@ const within = (ms, p) => Promise.race([
 ]);
 const animeArt = item => tmdb.animeArt(item.title_en || item.title, item.release_year, /Movie$/.test(item.type));
 const pageParam = (v, max = 500) => Math.min(Math.max(1, parseInt(v, 10) || 1), max);
-const localCards = (sql, ...args) => db.all(sql, ...args);
 
 // SETTINGS — Cinejoy-style Appearance & Themes page
 router.get('/settings', (req, res) => {
@@ -70,6 +81,12 @@ router.post('/api/admin/christmas', async (req, res) => {
 async function surprise(asked) {
   const type = ['tv', 'anime'].includes(asked) ? asked : 'movie';
   let pool;
+  // Without TMDB a film or show comes from the library itself; anime only when it has none of that kind
+  if (type !== 'anime' && !tmdb.enabled()) {
+    const own = await db.all(`SELECT ${CARD_COLS} FROM titles WHERE type = ?`, type === 'tv' ? 'Series' : 'Movie');
+    const pick = own[Math.floor(Math.random() * own.length)];
+    if (pick) return { ...pick, href: `/t/${pick.id}` };
+  }
   if (type === 'anime' || !tmdb.enabled()) {
     const hub = await anilist.hub();
     pool = [...(hub.hero || []), ...(hub.trending?.week || []), ...(hub.movies || [])];
@@ -107,7 +124,7 @@ router.get('/anime', async (req, res) => {
       genres: anilist.GENRES,
       animeNav: 'home'
     });
-  } catch (e) { aniDown(res, e); }
+  } catch (e) { animeFallback(res, e, 'home'); }
 });
 
 // ANIME WEEKLY SCHEDULE — Re:ANIME /schedule zig-zag timeline inside CineBase's own header/theme
@@ -119,7 +136,7 @@ router.get('/anime/schedule', async (req, res) => {
       schedule: schedRes,
       animeNav: 'schedule'
     });
-  } catch (e) { aniDown(res, e); }
+  } catch (e) { animeFallback(res, e, 'schedule'); }
 });
 
 // ANIME BROWSE / SEARCH — Re:ANIME-styled faceted filter grid
@@ -219,7 +236,7 @@ async function renderAnimeBrowse(req, res, { type = 'anime', basePath = '/anime/
       basePath,
       animeNav: 'browse'
     });
-  } catch (e) { aniDown(res, e); }
+  } catch (e) { animeFallback(res, e, 'browse'); }
 }
 
 // Old /discover links -> /movies, /series and the anime catalogue
@@ -233,8 +250,27 @@ router.get('/discover', (req, res) => {
 });
 
 // CATEGORIES — every genre for movies, series and anime, plus languages
+// Without TMDB: the library's own genres and languages (the same values its Movies / Shows filters use), and anime
+async function localCategories() {
+  const rows = await db.all('SELECT type, genre, language FROM titles');
+  const of = (type, key) => [...new Set(rows.filter(r => r.type === type && r[key]).map(r => String(r[key]).trim()))].sort();
+  const code = name => Object.keys(tmdb.LANGS).find(c => tmdb.LANGS[c].toLowerCase() === name.toLowerCase()) || name.toLowerCase().replace(/[^a-z]+/g, '-');
+  const tiles = (list, href) => list.map((name, i) => ({ id: 11 * (i + 2), name, href: href(name) }));
+  return [
+    { name: 'Movies', all: '/movies', items: tiles(of('Movie', 'genre'), g => `/movies?${new URLSearchParams({ genre: g })}`) },
+    { name: 'Series', all: '/series', items: tiles(of('Series', 'genre'), g => `/series?${new URLSearchParams({ genre: g })}`) },
+    { name: 'Anime', all: '/anime', items: [
+      { id: 7, name: 'Anime Movies', href: '/anime/browse?format=MOVIE' },
+      ...anilist.GENRES.map((g, i) => ({ id: 13 * (i + 3), name: g, href: `/anime/browse?genre=${encodeURIComponent(g)}` }))
+    ] },
+    { name: 'Movies by language', all: null, items: tiles(of('Movie', 'language'), l => `/movies?language=${code(l)}`) }
+  ].filter(s => s.items.length);
+}
 router.get('/categories', async (req, res) => {
-  if (!tmdb.enabled()) return res.redirect('/anime/browse');
+  if (!tmdb.enabled()) {
+    try { return res.render('site/categories', { title: 'Categories', sections: await localCategories() }); }
+    catch (e) { console.error('Library categories failed:', e.message); return res.redirect('/anime/browse'); }
+  }
   try {
     const [movie, tv] = await Promise.all([tmdb.genreList('movie'), tmdb.genreList('tv')]);
     const keep = list => list.filter(g => !SKIP_GENRES.has(g.name));
@@ -253,42 +289,144 @@ router.get('/categories', async (req, res) => {
 
 // SEARCH — trending titles until you type, then results as you go.
 // ?partial=1 returns just the results, ?partial=page just the next page of cards.
-async function findAll(q, page) {
+// { result, local, anime } as before, plus (first page) people, every title in one ranked list (all), and a spelling fix:
+// corrected { from, to } when nothing matched and a close name did, or didYouMean when only a little matched.
+// opts.exact: search for exactly these words.
+async function findAll(q, page, opts = {}) {
   const none = { items: [], page: 1, pages: 1, total: 0 };
-  const like = `%${q}%`;
-  let result = none, animeRes = null, local = [];
+  const first = page === 1;
+  let result = none, animeRes = null, local = [], tmdbPeople = null;
   if (!q) {
-    result = tmdb.enabled() ? await tmdb.trendingToday() : { ...none, items: (await anilist.hub()).trending?.day || [] };
-  } else if (tmdb.enabled()) {
-    const first = page === 1;
-    [result, animeRes, local] = await Promise.all([
-      tmdb.searchAll(q, page),
-      first ? within(1500, anilist.list({ search: q, perPage: 12 })) : null,
+    try {
+      result = tmdb.enabled() ? await tmdb.trendingToday() : { ...none, items: (await anilist.hub()).trending?.day || [] };
+    } catch (e) {
+      if (!feedUnavailable(e)) throw e;
+      return { result: none, local, anime: [], people: [], all: [], offline: true };
+    }
+    return { result, local, anime: [], people: [], all: result.items };
+  }
+  if (tmdb.enabled()) {
+    [result, animeRes, local, tmdbPeople] = await Promise.all([
+      tmdb.searchAll(q, page).catch(e => {
+        if (!feedUnavailable(e)) throw e;
+        return null;
+      }),
+      first ? within(1500, anilist.find(q, { perPage: 12 })) : null,
       // Titles TMDB knows are in its results already; only add ones that exist nowhere else
-      first ? localCards(`SELECT ${CARD_COLS} FROM titles WHERE tmdb_id IS NULL AND anilist_id IS NULL AND (title LIKE ? OR director LIKE ? OR cast_members LIKE ?) ORDER BY rating DESC LIMIT 24`, like, like, like) : []
+      first ? search.libraryTitles(q, { skipLinked: true }) : [],
+      first ? within(1500, tmdb.searchPeople(q)) : null
     ]);
   } else {
     [local, animeRes] = await Promise.all([
-      localCards(`SELECT ${CARD_COLS} FROM titles WHERE title LIKE ? OR director LIKE ? OR cast_members LIKE ? ORDER BY rating DESC LIMIT 24`, like, like, like),
-      within(4000, anilist.list({ search: q, perPage: 24, page }))
+      search.libraryTitles(q),
+      within(4000, anilist.find(q, { perPage: 24, page }))
     ]);
   }
-  return { result, local, anime: animeRes?.items || [] };
+  const offline = !result || (!tmdb.enabled() && !animeRes);
+  if (!result) {
+    result = none;
+    if (first) local = await search.libraryTitles(q);
+  }
+  const anime = animeRes?.items || [];
+  const out = { offline, result, local, anime, people: [], all: search.rank(q, { tmdb: result.items, anime, local }) };
+  if (!first) return out;
+
+  // People: TMDB first (they have pages), then AniList voice actors and staff, then names from the library
+  const seen = new Set();
+  out.people = [...(tmdbPeople || []), ...(animeRes?.people || []), ...await search.libraryPeople(q)]
+    .filter(p => search.matchTier(q, p.name) > 0 && !seen.has(search.norm(p.name)) && seen.add(search.norm(p.name))).slice(0, 12);
+
+  if (offline || opts.exact || q.length < 4) return out;
+  const found = out.all.length;
+  if (found >= 3 && out.all.some(c => search.matchTier(q, c.title, c.title_en) >= 3)) return out;
+  // Only when nothing at all matched is it worth asking the catalogues for more names
+  const to = search.correction(q, await spellings(q, out.all, !found && !out.people.length));
+  if (!to) return out;
+  if (!found && !out.people.length) {
+    const fixed = await findAll(to, 1, { exact: true });
+    if (fixed.all.length || fixed.people.length) return { ...fixed, corrected: { from: q, to } };
+  }
+  if (!out.all.some(c => search.norm(c.title) === search.norm(to))) out.didYouMean = to;
+  return out;
 }
+// Names a misspelling could be meant as: the library and what is trending (both usually cached), and with `deep`
+// titles that share a word with it ("breking bad" -> results for "breking" and "bad")
+async function spellings(q, have, deep) {
+  const nq = search.norm(q);
+  const longest = deep ? nq.split(' ').filter(w => w.length >= 3 && w !== nq).sort((a, b) => b.length - a.length).slice(0, 2) : [];
+  const lists = await Promise.all([
+    search.libraryNames(),
+    within(800, anilist.hub()).then(h => (h ? [...h.hero, ...h.latest, ...(h.trending?.week || []), ...(h.trending?.month || [])] : [])),
+    tmdb.enabled() ? within(800, tmdb.trendingToday()).then(r => r?.items || []) : [],
+    ...longest.map(w => (tmdb.enabled() ? within(1200, tmdb.searchAll(w, 1)).then(r => r?.items || []) : [])),
+    longest[0] ? within(1500, anilist.find(longest[0], { perPage: 12 })).then(r => [...(r?.items || []), ...(r?.people || [])]) : []
+  ]);
+  return [...lists.flat(), ...have].flatMap(x => (typeof x === 'string' ? [x] : [x.title, x.title_en, x.title_jp, x.name])).filter(Boolean);
+}
+
+const SEARCH_KINDS = { all: 'All', movie: 'Movies', tv: 'Shows', anime: 'Anime', people: 'People' };
 router.get('/search', async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
   const page = pageParam(req.query.page);
+  const type = q && SEARCH_KINDS[req.query.type] ? req.query.type : 'all';
   try {
-    const { result, local, anime } = await findAll(q, page);
+    const found = await findAll(q, type === 'anime' || type === 'people' ? 1 : page, { exact: Boolean(req.query.exact) });
+    const term = found.corrected?.to || q;
+    const link = over => `/search?${new URLSearchParams(Object.entries({ q: term, type: type === 'all' ? '' : type, ...over }).filter(([, v]) => v))}`;
+    let items = found.result.items, next = null, people = [];
+    if (q && type === 'anime') {
+      const a = await anilist.find(term, { page, perPage: 24 }).catch(e => {
+        if (!feedUnavailable(e)) throw e;
+        found.offline = true;
+        return { items: page === 1 ? found.all.filter(c => c.kind === 'anime') : [], page, pages: page };
+      });
+      items = a.items;
+      next = a.page < a.pages ? link({ page: a.page + 1 }) : null;
+    } else if (q && type === 'people') {
+      items = [];
+      people = found.people;
+    } else if (q) {
+      items = type === 'all' ? found.all : found.all.filter(c => c.kind === type);
+      next = found.result.page < found.result.pages ? link({ page: found.result.page + 1 }) : null;
+      // Someone whose name matches what was typed leads the list
+      if (type === 'all' && page === 1) people = found.people.filter(p => search.matchTier(term, p.name) >= 3).slice(0, 8);
+    }
+    const count = k => (k === 'people' ? found.people.length : k === 'anime' ? found.anime.length : k === 'all' ? found.all.length : found.all.filter(c => c.kind === k).length);
+    const more = k => (k === 'anime' ? found.anime.length >= 12 : k !== 'people' && found.result.pages > 1);
+    const tabs = q ? Object.entries(SEARCH_KINDS).map(([k, name]) => ({ k, name, n: count(k), more: more(k), on: k === type, href: link({ type: k === 'all' ? '' : k, page: '' }) }))
+      .filter(t => t.k === 'all' || t.n || t.on) : [];
+    if (found.offline) res.set('Cache-Control', 'private, no-store');
     const data = {
-      title: q ? `Search: ${q}` : 'Search', q, local, anime, items: result.items,
-      // With more sections underneath, further pages load on a click, not by scrolling past
-      next: q && result.page < result.pages
-        ? `/search?${new URLSearchParams({ q, page: result.page + 1, ...((anime.length || local.length || req.query.click) && { click: 1 }) })}`
-        : null
+      feedOffline: found.offline,
+      title: q ? `Search: ${q}` : 'Search', q, term, type, tabs, items, people, next,
+      corrected: found.corrected || null, didYouMean: found.didYouMean || null,
+      local: found.local, anime: found.anime, nothing: Boolean(q) && !found.all.length && !found.people.length
     };
     res.render({ page: 'site/_grid_page', 1: 'site/_search_results' }[req.query.partial] || 'site/search', data);
   } catch (e) { tmdbDown(res, e); }
+});
+
+// Suggestions under the search box while typing (JSON): the best few titles and people, from answers the
+// search itself is about to ask for (so they share the cache), and the library, which answers at once
+router.get('/search/suggest', async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  res.set('Cache-Control', 'private, max-age=120');
+  if (q.length < 2) return res.json({ q, titles: [], people: [] });
+  const on = tmdb.enabled();
+  const [found, anime, local, tmdbPeople, libPeople] = await Promise.all([
+    on ? within(900, tmdb.searchAll(q, 1)) : null,
+    within(900, anilist.find(q, { perPage: on ? 12 : 24 })),
+    search.libraryTitles(q, { skipLinked: on, limit: 6 }).catch(() => []),
+    on ? within(900, tmdb.searchPeople(q)) : null,
+    search.libraryPeople(q, 3).catch(() => [])
+  ]);
+  const titles = search.rank(q, { tmdb: found?.items || [], anime: anime?.items || [], local })
+    .filter(c => search.matchTier(q, c.title, c.title_en, c.title_jp) > 0).slice(0, 7)
+    .map(c => ({ title: c.title, href: c.href || `/t/${c.id}`, kind: c.kind, year: c.release_year || '', poster: c.poster_url ? c.poster_url.replace('/w342/', '/w92/') : null }));
+  const people = [...(tmdbPeople || []), ...(anime?.people || []), ...libPeople]
+    .filter(p => search.matchTier(q, p.name) >= 3).slice(0, 3)
+    .map(p => ({ name: p.name, href: p.href, role: p.role, photo: p.photo }));
+  res.json({ q, titles, people });
 });
 
 // Title suggestions while typing (JSON), used by "Add title" on Continue Watching and the lists
@@ -298,7 +436,7 @@ router.get('/suggest', async (req, res) => {
   if (q.length < 2) return res.json([]);
   const [found, anime] = await Promise.all([
     tmdb.enabled() ? tmdb.searchAll(q, 1).catch(e => { console.error('TMDB suggest failed:', e.message); return null; }) : null,
-    within(1500, anilist.list({ search: q, perPage: 12 })) // the same query as the search page, so the two share a cached answer
+    within(1500, anilist.find(q, { perPage: 12 })) // the same query as the search page, so the two share a cached answer
   ]);
   if (!found && !anime) return res.status(502).json([]);
   const map = type => i => ({
@@ -394,9 +532,14 @@ router.get('/api/media/watch', async (req, res) => {
   const season = parseInt(req.query.season, 10) || 1;
   const episode = parseInt(req.query.episode, 10) || 1;
   const preferredQuality = typeof req.query.quality === 'string' ? req.query.quality.trim() : '';
+  const audioLang = kariClient.cleanLangCode(req.query.audioLang);
+  const subLang = kariClient.cleanLangCode(req.query.subLang);
   if (!title) return res.status(400).json({ error: 'Title is required' });
   try {
-    const data = await providerResolver.getMediaStreams({ title, year, tmdbId, imdbId, type, season, episode, preferredQuality });
+    const data = await providerResolver.getMediaStreams({
+      title, year, tmdbId, imdbId, type, season, episode, preferredQuality,
+      audioLang, subLang, all: req.query.all === '1'
+    });
     res.set('Cache-Control', 'private, max-age=300');
     res.json(data);
   } catch (e) {
@@ -414,6 +557,7 @@ router.get('/api/anime/watch/:anilistId/:ep', async (req, res) => {
   const audio = req.query.audio === 'dub' ? 'dub' : 'sub';
   const provider = typeof req.query.provider === 'string' ? req.query.provider : null;
   const preferredQuality = typeof req.query.quality === 'string' ? req.query.quality.trim() : '';
+  const subLang = kariClient.cleanLangCode(req.query.subLang);
   let title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
   let year = typeof req.query.year === 'string' ? req.query.year.trim() : '';
   const tmdbId = typeof req.query.tmdbId === 'string' ? req.query.tmdbId.trim() : '';
@@ -425,7 +569,7 @@ router.get('/api/anime/watch/:anilistId/:ep', async (req, res) => {
     } catch {}
   }
   try {
-    const data = await providerResolver.getAnimeSources(anilistId, ep, audio, provider, { title, year, tmdbId, preferredQuality });
+    const data = await providerResolver.getAnimeSources(anilistId, ep, audio, provider, { title, year, tmdbId, preferredQuality, subLang });
     res.set('Cache-Control', 'private, max-age=300');
     res.json(data);
   } catch (e) {
@@ -452,6 +596,33 @@ router.get('/api/skip', async (req, res) => {
   } catch (e) {
     console.error('Skip markers error:', e.message);
     res.json({ markers: [] });
+  }
+});
+
+// External subtitles via Kari /api/subtitles (OpenSubtitles)
+router.get('/api/subtitles', async (req, res) => {
+  const rawMode = typeof req.query.mode === 'string' ? req.query.mode : (typeof req.query.type === 'string' ? req.query.type : '');
+  const modeNorm = rawMode.trim().toLowerCase();
+  const mode = modeNorm === 'anime' ? 'anime' : (modeNorm === 'tv' || modeNorm === 'series' ? 'tv' : 'movies');
+  const title = typeof req.query.title === 'string' ? req.query.title.trim().slice(0, 180) : '';
+  const tmdbId = typeof req.query.tmdbId === 'string' && /^\d+$/.test(req.query.tmdbId.trim()) ? req.query.tmdbId.trim() : '';
+  const season = Math.max(1, parseInt(req.query.season, 10) || 1);
+  const episode = Math.max(1, parseInt(req.query.episode, 10) || 1);
+  const subLang = kariClient.cleanLangCode(req.query.subLang);
+  const lang = kariClient.cleanLangCode(req.query.lang);
+  const id = typeof req.query.id === 'string' ? req.query.id.trim().slice(0, 200) : '';
+  const resolver = typeof req.query.resolver === 'string' ? req.query.resolver.trim().slice(0, 80) : '';
+  try {
+    const data = await providerResolver.getSubtitles({ mode, title, tmdbId, season, episode, lang, subLang, id, resolver });
+    res.set('Cache-Control', 'private, max-age=300');
+    res.json({
+      configured: Boolean(data?.configured),
+      lang: data?.lang || subLang || lang || 'en',
+      subtitles: Array.isArray(data?.subtitles) ? data.subtitles : []
+    });
+  } catch (e) {
+    console.error('Subtitles error:', e.message);
+    res.json({ configured: false, lang: subLang || lang || 'en', subtitles: [] });
   }
 });
 
@@ -582,7 +753,7 @@ async function loadTitle(kind, id) {
       const x = item.anilist_id ? await anilist.titlePage(item.anilist_id)
         : item.tmdb_id && tmdb.enabled() ? await tmdb.titlePage(item.type === 'Series' ? 'tv' : 'movie', item.tmdb_id) : null;
       if (x) {
-        Object.assign(title, { seasons: x.seasons, cast: x.cast, facts: x.facts, initialEpisodes: x.initialEpisodes || null });
+        Object.assign(title, { seasons: x.seasons, cast: x.cast, crew: x.crew || [], facts: x.facts, initialEpisodes: x.initialEpisodes || null });
         for (const k of ['poster_url', 'backdrop_url', 'trailer_key', 'episode_count', 'art_color']) item[k] ||= x.item[k];
       }
     } catch (e) { console.error('Title extras failed:', e.message); }
@@ -680,6 +851,7 @@ async function titlePage(kind, req, res, next) {
   ]);
 
   const player = playerFor(kind, t);
+  const facts = factsOf(t);
   let eps = null;
   if (player?.isSeries) {
     const { key, epBase, anime, seasons } = player.cfg;
@@ -688,15 +860,32 @@ async function titlePage(kind, req, res, next) {
       epBase, anime, seasons, season: at.n, watch: `/watch${path}`, art: item.backdrop_url || item.poster_url || '',
       key, watched: watchedKey(req, key),
       at: progress && { s: progress.s, e: progress.e, t: progress.t, d: progress.d },
+      // Spoiler protection is one choice per profile, kept in the browser like the watched ticks
+      spoilers: `cinebase.spoilers.${req.session.activeProfileId || 0}`,
+      next: facts.next || null, runtime: item.duration_min || null,
       // Usually cached; when it isn't, the page comes first and the browser asks for the episodes itself
       list: anime ? await within(300, anilist.episodes(item.anilist_id, at.n)) : epBase ? await within(450, tmdb.season(item.tmdb_id, at.n)) : null
     };
   }
+  const play = { href: vidsrc.watchHref(path, progress?.s, progress?.e), label: progress?.label || (item.type === 'Series' ? (isAnime ? 'Play episode 1' : 'Play S1 E1') : 'Play') };
+  // Partway through: how long is left, and a way to start that film or episode again from the beginning.
+  // The player resumes from the place this browser saved under posKey, so Start Over saves 0 there first (pages.js).
+  if (player && progress?.t > 30) {
+    if (progress.d > progress.t) play.left = Math.max(1, Math.round((progress.d - progress.t) / 60));
+    const chunk = isAnime && player.cfg.seasons ? (player.cfg.seasons.find(x => progress.e >= x.start && progress.e < x.start + x.episodes) || player.cfg.seasons[0]).n : progress.s;
+    play.restart = { href: play.href, posKey: `cinebase.pos.${player.cfg.key}${player.isSeries ? `.${chunk}.${progress.e}` : ''}`, d: progress.d || 0 };
+  }
+  // Library titles have names only: a director line and a cast line. Their cards search for the person.
+  const names = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
+  const crew = t.crew?.length ? t.crew : names(item.director).map(name => ({ id: null, name, job: item.type === 'Series' ? 'Creator' : 'Director', photo: null }));
+  const cast = t.cast?.length ? t.cast : names(item.cast_members).map(name => ({ id: null, name, character: '', photo: null, search: true }));
   res.render('site/detail', {
     title: item.title, item, eps, rank, mediaType: mediaTypeOf(item), saved, playable: Boolean(player),
-    play: { href: vidsrc.watchHref(path, progress?.s, progress?.e), label: progress?.label || 'Play' },
-    facts: factsOf(t),
-    cast: t.cast, castTitle: t.castTitle || 'Cast', related: t.related || [], similar: t.similar, source: t.source,
+    play, facts,
+    // Where the score comes from: AniList, TMDB or what was entered for this library
+    ratingSource: kind === 'a' ? 'AniList' : kind === 't' ? 'CineBase library' : 'TMDB',
+    cast, castTitle: t.castTitle || 'Cast', crew, crewTitle: isAnime ? 'Staff' : 'Crew',
+    related: t.related || [], similar: t.similar, source: t.source,
     animeHref: animeId ? `/a/${animeId}` : null
   });
 }

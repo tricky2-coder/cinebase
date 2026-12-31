@@ -67,6 +67,9 @@ async function languageOf(isSeries, tmdbId) {
 async function getMediaStreams(params) {
   if (kariClient.enabled()) {
     const isSeries = params.type === 'Series' || params.type === 'tv';
+    const explicitAudioLang = kariClient.cleanLangCode(params.audioLang);
+    const subLang = kariClient.cleanLangCode(params.subLang);
+    const language = explicitAudioLang || await languageOf(isSeries, params.tmdbId);
     const data = await kariClient.resolveStreams({
       mode: isSeries ? 'tv' : 'movies',
       title: params.title,
@@ -76,7 +79,10 @@ async function getMediaStreams(params) {
       season: params.season,
       episode: params.episode,
       preferredQuality: params.preferredQuality,
-      language: await languageOf(isSeries, params.tmdbId),
+      language,
+      audioLang: explicitAudioLang,
+      subLang,
+      openSubtitles: params.openSubtitles,
       all: Boolean(params.all)
     });
     if (data && Array.isArray(data.sources) && data.sources.length) {
@@ -115,7 +121,8 @@ async function getAnimeSources(anilistId, ep, audio = 'sub', preferredProvider =
       anilistId,
       episode: ep,
       audio,
-      preferredQuality: meta.preferredQuality
+      preferredQuality: meta.preferredQuality,
+      subLang: kariClient.cleanLangCode(meta.subLang)
     });
     if (data && Array.isArray(data.sources) && data.sources.length) {
       return {
@@ -170,6 +177,13 @@ async function getSkipMarkers(params) {
   return { ...local, via: 'node' };
 }
 
+async function getSubtitles(params = {}) {
+  if (!kariClient.enabled()) {
+    return { configured: false, lang: kariClient.cleanLangCode(params.subLang || params.lang) || 'en', subtitles: [] };
+  }
+  return kariClient.getSubtitles(params);
+}
+
 async function getProviderHealth() {
   const local = health.snapshot();
   let sidecar = null;
@@ -197,5 +211,6 @@ module.exports = {
   getMediaStreams,
   getAnimeSources,
   getSkipMarkers,
+  getSubtitles,
   getProviderHealth
 };

@@ -1,0 +1,50 @@
+/* Settings → Profile & privacy (views/site/_profile_privacy.ejs) and Viewing statistics (views/site/profile_stats.ejs).
+   Builds on .panel / .pref / .pill from cinejoy.css and .cb-dialog / .cb-undo from pages.css. */
+.pp .pp-note { margin: 2px 0 14px; color: var(--cj-muted); font-size: .86rem; line-height: 1.5; max-width: 68ch; }
+.pp .pref + .pp-note { margin-top: -6px; }
+.pp-block { margin-top: 8px; padding-top: 18px; border-top: 1px solid rgb(255 255 255 / .08); }
+.pp-block h3 { margin: 0 0 8px; font-size: 1rem; font-weight: 650; letter-spacing: -.01em; }
+.pp-block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.pp-block-head h3 { margin: 0; }
+.pp-block-head .pill, .pp-reset .pill { height: 34px; padding: 0 14px; font-size: 13px; }
+.pp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 10px; }
+.pp-stats div { min-width: 0; padding: 12px 14px; border-radius: 14px; background: rgb(255 255 255 / .05); }
+.pp-stats dt { color: var(--cj-muted); font-size: .8rem; }
+.pp-stats dd { margin: 3px 0 0; font-size: 1.12rem; font-weight: 700; letter-spacing: -.01em; }
+.pp-basis { margin: 0 0 6px; color: var(--cj-muted); font-size: .8rem; line-height: 1.5; max-width: 72ch; }
+.pp-inputs { display: grid; gap: 6px; margin: 0 0 6px; padding: 0; list-style: none; }
+.pp-inputs li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 5px 5px 5px 14px; border-radius: 12px; background: rgb(255 255 255 / .04); }
+.pp-inputs a { min-width: 0; min-height: 24px; overflow: hidden; color: inherit; font-size: .92rem; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+.pp-inputs a:hover { text-decoration: underline; }
+.pp-inputs .pill { flex: none; height: 32px; padding: 0 12px; font-size: 13px; }
+.pp-reset { border-top: 0; }
+.pp-reset .pill:disabled { opacity: .45; cursor: default; }
+.pp .s-ad-switch input:disabled + .s-ad-slider { opacity: .45; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .pp-stats { grid-template-columns: 1fr 1fr; }
+  .pp-stats div:last-child { grid-column: 1 / -1; }
+}
+
+/* Reset dialog */
+.pp-dialog ul { margin: 0; padding-left: 20px; color: var(--cj-muted); font-size: 14px; line-height: 1.55; }
+.pp-dialog p { margin: 0; font-size: 15px; line-height: 1.5; }
+.pp-dialog .pp-keep { color: var(--cj-muted); font-size: 14px; }
+
+/* Viewing statistics page */
+.pp-flag { margin: -12px 0 20px; padding: 12px 16px; border: 1px solid var(--glass-line); border-radius: 14px; background: rgb(255 255 255 / .06); font-size: .9rem; }
+.pp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.pp-tile { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 16px 18px; border-radius: 18px; background: rgb(255 255 255 / .05); }
+.pp-k { color: var(--cj-muted); font-size: .82rem; }
+.pp-tile b { font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em; }
+.pp-tile small { color: var(--cj-muted); font-size: .8rem; line-height: 1.4; }
+.pp-tiles + .pp-basis { margin-top: 14px; }
+.pp-genres { display: grid; gap: 10px; margin: 12px 0 14px; padding: 0; list-style: none; }
+.pp-genres li { display: grid; grid-template-columns: minmax(90px, 160px) 1fr auto; align-items: center; gap: 14px; font-size: .92rem; }
+.pp-g { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-c { color: var(--cj-muted); font-size: .84rem; }
+.pp-bar { height: 8px; overflow: hidden; border-radius: 99px; background: rgb(255 255 255 / .08); }
+.pp-bar i { display: block; height: 100%; border-radius: inherit; background: var(--cj-cta-bg); }
+.pp-how dl { margin: 12px 0 16px; }
+.pp-how dt { font-size: .92rem; font-weight: 600; }
+.pp-how dd { margin: 3px 0 14px; color: var(--cj-muted); font-size: .86rem; line-height: 1.5; max-width: 72ch; }
+.pp-how > p { margin: 0 0 16px; color: var(--cj-muted); font-size: .86rem; }

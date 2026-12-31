@@ -1,28 +1,62 @@
 // Public site behaviour. Wrapped in a function: a global `const top` would clash with window.top.
 (() => {
   // Row arrows. Delegated, so rows that load later work too; arrows hide at either end.
+  // An arrow at its end is also disabled, so the keyboard does not stop on a button that is not there.
+  // Only rows near the screen are measured (rows further down are not even laid out: content-visibility in cinejoy.css).
+  const setEnds = (body, start, end) => {
+    body.classList.toggle('at-start', start);
+    body.classList.toggle('at-end', end);
+    const l = body.querySelector(':scope > .arrow.l'), r = body.querySelector(':scope > .arrow.r');
+    for (const [btn, off, other, otherOff] of [[l, start, r, end], [r, end, l, start]]) {
+      if (!btn || btn.disabled === off) continue;
+      // The focused arrow reached its end: hand focus to the other arrow, or to the first card
+      if (off && document.activeElement === btn) (other && !otherOff ? other : body.querySelector('.track a[href]'))?.focus({ preventScroll: true });
+      btn.disabled = off;
+    }
+  };
+  const ends = t => [t.scrollLeft <= 4, t.scrollLeft >= t.scrollWidth - t.clientWidth - 4];
   const syncArrows = track => {
     const body = track.closest('.row-body');
-    if (!body) return;
-    body.classList.toggle('at-start', track.scrollLeft <= 4);
-    body.classList.toggle('at-end', track.scrollLeft >= track.scrollWidth - track.clientWidth - 4);
+    if (body) setEnds(body, ...ends(track));
   };
+  // Read every size first, then write, so the browser lays the page out once
+  const syncBodies = bodies => {
+    const known = bodies.map(b => [b, b.querySelector(':scope > .track')]).filter(([, t]) => t);
+    const at = known.map(([, t]) => ends(t));
+    known.forEach(([b], i) => setEnds(b, ...at[i]));
+  };
+  const near = new Set(); // row bodies on or near the screen
+  const nearWatch = 'IntersectionObserver' in window && new IntersectionObserver(list => {
+    list.forEach(e => (e.isIntersecting ? near.add(e.target) : near.delete(e.target)));
+    syncBodies(list.filter(e => e.isIntersecting).map(e => e.target));
+  }, { rootMargin: '300px 0px' });
+  const watched = new WeakSet();
   const syncAll = (root = document) => {
-    const tracks = [...root.querySelectorAll('.row-body .track')];
-    // Read every size first, then write, so the browser lays the page out once
-    const ends = tracks.map(t => [t.scrollLeft <= 4, t.scrollLeft >= t.scrollWidth - t.clientWidth - 4]);
-    tracks.forEach((t, i) => {
-      const body = t.closest('.row-body');
-      body.classList.toggle('at-start', ends[i][0]);
-      body.classList.toggle('at-end', ends[i][1]);
-    });
+    root ||= document;
+    const bodies = [...(root.matches?.('.row-body') ? [root] : []), ...root.querySelectorAll('.row-body')];
+    bodies.filter(b => !watched.has(b)).forEach(b => { watched.add(b); if (nearWatch) nearWatch.observe(b); });
+    syncBodies(nearWatch ? bodies.filter(b => near.has(b)) : bodies);
   };
   window.cbSyncRows = syncAll;
   document.addEventListener('scroll', e => { if (e.target.classList?.contains('track')) syncArrows(e.target); }, { passive: true, capture: true });
   document.addEventListener('click', e => {
     const b = e.target.closest?.('.row-body .arrow');
     const track = b?.closest('.row-body').querySelector('.track');
-    if (track) track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: 'smooth' });
+    if (track) track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.cjMotion === 'reduce' ? 'auto' : 'smooth' });
+  });
+  // Left and right arrow keys move between the cards of a rail, which scrolls along; Tab still goes through in order
+  document.addEventListener('keydown', e => {
+    if ((e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+    const track = e.target.closest?.('.row-body > .track');
+    if (!track || e.target.matches('input, select, textarea, [contenteditable]')) return;
+    const item = [...track.children].find(c => c.contains(e.target));
+    let next = item;
+    do next = e.key === 'ArrowRight' ? next?.nextElementSibling : next?.previousElementSibling;
+    while (next && !(next.matches('a[href]') || next.querySelector('a[href]')));
+    const to = next && (next.matches('a[href]') ? next : next.querySelector('a[href]'));
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
   });
   let resizeTimer;
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(syncAll, 150); });

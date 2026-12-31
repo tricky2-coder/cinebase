@@ -230,6 +230,7 @@ function discover(media, o = {}) {
   if (o.genre) p.with_genres = o.genre;
   else if (isTv) p.without_genres = '10763,10767,10766'; // news, talk shows and soaps air daily and would fill every list
   if (o.language) p.with_original_language = o.language;
+  if (o.country && /^[A-Z]{2}$/.test(String(o.country))) p.with_origin_country = String(o.country);
   if (o.cert && !isTv) { p.certification_country = 'US'; p.certification = o.cert; }
   if (o.runtimeMin) p['with_runtime.gte'] = o.runtimeMin;
   if (o.runtimeMax) p['with_runtime.lte'] = o.runtimeMax;
@@ -238,7 +239,7 @@ function discover(media, o = {}) {
   if (o.yearTo) p[`${date}.lte`] = `${o.yearTo}-12-31`;
   const later = (k, v) => { if (!p[k] || p[k] < v) p[k] = v; };
   const earlier = (k, v) => { if (!p[k] || p[k] > v) p[k] = v; };
-  const narrow = Boolean(o.language || o.year || o.keywords || o.provider || o.company);
+  const narrow = Boolean(o.language || o.year || o.keywords || o.provider || o.company || o.country);
 
   switch (o.sort) {
     case 'oldest': // release order
@@ -392,12 +393,47 @@ function pageFacts(media, d) {
     running: isTv && !['Ended', 'Canceled'].includes(d.status),
     episodes: isTv ? d.number_of_episodes || null : null,
     latest: d.last_episode_to_air ? { s: d.last_episode_to_air.season_number, e: d.last_episode_to_air.episode_number } : null,
+    // The next episode TMDB has a date for (a date only: TMDB gives no time of day)
+    next: isTv && d.next_episode_to_air?.air_date ? {
+      s: d.next_episode_to_air.season_number, e: d.next_episode_to_air.episode_number, date: d.next_episode_to_air.air_date,
+      name: d.next_episode_to_air.name && !/^Episode \d+$/.test(d.next_episode_to_air.name) ? d.next_episode_to_air.name : ''
+    } : null,
     networks: (isTv ? d.networks || [] : []).slice(0, 3).map(n => ({ name: n.name, logo: n.logo_path ? `${IMG}/w300${n.logo_path}` : null })),
     videos: (d.videos?.results || []).filter(v => v.site === 'YouTube' && VIDEO_ORDER.includes(v.type) && /^[\w-]{11}$/.test(v.key))
       .sort((a, b) => VIDEO_ORDER.indexOf(a.type) - VIDEO_ORDER.indexOf(b.type)).slice(0, 14)
       .map(v => ({ key: v.key, name: v.name || v.type, type: v.type }))
   };
 }
+
+// The people behind a title, most important job first, one card per person with all their jobs
+const CREW_JOBS = ['Director', 'Creator', 'Screenplay', 'Writer', 'Story', 'Novel', 'Original Music Composer', 'Director of Photography', 'Editor', 'Producer'];
+function crewOf(media, d) {
+  const people = new Map();
+  const add = (p, job) => {
+    if (!p?.id || !job) return;
+    const cur = people.get(p.id) || { id: p.id, name: p.name, jobs: [], photo: p.profile_path ? `${IMG}/w185${p.profile_path}` : null };
+    if (!cur.jobs.includes(job)) cur.jobs.push(job);
+    people.set(p.id, cur);
+  };
+  if (media === 'tv') (d.created_by || []).forEach(p => add(p, 'Creator'));
+  (d.credits?.crew || []).filter(c => CREW_JOBS.includes(c.job)).forEach(c => add(c, c.job === 'Original Music Composer' ? 'Music' : c.job === 'Director of Photography' ? 'Cinematography' : c.job));
+  const rank = p => Math.min(...p.jobs.map(j => { const i = CREW_JOBS.indexOf(j); return i < 0 ? (j === 'Music' ? 6 : 7) : i; }));
+  return [...people.values()].sort((a, b) => rank(a) - rank(b)).slice(0, 12).map(p => ({ ...p, job: p.jobs.join(', ') }));
+}
+
+// People by name (actors, directors, writers), for search
+const searchPeople = query => cached(`people:${query}`, 3 * HOUR, async () => {
+  const d = await call('/search/person', { query, include_adult: 'false' });
+  return (d.results || []).filter(p => p.name).slice(0, 12).map(p => ({
+    id: p.id,
+    name: p.name,
+    href: `/person/${p.id}`,
+    role: p.known_for_department === 'Acting' ? 'Actor' : p.known_for_department === 'Directing' ? 'Director' : p.known_for_department || '',
+    known: (p.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 2),
+    photo: p.profile_path ? `${IMG}/w185${p.profile_path}` : null,
+    source: 'TMDB'
+  }));
+});
 
 // Everything a public title page needs
 async function titlePage(media, id) {
@@ -414,6 +450,7 @@ async function titlePage(media, id) {
       character: c.character || '',
       photo: c.profile_path ? `${IMG}/w185${c.profile_path}` : null
     })),
+    crew: crewOf(media, d),
     // Regular seasons only (season 0 is "Specials")
     seasons: media === 'tv'
       ? (d.seasons || []).filter(s => s.season_number > 0 && s.episode_count > 0)
@@ -710,4 +747,4 @@ async function personPage(id) {
   };
 }
 
-module.exports = { enabled, animeArt, collection, film, companyId, keywordId, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, STREAM_PROVIDERS, THEMES, genreList, trending, trendingToday, trendingOf, popular, topRated, discover, searchAll, recommendations, themeOf, themeFilter, themeTiles, moviesBetween, showsOn, titlePage, originalLanguage, personPage, season, logo, attachLogos };
+module.exports = { enabled, animeArt, collection, film, companyId, keywordId, search, details, LANGS, PROVIDERS, ANIME_KEYWORD, STREAM_PROVIDERS, THEMES, genreList, trending, trendingToday, trendingOf, popular, topRated, discover, searchAll, recommendations, themeOf, themeFilter, themeTiles, moviesBetween, showsOn, titlePage, originalLanguage, personPage, season, logo, attachLogos, searchPeople };

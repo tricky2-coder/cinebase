@@ -6,6 +6,25 @@
   const read = key => { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; } };
   const write = (key, v) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} };
   const { toast = () => {}, closeDrops = () => {}, setAmbientFrom } = window.cb || {};
+  function showPlayedDetails() {
+    const meta = $('.t-meta[data-viewer]');
+    if (!meta) return;
+    try {
+      const data = JSON.parse(sessionStorage.getItem('cinebase.played.' + meta.dataset.viewer + ':' + location.pathname));
+      if (!data?.height) return;
+      const describe = code => {
+        try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code); } catch { return code; }
+      };
+      const parts = [data.height >= 2160 ? '4K' : data.height + 'p'];
+      if (data.audio) parts.push(describe(data.audio) + ' audio');
+      if (data.caption) parts.push(data.caption === 'on' ? 'Captions' : describe(data.caption) + ' captions');
+      let badge = $('[data-played]', meta);
+      if (!badge) { badge = el('span'); badge.dataset.played = ''; meta.append(badge); }
+      badge.textContent = 'Played this session · ' + parts.join(' · ');
+    } catch {}
+  }
+  showPlayedDetails();
+  window.addEventListener('pageshow', showPlayedDetails);
   // Icons are drawn on the server; scripts copy them from a button that already has one, or use these few
   const ICON = {
     play: '<path d="M8 5.14v14l11-7-11-7z" fill="currentColor" stroke="none"/>', check: '<path d="M20 6 9 17l-5-5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
@@ -92,7 +111,29 @@
       fit(); addEventListener('resize', fit); document.fonts?.ready.then(fit);
     }
     $('#t-lists-btn')?.addEventListener('click', loadListsMenu);
+    // Start over: the player goes on from the place this browser saved, so save "the beginning" there first
+    const restart = $('[data-restart]');
+    if (restart) {
+      restart.hidden = false;
+      restart.addEventListener('click', () => write(restart.dataset.restart, { t: 0, d: Number(restart.dataset.d) || 0 }));
+    }
+    // Air dates in the visitor's own time zone, with how long until then
+    $$('time[data-airs], time[data-air-date]', hero).forEach(t => { t.textContent = airLabel(t.dataset.airs ? t.dataset.airs * 1000 : t.dataset.airDate, Boolean(t.dataset.airs)); });
   }
+
+  // "Fri 3 Jan, 17:30 · in 3 days" (with a time only when the source has one)
+  function airLabel(when, withTime) {
+    const at = typeof when === 'number' ? new Date(when) : new Date(`${when}T00:00:00`);
+    if (Number.isNaN(at.getTime())) return '';
+    const day = at.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(at.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+    const clock = withTime ? `, ${at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const then = new Date(at); then.setHours(0, 0, 0, 0);
+    const days = Math.round((then - today) / 86400000);
+    const rel = days === 0 ? 'today' : days === 1 ? 'tomorrow' : days > 1 && days < 60 ? `in ${days} days` : '';
+    return `${day}${clock}${rel ? ` · ${rel}` : ''}`;
+  }
+  const hours = m => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}` : `${m}m`);
 
   // "Add to a list": the profile's lists, ticked when the title is in them, and a box to start a new one
   async function loadListsMenu() {
@@ -142,13 +183,16 @@
   if (epBox) {
     const d = JSON.parse(epBox.dataset.eps);
     const track = $('#e-track'), find = $('#e-find'), sortBtn = $('#e-sort'), seenBtn = $('#e-seen'), allBtn = $('#e-all');
+    const spoilBtn = $('#e-spoil'), sum = $('#e-sum');
     const cache = d.list ? { [d.season]: d.list } : {};
     const seen = new Set(read(d.watched) || []);
     const seasonOf = n => d.seasons.find(s => s.n === n);
     const idOf = (s, e) => (d.anime ? `${e}` : `${s}.${e}`);
     const plainAnime = d.watch.startsWith('/watch/a/');
     const fmt = v => new Date(`${v}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-    let season = d.season, newest = false, all = false, shown = [], turn = 0;
+    let season = d.season, newest = false, all = false, shown = [], turn = 0, searching = false, current = [];
+    // Spoiler protection: one choice per profile (d.spoilers is that profile's key)
+    let guarded = Boolean(d.spoilers && read(d.spoilers));
 
     async function episodes(n) {
       if (!cache[n] && d.epBase) {
@@ -156,11 +200,28 @@
       }
       // Without details there is still something to click
       const s = seasonOf(n);
-      return cache[n]?.length ? cache[n] : Array.from({ length: s.episodes || 10 }, (_, i) => ({ n: (s.start || 1) + i, name: `Episode ${(s.start || 1) + i}` }));
+      const list = cache[n]?.length ? cache[n] : Array.from({ length: s.episodes || 10 }, (_, i) => ({ n: (s.start || 1) + i, name: `Episode ${(s.start || 1) + i}` }));
+      // AniList lists aired episodes only; the next one, with its air time, ends the last tab when it fits there
+      const nx = d.anime && d.next;
+      if (nx && nx.e === (s.start || 1) + list.length && list.length < 100 && !list.some(ep => ep.n === nx.e)) {
+        return [...list, { n: nx.e, name: `Episode ${nx.e}`, aired: false, air_at: nx.at, air_date: nx.date }];
+      }
+      return list;
     }
+
+    // A spoiler is an episode this profile hasn't seen, other than the one it would play next
+    const isAhead = (s, ep) => !seen.has(idOf(s, ep.n)) && !(d.at && d.at.e === ep.n && (d.anime || d.at.s === s)) &&
+      !(!d.at && s === d.seasons[0].n && ep.n === (d.seasons[0].start || 1));
+    const guard = (card, s, ep) => {
+      const on = guarded && isAhead(s, ep);
+      card.classList.toggle('is-spoiler', on);
+      const p = $('p', card);
+      if (p) p.textContent = on ? 'Description hidden to avoid spoilers' : card._text;
+    };
 
     const markCard = (card, on) => {
       card.classList.toggle('is-seen', on);
+      if (card._ep) guard(card, card._s, card._ep);
       const b = $('.e-eye', card);
       if (!b) return;
       b.setAttribute('aria-pressed', on);
@@ -183,7 +244,7 @@
       };
       if (ep.still) { img.onerror = fallback; img.src = ep.still; } else fallback();
       pic.append(img, el('span', 'e-chip e-num', withSeason && !d.anime ? `S${s} E${ep.n}` : `E${ep.n}`));
-      if (out) pic.append(el('span', 'e-chip e-time', ep.air_date ? fmt(ep.air_date) : 'Not out yet'));
+      if (out) pic.append(el('span', 'e-chip e-time', ep.air_at ? `Airs ${airLabel(ep.air_at * 1000, true)}` : ep.air_date ? `Airs ${airLabel(ep.air_date)}` : 'Date not announced'));
       else if (ep.runtime) pic.append(el('span', 'e-chip e-time', `${ep.runtime}m`));
       const now = d.at && d.at.e === ep.n && (d.anime || d.at.s === s);
       const pos = (now && d.at.t ? d.at : null) || read(`cinebase.pos.${d.key}.${s}.${ep.n}`);
@@ -194,10 +255,14 @@
       }
       if (!out) { const p = el('span', 'e-play'); p.append(icon('play', 26)); pic.append(p); }
       a.append(pic, el('b', null, ep.name || `Episode ${ep.n}`));
-      a.append(el('p', null, ep.overview || (ep.air_date && !out ? fmt(ep.air_date) : '')));
+      box._text = ep.overview || (ep.air_date && !out ? fmt(ep.air_date) : out ? 'Not out yet: it can be played once it has aired.' : '');
+      a.append(el('p', null, box._text));
+      if (out) a.setAttribute('aria-label', `Episode ${ep.n}, not out yet`);
       box.append(a);
       box.classList.toggle('is-now', Boolean(now));
       box.classList.toggle('is-out', out);
+      Object.assign(box, { _s: s, _ep: ep });
+      guard(box, s, ep);
       if (!out) {
         const eye = el('button', 'e-eye');
         eye.type = 'button'; eye.setAttribute('aria-label', `Watched: episode ${ep.n}`);
@@ -213,7 +278,53 @@
       const cards = shown.filter(c => c._id);
       seenBtn.hidden = !cards.length;
       seenBtn.lastElementChild.textContent = cards.every(c => seen.has(c._id)) ? 'Mark not watched' : 'Mark watched';
+      summarize();
     };
+    // "4 of 10 watched · 3h 20m left", and roughly how long the rest of the series takes. Runtimes TMDB doesn't
+    // have are filled in with the usual episode length and the time is then marked "about"; with neither, no time.
+    function summarize() {
+      if (!sum) return;
+      const list = current;
+      // Only real episode lists: without TMDB a library series has a made-up list of ten to click on
+      if (searching || !list.length || !(cache[season]?.length || seasonOf(season)?.episodes)) { sum.hidden = true; return; }
+      const aired = list.filter(ep => ep.aired !== false);
+      const done = aired.filter(ep => seen.has(idOf(season, ep.n)));
+      let mins = 0, guessed = false, unknown = false;
+      for (const ep of aired) {
+        if (seen.has(idOf(season, ep.n))) continue;
+        const m = ep.runtime || d.runtime;
+        if (!m) { unknown = true; continue; }
+        if (!ep.runtime) guessed = true;
+        const pos = read(`cinebase.pos.${d.key}.${season}.${ep.n}`) || (d.at && d.at.e === ep.n && (d.anime || d.at.s === season) ? d.at : null);
+        mins += pos?.d > 0 && pos.t > 30 ? Math.max(1, m - Math.round(pos.t / 60)) : m;
+      }
+      const s = seasonOf(season), name = d.anime ? (d.seasons.length > 1 ? `episodes ${s.name}` : 'this series') : 'this season';
+      const bits = [`${done.length} of ${aired.length} watched`];
+      if (aired.length && done.length === aired.length) bits[0] = `All ${aired.length} watched`;
+      else if (mins && !unknown) bits.push(`${guessed ? 'about ' : ''}${hours(mins)} left in ${name}`);
+      // The whole series: episodes not ticked, at the usual length
+      const total = d.seasons.reduce((n, x) => n + (x.episodes || 0), 0);
+      if (d.seasons.length > 1 && d.runtime && total > seen.size) bits.push(`about ${hours((total - seen.size) * d.runtime)} left in the series`);
+      sum.replaceChildren();
+      const bar = el('span', 'e-sum-bar'), fill = el('i');
+      fill.style.width = `${aired.length ? Math.round(done.length / aired.length * 100) : 0}%`;
+      bar.append(fill);
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', `${aired.length ? Math.round(done.length / aired.length * 100) : 0}% of ${d.anime ? 'these episodes' : 'this season'} watched`);
+      sum.append(bar, el('span', null, bits.join(' · ')));
+      sum.hidden = false;
+    }
+    if (spoilBtn) {
+      const paintSpoil = () => { spoilBtn.setAttribute('aria-pressed', String(guarded)); spoilBtn.classList.toggle('on', guarded); };
+      paintSpoil();
+      spoilBtn.onclick = () => {
+        guarded = !guarded;
+        write(d.spoilers, guarded);
+        paintSpoil();
+        shown.forEach(c => c._ep && guard(c, c._s, c._ep));
+        toast(guarded ? 'Spoilers hidden for episodes you haven’t watched' : 'Spoilers shown');
+      };
+    }
     const paint = (cards, message) => {
       shown = cards;
       track.replaceChildren(...(cards.length ? cards : [el('p', 'empty-s', message)]));
@@ -230,6 +341,7 @@
       const list = await episodes(n);
       if (t !== turn) return;
       track.classList.remove('is-loading');
+      searching = false; current = list;
       $$('.drop-opt[data-season]', epBox).forEach(o => {
         const on = +o.dataset.season === n;
         o.setAttribute('aria-selected', on);
@@ -251,6 +363,7 @@
       }
       if (t !== turn) return;
       track.classList.remove('is-loading');
+      searching = true;
       paint(hits.slice(0, 60).map(([s, ep]) => card(s, ep, true)), `No episode matches “${q}”.`);
     }
 
@@ -380,8 +493,10 @@
     // Adding a title: a film goes in at once, a series asks for the episode first
     async function put(i, season, episode, d) {
       try {
-        await send('POST', '/api/history', { media_type: i.media_type, media_id: i.media_id, title: i.title, poster_url: i.poster_url, href: i.href, season, episode, progress_seconds: 0, duration_seconds: 0 });
+        const { stored } = await send('POST', '/api/history', { media_type: i.media_type, media_id: i.media_id, title: i.title, poster_url: i.poster_url, href: i.href, season, episode, progress_seconds: 0, duration_seconds: 0 });
         d.close();
+        // Private viewing (Settings → Profile & privacy) accepts the request but saves nothing
+        if (stored === false) return toast(`Private viewing is on, so ${i.title} was not added`);
         await refresh();
         if (editing) setEditing(true);
         toast(`Added ${i.title}`);

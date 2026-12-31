@@ -106,8 +106,8 @@
 
   var targetUrl = '';
   if (cfg.anime) {
-    var animeProv = 'vidy';
-    try { animeProv = localStorage.getItem('cinebase.animeServer.' + cfg.key) || 'vidy'; } catch (err) {}
+    var animeProv = 'auto';
+    try { animeProv = localStorage.getItem('cinebase.animeServer.' + cfg.key) || 'auto'; } catch (err) {}
     if (animeProv === 'pstream') {
       var audio = 'ja';
       try { if (localStorage.getItem('cinebase.animeAudio') === 'dub') audio = 'en'; } catch (err) {}
@@ -122,7 +122,7 @@
   } else {
     var savedMirror = '';
     try { savedMirror = localStorage.getItem('cinebase.player.' + cfg.key) || ''; } catch (err) {}
-    if (savedMirror === 'artplayer') return;
+    if (!savedMirror || savedMirror === 'artplayer' || !cfg.players?.[savedMirror]) return;
     var domain = (savedMirror && cfg.players && cfg.players[savedMirror]) ? savedMirror : (cfg.domain || 'www.vidy.st');
     var domainLower = String(domain || '').toLowerCase();
     var isVidyDomain = domainLower === 'vidy.st' || domainLower.endsWith('.vidy.st');

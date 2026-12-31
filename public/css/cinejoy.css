@@ -426,7 +426,7 @@ html[data-cj-theme]:not([data-cj-theme="default"]) .row-head .drop-btn { color: 
 .arrow.l { left: max(0px, var(--pad) / 2 - 18px); }
 .arrow.r { right: max(0px, var(--pad) / 2 - 18px); } /* never past the edge: a page wider than the screen loses its page animation */
 .arrow:hover { filter: brightness(1.35); transform: scale(1.08); }
-.row-body:hover .arrow, .arrow:focus-visible { opacity: 1; }
+.row-body:is(:hover, .has-pv) .arrow, .arrow:focus-visible { opacity: 1; } /* .has-pv: cards.js, while its pop-up is open */
 .at-start > .arrow.l, .at-end > .arrow.r, .arrow:disabled { opacity: 0 !important; pointer-events: none; } /* site.js also disables them, so Tab skips them */
 @media (hover: none) { .arrow { display: none; } }
 

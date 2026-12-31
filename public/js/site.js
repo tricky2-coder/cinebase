@@ -38,6 +38,9 @@
     syncBodies(nearWatch ? bodies.filter(b => near.has(b)) : bodies);
   };
   window.cbSyncRows = syncAll;
+  // A wider or narrower window changes which rows can scroll, so the arrows have to be checked again
+  let resyncT = 0;
+  addEventListener('resize', () => { clearTimeout(resyncT); resyncT = setTimeout(() => syncAll(), 150); }, { passive: true });
   document.addEventListener('scroll', e => { if (e.target.classList?.contains('track')) syncArrows(e.target); }, { passive: true, capture: true });
   document.addEventListener('click', e => {
     const b = e.target.closest?.('.row-body .arrow');

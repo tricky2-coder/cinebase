@@ -7,6 +7,31 @@
   const scrolling = () => document.documentElement.classList.contains('cb-scrolling');
   // TMDB pictures come in fixed widths: a pop-up about 380px wide needs w780 (w300 on Data Saver), never w1280
   const sized = url => (url || '').replace(/\/t\/p\/(w1280|original)\//, `/t/p/${saveData ? 'w300' : 'w780'}/`);
+  // Settings → Display can turn the hover pop-ups off on this device
+  const previewsOff = () => { try { return localStorage.getItem('cinebase.hoverPreviews') === 'false'; } catch { return false; } };
+  // A pop-up opens over the row, so it must never cover the row's scroll arrows: it stays 12px clear of each
+  // arrow that is showing, and narrows if it has to. Returns where it may go, in zoomed page pixels.
+  const ARROW_GAP = 12;
+  const roomBeside = (card, z, width, minWidth) => {
+    const body = card.closest('.row-body');
+    let lo = 12, hi = innerWidth / z - 12;
+    for (const a of body ? body.querySelectorAll(':scope > .arrow') : []) {
+      const r = a.getBoundingClientRect();
+      if (a.disabled || !r.width || getComputedStyle(a).display === 'none') continue;
+      if (a.classList.contains('l')) lo = Math.max(lo, r.right / z + ARROW_GAP);
+      else hi = Math.min(hi, r.left / z - ARROW_GAP);
+    }
+    return { body, lo, hi, width: Math.round(Math.max(Math.min(width, hi - lo), Math.min(minWidth, width))) };
+  };
+  const placeBeside = (center, width, lo, hi) => Math.round(Math.min(Math.max(center - width / 2, lo), Math.max(lo, hi - width)));
+  // While a pop-up is open its row keeps its arrows shown (the mouse is on the pop-up, not on the row)
+  let rowWithPop = null;
+  const markRow = body => {
+    if (rowWithPop === body) return;
+    rowWithPop?.classList.remove('has-pv');
+    rowWithPop = body || null;
+    rowWithPop?.classList.add('has-pv');
+  };
 
   // Only mark a resolution actually decoded in this browser session.
   function markPlayedQuality(root) {
@@ -283,6 +308,7 @@
       if (!isOpen) return;
       isOpen = false;
       activeCard = null;
+      markRow(null);
       clearTimeout(hideTimer);
       if (instant === true || calm()) {
         pv.classList.remove('in');
@@ -294,7 +320,7 @@
     }
 
     function openPreview(card) {
-      if (!card.matches(CARD) || !card.isConnected) return;
+      if (!card.matches(CARD) || !card.isConnected || previewsOff()) return;
       clearTimeout(hideTimer);
       const wasOpen = isOpen;
       if (current && current !== card) current.classList.remove('pv-open');
@@ -310,11 +336,12 @@
       const prLeft = box.left / z, prWidth = box.width / z;
       const cardCenterY = (itemBox.top + itemBox.height / 2) / z;
 
-      const width = Math.min(Math.max(prWidth * 1.12, 340), 388);
-      const left = Math.round(Math.min(Math.max(prLeft + prWidth / 2 - width / 2, 12), innerWidth / z - width - 12));
+      const room = roomBeside(card, z, Math.min(Math.max(prWidth * 1.12, 340), 388), 300);
+      const width = room.width;
+      const left = placeBeside(prLeft + prWidth / 2, width, room.lo, room.hi);
       const rowHead = card.closest('.row')?.querySelector('.row-head');
       const headBottom = rowHead ? rowHead.getBoundingClientRect().bottom / z : 0;
-      const minTop = Math.max(76, headBottom + 8);
+      const minTop = Math.max(76, headBottom + 12); // clear of the row's Edit button
 
       // Update artwork instantly from already-loaded card image (zero flash)
       const plain = cwMedia.querySelector('.poster-fb');
@@ -373,6 +400,9 @@
       const realH = pv.offsetHeight || Math.round(width * 9 / 16) + (hasProg ? 76 : 52);
       const top = Math.round(Math.min(Math.max(cardCenterY - realH / 2, minTop), innerHeight / z - realH - 12));
       pv.style.top = `${top}px`;
+      // Grow out of the card itself, even where the pop-up had to move aside for an edge or an arrow
+      pv.style.transformOrigin = `${Math.round(prLeft + prWidth / 2 - left)}px ${Math.round(cardCenterY - top)}px`;
+      markRow(room.body);
 
       isOpen = true;
       if (wasOpen) {
@@ -399,6 +429,8 @@
       if (card === current && !pv.contains(e.relatedTarget)) closeTimer = setTimeout(closePreview, CLOSE_DELAY);
     });
     addEventListener('scroll', () => closePreview(true), { passive: true, capture: true });
+    // Pressing a row arrow scrolls the cards away from under the pop-up: close it at once
+    document.addEventListener('pointerdown', e => { if (e.target.closest?.('.row-body > .arrow')) closePreview(true); }, true);
     addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(true); });
     addEventListener('pagehide', () => closePreview(true));
   }
@@ -514,8 +546,10 @@
       const z = zoom();
       const box = (card.querySelector('.poster') || card).getBoundingClientRect();
       const bx = box.left / z, by = box.top / z, bw = box.width / z, bh = box.height / z, vw = innerWidth / z, vh = innerHeight / z;
-      const width = Math.round(Math.min(Math.max(bw * 1.65, 300), 360, vw - 24));
-      const left = Math.round(Math.min(Math.max(bx + bw / 2 - width / 2, 12), vw - width - 12)); // never past either edge
+      const room = roomBeside(card, z, Math.round(Math.min(Math.max(bw * 1.65, 300), 360, vw - 24)), 260);
+      const width = room.width;
+      const left = placeBeside(bx + bw / 2, width, room.lo, room.hi); // never past either edge or over an arrow
+      markRow(room.body);
       pop.style.zoom = z;
       pop.style.width = `${width}px`;
       pop.style.left = `${left}px`;
@@ -526,7 +560,7 @@
       pop.style.transformOrigin = `${Math.round(bx + bw / 2 - left)}px ${Math.round(by + bh / 2 - top)}px`;
     };
     const show = (card, keys = false) => {
-      if (!card.isConnected || document.hidden || (!keys && scrolling())) return;
+      if (!card.isConnected || document.hidden || (!keys && (scrolling() || previewsOff()))) return;
       clearTimeout(hideT);
       clearTimeout(closeT);
       const wasOpen = open;
@@ -553,6 +587,7 @@
       if (!open) return;
       open = false;
       ver++;
+      markRow(null);
       pop.classList.remove('in');
       if (byKeys && pop.contains(document.activeElement)) card?.focus({ preventScroll: true });
       byKeys = false;
@@ -593,6 +628,7 @@
     document.addEventListener('contextmenu', e => { if (byKeys && open && (pop.contains(e.target) || e.target === current)) e.preventDefault(); });
     document.addEventListener('focusin', e => { if (open && byKeys && !pop.contains(e.target)) hide(true); });
     addEventListener('scroll', () => { clearTimeout(timer); if (open && !byKeys) hide(true); }, { passive: true, capture: true });
+    document.addEventListener('pointerdown', e => { if (e.target.closest?.('.row-body > .arrow')) hide(true); }, true);
     addEventListener('resize', () => hide(true), { passive: true });
     addEventListener('pagehide', () => hide(true));
     document.addEventListener('visibilitychange', () => { if (document.hidden) hide(true); });

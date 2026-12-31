@@ -7,7 +7,7 @@ const health = require('./provider-health');
 const kariData = require('./kari-data');
 const { rankSources, parseQualityHeight } = require('./stream-ranker');
 const { isSafeProxyUrl, ALLOWED_SEC_FETCH_SITE } = require('./hls-proxy');
-const { languageCode, languageRank, quickQuery, look } = require('../public/js/stream-language');
+const { providerOrder, providerTier, languageCode, languageRank, quickQuery, look } = require('../public/js/stream-language');
 
 const KARI_ID = 'kari-api';
 const CACHE_TTL = 5 * 60 * 1000;
@@ -188,6 +188,7 @@ function normalizeSubtitles(rawSubs, base = baseUrl()) {
     });
   }
 
+  items.sort(providerOrder);
   let defaultIdx = items.findIndex(item => item.explicitDefault);
   if (defaultIdx < 0) {
     defaultIdx = items.findIndex(item => /^(en|eng|english)\b/i.test(item.code) || /^(en|eng|english)\b/i.test(item.label));
@@ -293,6 +294,7 @@ function qualityTier(source, preferredQuality) {
 const languageTier = (source, preferredQuality) => (source.languageRank < 2 && !fits(source, preferredQuality) ? 2 : source.languageRank);
 // Of equally good ones first what plays without Kari, then what plays through it, last what nobody has looked at
 const byWorth = q => (a, b) =>
+  providerOrder(a, b) ||
   languageTier(a, q) - languageTier(b, q)
   || fits(b, q) - fits(a, q)
   || qualityTier(a, q) - qualityTier(b, q)
@@ -353,6 +355,7 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
       ...(data.startupSnapshot && s === data.sources[0] && s.proxyUrl && { verifiedStart: true }),
       isMP4: s.type === "mp4" || /\.mp4(?:[?#]|$)/i.test(s.url || ""),
       quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
+      resolver: s.resolver,
       label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
       audio: `${audioLabel} ${sourceLang} ${preferredAudio}`.trim(),
       audioLabel,
@@ -376,7 +379,7 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
     isAnime,
     hasSubtitles: collectedSubs.length > 0,
     providerId: KARI_ID
-  }).sort((a, b) => languageTier(a, preferredQuality) - languageTier(b, preferredQuality));
+  }).sort((a, b) => providerOrder(a, b) || languageTier(a, preferredQuality) - languageTier(b, preferredQuality));
 
   const skipTimes = normalizeSkipTimes(data?.skipTimes, 'kari');
 
@@ -469,7 +472,7 @@ async function quickStreams({ mode, tmdbId, imdbId, season, episode, preferredQu
   const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
   const all = (found?.sources || []).filter(s => (s.isM3U8 || s.isMP4) && s.languageRank < 3);
   const verified = all.find(s => s.verifiedStart && s.languageRank < 2);
-  if (verified && !preferredQuality) {
+  if (verified && !preferredQuality && (!providerTier(verified) || all.every(providerTier))) {
     const sources = await withoutKari([verified, ...all.filter(s => s !== verified)]);
     if (sources.length) return { ...found, sources };
   }

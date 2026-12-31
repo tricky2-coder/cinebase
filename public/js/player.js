@@ -335,6 +335,8 @@
       if (!Array.isArray(all) || !all.length) return null;
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
+      const regular = all.filter(s => !providerTier(s));
+      if (regular.length) all = regular;
       const best = Math.min(...all.map(s => languageTier(s, saved)));
       const equal = all.filter(s => languageTier(s, saved) === best);
       // Prefer Kari's proxy (s.url) when available so browsers don't hit WARP/IP or missing-Referer blocks.
@@ -689,7 +691,7 @@
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
       sources.filter(s => s !== primary && s.isM3U8 === primary.isM3U8)
-        .sort((a, b) => languageTier(a, saved) - languageTier(b, saved) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)))
+        .sort((a, b) => providerOrder(a, b) || languageTier(a, saved) - languageTier(b, saved) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)))
         .forEach(pushUrls);
       return [...new Set(urls)];
     }
@@ -864,6 +866,7 @@
 
     function pickBestSubTrack(tracks, savedLang = '') {
       if (!Array.isArray(tracks) || !tracks.length) return null;
+      tracks = [...tracks].sort(providerOrder);
       const wantedRaw = String(savedLang || '').trim().toLowerCase();
       if (wantedRaw) {
         const wantedCode = languageCode(wantedRaw);
@@ -876,13 +879,64 @@
           if (byPart) return byPart;
         }
       }
-      return tracks.find(t => t.default) || tracks[0] || null;
+      const preferred = tracks.find(t => t.default);
+      const code = preferred && languageCode(preferred.code || preferred.lang || preferred.label);
+      return (code && tracks.find(t => languageCode(t.code || t.lang || t.label) === code)) || preferred || tracks[0] || null;
+    }
+
+    // Stage captions beside the current track. A failed request must leave working CC intact.
+    async function prepareCaption(video, track, signal) {
+      const response = await fetch(track.url, { signal });
+      if (!response.ok) throw Error('Caption request failed');
+      const raw = await response.text();
+      signal.throwIfAborted();
+      const vtt = track.type === 'ass' ? window.Artplayer.utils.assToVtt(raw) : srtToVtt(raw);
+      const el = document.createElement('track');
+      el.kind = 'metadata';
+      el.label = track.label;
+      el.src = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+      try {
+        await new Promise((resolve, reject) => {
+          el.onload = resolve;
+          el.onerror = reject;
+          signal.addEventListener('abort', reject, { once: true });
+          video.append(el);
+          el.track.mode = 'hidden';
+        });
+        signal.throwIfAborted();
+        if (!el.track.cues?.length) throw Error('No caption cues');
+        return el;
+      } catch (err) {
+        el.remove();
+        URL.revokeObjectURL(el.src);
+        throw err;
+      } finally {
+        el.onload = el.onerror = null;
+      }
+    }
+
+    function captionChoices(track, tracks) {
+      const code = languageCode(track.code || track.label);
+      if (!code || track.source === 'local') return [track];
+      const seen = new Set([track.url]);
+      const choices = [track];
+      for (const other of [...tracks].sort(providerOrder)) {
+        if (seen.has(other.url) || other.source === 'local' ||
+            languageCode(other.code || other.label) !== code) continue;
+        seen.add(other.url);
+        choices.push(other);
+        if (choices.length === 3) break;
+      }
+      return choices;
     }
 
     function applySubtitleStyleToEl(art, prefs) {
       if (!art) return;
       const delay = Math.max(-5, Math.min(5, Number(prefs?.delay) || 0));
-      try { art.subtitleOffset = delay; } catch {}
+      const track = art.template?.$track;
+      if (track && (track.offset || 0) !== delay && art.duration > 0 && track.track?.cues?.length) {
+        art.subtitleOffset = delay;
+      }
       const el = art.template?.$subtitle;
       if (!el) return;
       el.style.color = prefs?.color || '#ffffff';
@@ -940,7 +994,7 @@
       };
       if (defaultSub && isSafeSubtitleUrl(defaultSub.url)) {
         opts.subtitle = {
-          url: defaultSub.url,
+          url: '', // The CC controller validates the initial track too.
           name: defaultSub.label || defaultSub.lang || 'Subtitles',
           type: detectSubtitleType(defaultSub.url, defaultSub.format || defaultSub.type),
           encoding: 'utf-8',
@@ -1669,7 +1723,7 @@
         };
 
         const subSizeLabel = id => SUB_SIZE_OPTIONS.find(o => o.id === id)?.label || 'Normal';
-        const getAllSubTracks = () => [...apiTracks, ...hlsTracks];
+        const getAllSubTracks = () => [...apiTracks, ...hlsTracks].sort(providerOrder);
 
         const decorateSubLabels = list => {
           const extCounts = new Map();
@@ -1724,7 +1778,19 @@
           return added;
         };
 
+        let pendingCaption = null;
+        let loadedCaption = null;
+        const cancelCaption = () => {
+          pendingCaption?.controller.abort();
+          pendingCaption = null;
+        };
+        // HLS can insert another track ahead of Artplayer's metadata track.
+        Object.defineProperty(art.subtitle, 'textTrack', {
+          configurable: true, get: () => art.template.$track?.track
+        });
+
         const disableSubtitles = ({ persist = true } = {}) => {
+          cancelCaption();
           activeTrack = null;
           if (art.subtitle) art.subtitle.show = false;
           if (art.hls) {
@@ -1740,11 +1806,12 @@
           syncSubButton();
         };
 
-        const selectSubTrack = (track, { persist = true, persistLang = true, silent = false } = {}) => {
+        const selectSubTrack = async (track, { persist = true, persistLang = true, silent = false } = {}) => {
           if (!track) {
             disableSubtitles({ persist });
             return false;
           }
+          cancelCaption();
           if (track.source === 'hls') {
             if (art.subtitle) art.subtitle.show = false;
             if (art.hls) {
@@ -1756,31 +1823,56 @@
             activeTrack = track;
           } else {
             if (!isSafeSubtitleUrl(track.url)) return false;
+            let selected = null;
+            for (const candidate of captionChoices(track, apiTracks)) {
+              if (loadedCaption === candidate && art.template.$track.track.cues?.length) {
+                selected = candidate;
+                break;
+              }
+              const controller = new AbortController();
+              const request = { controller, track: candidate };
+              pendingCaption = request;
+              const timer = setTimeout(() => controller.abort(), 4000);
+              let el;
+              try {
+                el = await prepareCaption(art.video, candidate, controller.signal);
+              } catch {
+                if (pendingCaption !== request || art.isDestroy) return false;
+                continue;
+              } finally {
+                clearTimeout(timer);
+              }
+              if (pendingCaption !== request || art.isDestroy) {
+                el.remove();
+                URL.revokeObjectURL(el.src);
+                return false;
+              }
+              const old = art.template.$track;
+              art.events.remove(art.subtitle.destroyEvent);
+              old.remove();
+              if (loadedCaption) URL.revokeObjectURL(old.src);
+              art.template.$track = el;
+              art.subtitle.destroyEvent = art.proxy(el.track, 'cuechange', () => art.subtitle.update());
+              loadedCaption = selected = candidate;
+              break;
+            }
+            pendingCaption = null;
+            if (!selected) {
+              if (art.notice) art.notice.show = 'Captions unavailable. Try another track.';
+              redrawIfOpen();
+              return false;
+            }
             if (art.hls) {
               try {
                 art.hls.subtitleDisplay = false;
                 art.hls.subtitleTrack = -1;
               } catch {}
             }
-            activeTrack = track;
-            if (art.subtitle) {
-              const subType = detectSubtitleType(track.url, track.type);
-              const curUrl = art.option?.subtitle?.url || '';
-              if (art.option?.subtitle) {
-                art.option.subtitle.name = track.label;
-                art.option.subtitle.escape = true;
-              }
-              if (curUrl !== track.url) {
-                Promise.resolve(art.subtitle.switch(track.url, { name: track.label, type: subType, escape: true }))
-                  .then(() => {
-                    if (art.isDestroy || activeTrack !== track) return;
-                    art.subtitle.show = true;
-                    applySubtitleStyle();
-                  })
-                  .catch(() => {});
-              }
-              art.subtitle.show = true;
-            }
+            track = activeTrack = selected;
+            art.option.subtitle.escape = true;
+            art.option.subtitle.name = track.label;
+            art.subtitle.show = true;
+            art.subtitle.update();
           }
           if (persist) {
             subPrefs.enabled = '1';
@@ -1791,7 +1883,7 @@
             }
           }
           applySubtitleStyle();
-          syncSubButton();
+          redrawIfOpen();
           if (!silent && art.notice) art.notice.show = `Subtitles: ${track.label}`;
           return true;
         };
@@ -1819,7 +1911,7 @@
           if (activeTrack?.source === 'hls' && !hlsTracks.some(t => t.id === activeTrack.id)) {
             activeTrack = null;
           }
-          if (!activeTrack && subPrefs.enabled !== '0' && hlsTracks.length) {
+          if (!pendingCaption && !activeTrack && subPrefs.enabled !== '0' && hlsTracks.length) {
             const best = pickBestSubTrack(hlsTracks, subPrefs.lang);
             if (best) selectSubTrack(best, { persist: false, silent: true });
           } else if (activeTrack?.source === 'hls' && hls) {
@@ -1897,9 +1989,8 @@
               const added = mergeExternalSubtitles(result.list, 'online');
               const pool = added.length ? added : apiTracks.filter(t => t.source === 'online');
               const best = pickBestSubTrack(pool.length ? pool : getAllSubTracks(), code);
-              if (best) selectSubTrack(best, { persist: true, silent: true });
-              onlineStatus = 'Subtitles loaded';
-              if (art.notice) art.notice.show = 'Subtitles loaded';
+              const ok = best && await selectSubTrack(best, { persist: true });
+              onlineStatus = ok ? 'Subtitles loaded' : '';
             } else if (result.configured === false) {
               onlineStatus = "Online subtitle search isn't set up right now";
               if (art.notice) art.notice.show = onlineStatus;
@@ -1947,8 +2038,8 @@
               type: 'vtt'
             };
             apiTracks.push(entry);
-            selectSubTrack(entry, { persist: true, persistLang: false, silent: false });
-            onlineStatus = 'Subtitles loaded';
+            const ok = await selectSubTrack(entry, { persist: true, persistLang: false, silent: false });
+            onlineStatus = ok ? 'Subtitles loaded' : '';
             redrawIfOpen();
           } catch {
             if (art.notice) art.notice.show = 'Could not load subtitle file';
@@ -1960,18 +2051,7 @@
         if (subPrefs.enabled === '0') {
           disableSubtitles({ persist: false });
         } else if (apiTracks.length) {
-          const curUrl = art.option?.subtitle?.url || '';
-          const matched = pickBestSubTrack(apiTracks, subPrefs.lang) || apiTracks.find(t => t.url === curUrl) || apiTracks[0];
-          if (matched) {
-            if (matched.url === curUrl) {
-              activeTrack = matched;
-              if (art.subtitle) art.subtitle.show = true;
-              applySubtitleStyle();
-              syncSubButton();
-            } else {
-              selectSubTrack(matched, { persist: false, silent: true });
-            }
-          }
+          selectSubTrack(pickBestSubTrack(apiTracks, subPrefs.lang), { persist: false, silent: true });
         }
         applySubtitleStyle();
         if (art.hls) syncHlsSubTracks(art.hls);
@@ -2167,7 +2247,7 @@
             const decorated = decorateSubLabels(getAllSubTracks());
             for (const { track, displayLabel } of decorated) {
               const isAct = Boolean(activeTrack && activeTrack.key === track.key);
-              trackList.append(mkRow(displayLabel, isAct ? '✓' : '', () => {
+              trackList.append(mkRow(displayLabel, isAct ? '✓' : pendingCaption?.track === track ? 'Loading...' : '', () => {
                 selectSubTrack(track, { persist: true, persistLang: track.source !== 'local' });
                 draw();
               }, '', isAct));
@@ -2629,6 +2709,8 @@
           }
         });
         art.on('destroy', () => {
+          cancelCaption();
+          if (loadedCaption) URL.revokeObjectURL(art.template.$track.src);
           clearTimeout(sleepTimerId);
           if (onlineAbort) try { onlineAbort.abort(); } catch {}
           subFileInput.removeEventListener('change', onSubFileChange);
@@ -2747,7 +2829,7 @@
       const best = rated.filter(x => x.s > 0);
       return (best.length ? best : rated.slice(0, 1)).map(x => x.r);
     }
-    const { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
+    const { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
     const AUDIO_KEY = `cinebase.audio.${cfg.key}`; // the language chosen for this title, if any
     const chosenLanguage = () => { try { return localStorage.getItem(AUDIO_KEY) || ''; } catch { return ''; } };
     // Can a stream be played in this language? With several, only if they are tracks: then Kari says which one it starts in.
@@ -2838,11 +2920,13 @@
             isMP4: s.type === 'mp4' || /\.mp4(?:[?#]|$)/i.test(s.url || ''),
             isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
             quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
+            resolver: s.resolver,
             label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
             // anime has its own choice: sub or dub
             marks: isAnime ? null : { preferredAudio: s.preferredAudio, language: s.language, audioLabel: s.audioLabel, audio: s.audio }
           };
         });
+      subtitles.sort(providerOrder);
       let defaultIdx = subtitles.findIndex(s => s.default);
       if (defaultIdx === -1) defaultIdx = subtitles.findIndex(s => s.code === 'en' || /\beng(lish)?\b/i.test(s.label));
       subtitles.forEach((s, i) => { s.default = i === defaultIdx; });
@@ -3195,6 +3279,7 @@
       }
       const say = text => { if (art && !signal.aborted) art.notice.show = text; };
       const byPref = (a, b) => {
+        if (providerOrder(a, b)) return providerOrder(a, b);
         const savedH = parseQualityHeight(savedQuality());
         if (savedH > 0) {
           const ea = heightOf(a) === savedH ? 1 : 0;
@@ -3233,7 +3318,7 @@
           if (!matches.length) return null;
           return { ...data, sources: matches, preferredStart: matches[0] };
         }
-        const verifiedStart = data.sources.find(s => s.plays && alive(s) && rankOf(s) < (chosenLanguage() ? 1 : 3));
+        const verifiedStart = data.sources.find(s => s.plays && (!providerTier(s) || !data.sources.some(x => alive(x) && !providerTier(x) && rankOf(x) < 3)) && alive(s) && rankOf(s) < (chosenLanguage() ? 1 : 3));
         if (verifiedStart && (!parseQualityHeight(savedQuality()) || heightOf(verifiedStart) === parseQualityHeight(savedQuality()))) {
           return { ...data, sources: [verifiedStart, ...data.sources.filter(s => s !== verifiedStart && alive(s) && rankOf(s) <= rankOf(verifiedStart))], verifiedStart };
         }
@@ -3265,7 +3350,7 @@
       // But when the viewer has chosen a language, nothing else will.
       async function others(data) {
         const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3)
-          .sort((a, b) => (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
+          .sort((a, b) => providerOrder(a, b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
           .slice(0, 6));
         const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
         const best = Math.min(...good.map(rankOf));
@@ -3371,7 +3456,7 @@
         hideMediaMsg();
 
         const preferred = data.verifiedStart || data.preferredStart;
-        const primary = sources.includes(preferred) ? preferred : pickPreferredSource(sources);
+        const primary = sources.includes(preferred) && !sources.some(s => providerOrder(s, preferred) < 0) ? preferred : pickPreferredSource(sources);
         candidateUrls.splice(0, Infinity, ...buildCandidateUrls(sources, primary));
         if (!candidateUrls.length) throw new Error(USED_UP); // or the player would take primary.url, through Kari
         recordSubtitles(data.subtitles);
@@ -3471,7 +3556,7 @@
         const extraSubs = streams.flatMap(s => (Array.isArray(s.subtitles) ? s.subtitles : []));
         if (extraSubs.length) recordSubtitles(extraSubs);
         else if (allSubtitles.length) subCtrl?.mergeSubtitles(allSubtitles);
-        const others = streams.filter(s => s !== now).sort((a, b) => rankOf(a) - rankOf(b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)));
+        const others = streams.filter(s => s !== now).sort((a, b) => providerOrder(a, b) || rankOf(a) - rankOf(b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)));
         const best = pickBySize(others, savedQuality());
         if (!best || !art) {
           undo?.();

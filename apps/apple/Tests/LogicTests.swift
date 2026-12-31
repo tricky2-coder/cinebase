@@ -211,5 +211,13 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(show.allStreams(2, 5)?.query["all"], "1"); XCTAssertEqual(show.allStreams(2, 5)?.query["tmdbId"], "7")
         let q = show.streams(2, 5, dub: false); XCTAssertEqual(q.path, "streams/media"); XCTAssertEqual(q.query, ["title": "X", "type": "Series", "year": "2011", "tmdbId": "7", "season": "2", "episode": "5"])
     }
+    /// Vidy stays black when it is not told where it is shown, and others refuse to play in a sandbox
+    @MainActor func testWebPlayersAreAllowedToPlay() throws {
+        for address in ["https://www.vidy.st/movie/603", "https://vidlink.pro/movie/603", "https://vidfast.pro/movie/603"] {
+            let page = WebPlayer.page(try XCTUnwrap(URL(string: address)))
+            XCTAssertTrue(page.contains(#"referrerpolicy="origin""#), address); XCTAssertFalse(page.contains("sandbox="), address)
+        }
+        XCTAssertTrue(WebPlayer.page(try XCTUnwrap(URL(string: "https://embed.pstream.cfd/movie/603"))).contains(#"referrerpolicy="strict-origin""#))
+    }
     func testPlainText() { XCTAssertEqual(PersonPage.plain("<p>One &amp; two</p><ul><li>Three</li></ul>"), "One & two\n\n• Three") }
 }

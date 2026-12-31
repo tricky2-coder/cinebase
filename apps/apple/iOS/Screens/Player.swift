@@ -585,15 +585,15 @@ struct WebPlayer: UIViewRepresentable {
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
         let host = url.host()?.lowercased() ?? ""
-        let isVidy = host == "vidy.st" || host.hasSuffix(".vidy.st")
         let isPStream = host == "embed.pstream.cfd"
         let isYouTube = host == "youtube-nocookie.com" || host.hasSuffix(".youtube-nocookie.com")
-        let referrer = isPStream ? "strict-origin" : (isYouTube ? "strict-origin-when-cross-origin" : "no-referrer")
-        let sandbox = isVidy ? "" : " sandbox=\"allow-scripts allow-same-origin allow-forms allow-presentation\""
+        // Without knowing where it is shown, Vidy stays black
+        let referrer = isPStream ? "strict-origin" : (isYouTube ? "strict-origin-when-cross-origin" : "origin")
+        // No sandbox: VidRock, VidLink and VidFast refuse to play in one. The delegates below stop pop-ups and redirects
         return """
         <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
         <style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#000;overflow:hidden}</style>
-        <iframe id="p" src="\(src)" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="\(referrer)"\(sandbox)></iframe>
+        <iframe id="p" src="\(src)" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="\(referrer)"></iframe>
         <script>
         addEventListener('message', e => {
           if (e.source !== document.getElementById('p').contentWindow) return;

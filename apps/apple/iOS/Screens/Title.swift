@@ -64,7 +64,10 @@ struct TitleView: View {
     private func getReady() async {
         guard preferences.player != .web, let p = page.value else { return }
         let at = p.place(progress)
-        await Ahead.shared.getReady(p.streams(at.season, at.episode, dub: preferences.dub), p.allStreams(at.season, at.episode))
+        // Exactly what the player will ask, or it could not use the answer
+        let quality = PlayerModel.savedQuality, sound = Sound.chosen(p.card.href)
+        await Ahead.shared.getReady(p.streams(at.season, at.episode, dub: preferences.dub, quality: quality, audioLang: sound),
+                                    p.allStreams(at.season, at.episode, dub: preferences.dub, quality: quality, audioLang: sound))
     }
 
     private func loadState() async {

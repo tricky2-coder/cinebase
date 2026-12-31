@@ -234,3 +234,14 @@ On the real iPad: listen to a film, picture in picture, AirPlay. AirPlay with st
 - An invite link opens the website. It opens the app only as `cinebase://` or when the code is pasted, because links that open an app need a paid Apple developer account.
 - Without a paid account an installed app has to be renewed every 7 days.
 - The app files (`.github/workflows/apple-files.yml`): `CineBase-ipad.ipa` for a real iPhone or iPad, not signed; `CineBase-browser.zip` for simulators in the browser.
+
+## Fixes after trying the new player menus (31 December 2026)
+
+Found in `e1f50d6` and `abf6506`, in the simulators and on the owner's iPad Pro:
+
+- **Web players:** with `no-referrer` Vidy, the first one, stays black, and VidRock, VidLink and VidFast say "Sandbox Not Allowed" in a sandbox. So the frame says where it is shown (`origin`) and has no sandbox. The ad blocker stays; pop-ups and redirects are stopped by the web view's delegates. `testWebPlayersAreAllowedToPlay` watches over it.
+- **Another size changed the language:** 720p took the first 720p link, whatever its language. Links known to be in another language are left out now.
+- **Links fetched ahead were not used** once a size or a language had been chosen, because the page asked without them and the player with them. Both ask the same now.
+- **"Try all sources" with nothing found** ended the film. It goes on as it was.
+
+Tried on the iPad with The Matrix: Vidy, VidRock, VidFast and P-Stream play. VidLink plays in the simulator but not on the iPad, and didn't there before these changes either. Web players don't start on an iPad when the app's server is a computer in the same network (`http://….local`), only with a real `https` address.

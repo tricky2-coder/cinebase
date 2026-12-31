@@ -35,6 +35,13 @@ final class PlayerModel {
         var id: String { code }
     }
     private static let qualityKey = "preferredQuality"
+    /// The size somebody chose by hand, for every film. Nil for "Auto"
+    static var savedQuality: String? {
+        let q = UserDefaults.standard.string(forKey: qualityKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return q?.isEmpty == false && q?.lowercased() != "auto" ? q : nil
+    }
+    /// What was playing before all sources were asked, to go on with when they have nothing
+    private struct Before { let links: [Link], link: Link, foundAt: Date, subtitles: [Streams.Subtitle], subtitle: Streams.Subtitle? }
 
     private(set) var phase = Phase.finding
     private(set) var page: TitlePage?
@@ -108,8 +115,7 @@ final class PlayerModel {
     init(_ request: PlayRequest, preferences: Preferences, session: Session) {
         self.request = request; self.preferences = preferences; self.session = session
         page = request.title
-        let savedQuality = UserDefaults.standard.string(forKey: Self.qualityKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        preferredQuality = (savedQuality?.isEmpty == false && savedQuality?.lowercased() != "auto") ? savedQuality : nil
+        preferredQuality = Self.savedQuality
         #if DEBUG
         if Frames.isOn { player.isMuted = true } // a real iPad may lie next to somebody who sleeps
         #endif
@@ -192,8 +198,9 @@ final class PlayerModel {
         work?.cancel()
         player.pause()
         let at = position
+        let before = phase == .app ? link.map { Before(links: links, link: $0, foundAt: foundAt, subtitles: subtitles, subtitle: subtitle) } : nil
         webOption = nil
-        work = Task { await find(from: at, inApp: true, again: true, all: true) }
+        work = Task { await find(from: at, inApp: true, again: true, all: true, before: before) }
     }
     var isDub: Bool { preferences.dub }
     /// Switch anime between Sub and Dub in place
@@ -217,7 +224,7 @@ final class PlayerModel {
     // MARK: Finding a stream
 
     /// inApp: somebody asked for the app's own player
-    private func find(from start: Double, inApp: Bool = false, again: Bool = false, all: Bool = false) async {
+    private func find(from start: Double, inApp: Bool = false, again: Bool = false, all: Bool = false, before: Before? = nil) async {
         phase = .finding
         further?.cancel(); subtitleSearchTask?.cancel(); subtitleSearchTask = nil; subtitleSearchID = nil; isFindingSubtitles = false; subtitleStatus = nil
         isReadyInApp = false; switching = nil; asksAll = all; foundAt = .distantPast; fromAll = all; spare = nil; renewedAt = .distantPast
@@ -242,7 +249,12 @@ final class PlayerModel {
         } catch { why = error }
         if Task.isCancelled { return }
         let wantedAudio = page.flatMap { Sound.chosen($0.card.href) }
-        guard !fromAll, let everybody = page?.allStreams(season, episode, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio), (why as? APIError)?.noNetwork != true else { asksAll = false; fallBack(why); return }
+        guard !fromAll, let everybody = page?.allStreams(season, episode, dub: preferences.dub, quality: preferredQuality, audioLang: wantedAudio), (why as? APIError)?.noNetwork != true else {
+            asksAll = false
+            if let before, await goBack(to: before) { return }
+            if !Task.isCancelled { fallBack(why) }
+            return
+        }
         #if os(tvOS)
         _ = everybody
         #else
@@ -377,6 +389,15 @@ final class PlayerModel {
         let code = languageCode(preferred) ?? languageCode(rawLang) ?? languageCode(rawLabel)
         let display = rawLabel ?? rawLang ?? preferred
         return (code, rawLabel, preferred, display)
+    }
+
+    /// All sources had nothing that plays: the film goes on as it was
+    private func goBack(to b: Before) async -> Bool {
+        links = b.links; foundAt = b.foundAt; subtitles = b.subtitles; fromAll = false
+        guard await open(b.link, until: .now + 15) else { return false }
+        if subtitle != b.subtitle { choose(b.subtitle) }
+        session?.toast = .init(text: "The other sources have nothing for this right now.")
+        return true
     }
 
     private func openOne(of some: some Sequence<Link>, until end: Date, again: Bool = false) async -> Bool {
@@ -620,6 +641,13 @@ final class PlayerModel {
         Task { if let new = try? await Ahead.shared.ask(q, again: true), old == foundAt { spare = new } }
     }
 
+    /// Another size must not change what is heard: links known to be in another language are left out, and those known to be
+    /// in this one come first
+    private func inSameLanguage(_ some: [Link], as now: Link? = nil) -> [Link] {
+        let codes = Set([track?.code, (now ?? link)?.audioCode].compactMap(\.self))
+        guard !codes.isEmpty else { return some }
+        return some.filter { $0.audioCode.map(codes.contains) == true } + some.filter { $0.audioCode == nil }
+    }
     private static func qualityRank(_ q: String) -> Int {
         switch q.lowercased() {
         case "4k", "uhd": return 2160
@@ -656,7 +684,7 @@ final class PlayerModel {
             let current = player.currentTime().seconds
             if current.isFinite, current > 1 { position = current }
             let before = link
-            let best = Self.orderedForAuto(links)
+            let best = Self.orderedForAuto(inSameLanguage(links))
             if previousPreferred == nil || (best.first != nil && best.first != link && Set(links.compactMap(\.quality)).count > 1) {
                 guard let top = best.first, top != link else { return }
                 runs = player.timeControlStatus != .paused
@@ -677,7 +705,7 @@ final class PlayerModel {
             work = Task {
                 let refetched = (try? await streams(again: true)) != nil
                 if Task.isCancelled { return }
-                let candidates = Self.orderedForAuto(links)
+                let candidates = Self.orderedForAuto(inSameLanguage(links, as: before))
                 if refetched, let top = candidates.first, top != before {
                     if await openOne(of: candidates.prefix(4), until: .now + 20, again: true) { return }
                     if Task.isCancelled { return }
@@ -694,7 +722,7 @@ final class PlayerModel {
         if current.isFinite, current > 1 { position = current }
         let before = link
         let previousPreferred = preferredQuality
-        let wanted = links.filter { $0.quality == quality }
+        let wanted = inSameLanguage(links.filter { $0.quality == quality })
         guard !wanted.isEmpty else {
             session?.toast = .init(text: "There is no working link in \(quality) right now.")
             return

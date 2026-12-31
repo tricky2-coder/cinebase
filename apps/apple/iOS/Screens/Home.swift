@@ -49,7 +49,7 @@ private extension HomeView {
         try? await Task.sleep(for: .seconds(2))
         guard !Task.isCancelled, let p: TitlePage = try? await API.shared.get(path) else { return }
         let e = w.episode ?? 1
-        await Ahead.shared.getReady(p.streams(p.season(ofEpisode: e, given: w.season ?? 1), e, dub: preferences.dub), nil)
+        await Ahead.shared.getReady(p.streams(p.season(ofEpisode: e, given: w.season ?? 1), e, dub: preferences.dub, quality: PlayerModel.savedQuality, audioLang: Sound.chosen(p.card.href)), nil)
     }
 }
 

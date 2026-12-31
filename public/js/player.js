@@ -226,6 +226,12 @@
         syncAutoNext();
       });
     }
+    // The same switch in Settings (public/js/prefs.js), also from another tab
+    window.cbPrefs?.onChange(name => {
+      if (name !== 'autoNext' && name !== '*') return;
+      autoNext = window.cbPrefs.get('autoNext');
+      syncAutoNext();
+    });
 
     const state = { s: 1, e: 1 };
     let pendingNav = null; // { s, e, deadline } to guard against stale messages during episode change
@@ -274,6 +280,7 @@
     const resumeAt = () => {
       const together = partyPlayer.startAt?.();
       if (together != null) return together > 1 ? Math.floor(together) : null;
+      if (window.cbPrefs?.get('resumeEnabled') === false) return null; // Settings → Playback: always from the start
       try {
         const key = posKey();
         const p = JSON.parse(localStorage.getItem(key) || 'null');
@@ -313,6 +320,7 @@
     const serverPicks = window.cbServerPicks || null;
     try { serverPicks?.setServerStats(JSON.parse(player.dataset.serverStats || '{}')); } catch {}
     function readPref(key) { try { return localStorage.getItem(key) || ''; } catch { return ''; } }
+    let startVolumeSet = false; // Settings' volume applies to the first video of a page, not to every episode
     // With no server chosen for this title: the default from Settings, else Kari (Auto), unless Kari is known not to
     // work right now and Settings lets the player pick: then the best server there is.
     function firstServer(sel, preferred, auto) {
@@ -875,7 +883,11 @@
     }
 
     function readSubPrefs() {
-      let enabled = null, lang = '', size = 'normal', color = '#ffffff', bg = 'shadow', delay = 0;
+      let enabled = null, lang = '', size = 'normal', color = '#ffffff', bg = 'shadow', delay = 0, bottomPct = 8;
+      try {
+        const rawBottom = Number(localStorage.getItem('cinebase.sub.bottomPct')); // Settings → Subtitles
+        if (rawBottom >= 4 && rawBottom <= 20) bottomPct = Math.round(rawBottom);
+      } catch {}
       try {
         const rawEnabled = localStorage.getItem(SUB_ENABLED_KEY);
         if (rawEnabled === '0' || rawEnabled === '1') enabled = rawEnabled;
@@ -889,7 +901,7 @@
         const rawDelay = Number(localStorage.getItem(SUB_DELAY_KEY));
         if (Number.isFinite(rawDelay)) delay = Math.max(-5, Math.min(5, Math.round(rawDelay * 10) / 10));
       } catch {}
-      return { enabled, lang, size, color, bg, delay };
+      return { enabled, lang, size, color, bg, delay, bottomPct };
     }
 
     function saveSubPref(key, value) {
@@ -1023,8 +1035,9 @@
       const box = art.template?.$player;
       el.style.color = prefs?.color || '#ffffff';
       el.style.fontSize = getSubFontSize(prefs?.size || 'normal', box);
-      // Sit captions about 8% up the frame, as Netflix does, instead of hugging the bottom edge.
-      el.style.setProperty('--art-subtitle-bottom', `${Math.round(Math.max(15, subtitleFrameHeight(box) * 0.08))}px`);
+      // Sit captions about 8% up the frame, as Netflix does, instead of hugging the bottom edge (Settings can move it).
+      const lift = (Number(prefs?.bottomPct) || 8) / 100;
+      el.style.setProperty('--art-subtitle-bottom', `${Math.round(Math.max(15, subtitleFrameHeight(box) * lift))}px`);
       el.style.textShadow = '';
       el.style.background = '';
       el.style.padding = '';
@@ -1117,6 +1130,15 @@
 
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film, sources = [], candidateUrls = null, currentSource = null, initialSubtitles = [], subtitleQuery = null, onSubtitleController = null } = {}) {
       guardCueLists(art.subtitle);
+      // Settings → Player: the speed every video starts at, and the volume a page starts at when one was chosen
+      art.on('ready', () => {
+        const P = window.cbPrefs;
+        if (!P) return;
+        const rate = P.get('playbackRate');
+        if (rate !== 1) art.playbackRate = rate;
+        if (!startVolumeSet && readPref('cinebase.volume')) art.volume = P.get('volume') / 100;
+        startVolumeSet = true;
+      });
       let activeAnimeSource = currentSource || sources[0] || null;
       for (const [name, event] of [['play', 'play'], ['pause', 'pause'], ['seeked', 'seeked'], ['timeupdate', 'time'], ['ended', 'ended']]) {
         art.on(`video:${name}`, () => tellParty(event, art.currentTime, art.duration));
@@ -1168,7 +1190,7 @@
       // Mobile fix: Artplayer v5 leaves controls.isHover=true and .art-hover stuck after
       // synthetic mouse events from touch taps, and video:resize / video:seeked re-show
       // controls/mask while playing — causing fullscreen controls to stay stuck on screen.
-      const CONTROL_HIDE_MS = 3000;
+      const CONTROL_HIDE_MS = window.cbPrefs?.get('controlsHideMs') || 3000; // Settings → Player
       const isTouchUI = () => Boolean(window.matchMedia?.('(hover: none), (pointer: coarse)').matches);
       let hideTimer = null;
       let hoverClearTimer = null;
@@ -1192,7 +1214,8 @@
           art.controls?.show &&
           !art.setting?.show &&
           !art.isInput &&
-          !art.isLock
+          !art.isLock &&
+          !art.template?.$player?.classList.contains('cb-pop-open') // a skin's menu is open (player-skins.js)
         );
       }
 
@@ -1276,6 +1299,7 @@
       const AUTO_SKIP_KEY = 'cinebase.autoSkip';
       let autoSkip = false;
       try { autoSkip = localStorage.getItem(AUTO_SKIP_KEY) === 'true'; } catch {}
+      window.cbPrefs?.onChange(name => { if (!art.isDestroy && (name === 'autoSkip' || name === '*')) autoSkip = window.cbPrefs.get('autoSkip'); });
       let skipMarkers = Array.isArray(initialSkipTimes)
         ? initialSkipTimes
           .filter(validMarker)
@@ -1500,7 +1524,7 @@
         let lastTapTime = 0;
         let lastTapSide = '';
         const onDoubleTapSeek = (ev) => {
-          if (!isTouchUI() || art.isLock || art.setting?.show) return;
+          if (!isTouchUI() || art.isLock || art.setting?.show || window.cbPrefs?.get('doubleTapSeek') === false) return;
           if (ev.target.closest?.('.art-bottom, .cb-skip-btn, .art-settings, .cb-art-back')) return;
           const touch = ev.changedTouches?.[0];
           if (!touch) return;
@@ -1837,6 +1861,12 @@
         };
 
         const applySubtitleStyle = () => applySubtitleStyleToEl(art, subPrefs);
+        // Settings → Subtitles changes the look of an open player at once, also from another tab
+        window.cbPrefs?.onChange(name => {
+          if (art.isDestroy || !(name === '*' || /^sub(Size|Color|Bg|Delay|BottomPct)$/.test(name))) return;
+          Object.assign(subPrefs, readSubPrefs(), { enabled: subPrefs.enabled, lang: subPrefs.lang });
+          applySubtitleStyle();
+        });
 
         // Caption size follows the player, so refit it on resize, rotation and fullscreen.
         if (typeof ResizeObserver === 'function' && art.template?.$player) {
@@ -3039,7 +3069,8 @@
     }
     const { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
     const AUDIO_KEY = `cinebase.audio.${cfg.key}`; // the language chosen for this title, if any
-    const chosenLanguage = () => { try { return localStorage.getItem(AUDIO_KEY) || ''; } catch { return ''; } };
+    // The language chosen for this title, else the one chosen in Settings → Playback for all of them
+    const chosenLanguage = () => { try { return localStorage.getItem(AUDIO_KEY) || localStorage.getItem('cinebase.preferredAudioLang') || ''; } catch { return ''; } };
     // Can a stream be played in this language? With several, only if they are tracks: then Kari says which one it starts in.
     const reaches = (s, code) => {
       const list = languagesOf(s.marks);

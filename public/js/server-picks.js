@@ -50,11 +50,13 @@
   }
   const reset = () => { try { localStorage.removeItem(KEY); } catch {} };
 
-  const on = (key, fallback = 'true') => pref(key, fallback) !== 'false';
+  // Settings → Servers (public/js/prefs.js)
+  const P = window.cbPrefs;
+  const on = (name, key, fallback) => (P ? P.get(name) : pref(key, String(fallback)) !== 'false');
   const prefs = {
-    autoPick: () => on('cinebase.serverAutoPick'),
-    autoFallback: () => on('cinebase.serverAutoFallback'),
-    hideNotWorking: () => pref('cinebase.hideNotWorkingServers', 'false') === 'true'
+    autoPick: () => on('serverAutoPick', 'cinebase.serverAutoPick', true),
+    autoFallback: () => on('serverAutoFallback', 'cinebase.serverAutoFallback', true),
+    hideNotWorking: () => (P ? P.get('hideNotWorkingServers') : pref('cinebase.hideNotWorkingServers', 'false') === 'true')
   };
 
   const GROUPS = T.TIERS;

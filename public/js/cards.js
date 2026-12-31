@@ -8,7 +8,7 @@
   // TMDB pictures come in fixed widths: a pop-up about 380px wide needs w780 (w300 on Data Saver), never w1280
   const sized = url => (url || '').replace(/\/t\/p\/(w1280|original)\//, `/t/p/${saveData ? 'w300' : 'w780'}/`);
   // Settings → Display can turn the hover pop-ups off on this device
-  const previewsOff = () => { try { return localStorage.getItem('cinebase.hoverPreviews') === 'false'; } catch { return false; } };
+  const previewsOff = () => window.cbPrefs ? !window.cbPrefs.get('hoverPreviews') : false;
   // A pop-up opens over the row, so it must never cover the row's scroll arrows: it stays 12px clear of each
   // arrow that is showing, and narrows if it has to. Returns where it may go, in zoomed page pixels.
   const ARROW_GAP = 12;

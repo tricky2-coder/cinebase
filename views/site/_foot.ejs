@@ -29,6 +29,10 @@
 <script src="/js/cinejoy.js?v=<%= v %>"></script>
 <script src="/js/pages.js?v=<%= v %>"></script>
 <script src="/js/party.js?v=<%= v %>"></script>
+<% if (path === '/settings') { %>
+<script src="/js/server-tiers.js?v=<%= v %>"></script>
+<script src="/js/settings-prefs.js?v=<%= v %>"></script>
+<% } %>
 <% if (['/movies', '/series', '/search', '/calendar'].includes(path)) { %>
 <script src="/js/browse.js?v=<%= v %>"></script>
 <% } %>

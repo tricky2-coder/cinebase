@@ -14,6 +14,7 @@ const kariData = require('../services/kari-data');
 const party = require('../services/party');
 const search = require('../services/search');
 const ranking = require('../services/server-ranking');
+const tiersCatalog = require('../public/js/server-tiers').BASELINE;
 const { createProxyHandler } = require('../services/hls-proxy');
 const { rateLimit } = require('express-rate-limit');
 const { accountOrIp } = require('../middleware/rate-limits');
@@ -64,7 +65,11 @@ const pageParam = (v, max = 500) => Math.min(Math.max(1, parseInt(v, 10) || 1), 
 
 // SETTINGS — Cinejoy-style Appearance & Themes page
 router.get('/settings', (req, res) => {
-  res.render('site/settings', { title: 'Settings' });
+  // Choices for Settings → Servers: the same servers the player offers, named as in public/js/server-tiers.js
+  const name = id => tiersCatalog[id]?.name || id;
+  const serverChoices = [['artplayer', 'Kari (Auto)'], ...vidsrc.domains().map(d => [d, name(d)])];
+  const animeServerChoices = [['auto', 'Kari (Auto)'], ['vidy', 'Vidy'], ['pstream', 'P-Stream'], ...(req.app.locals.animeServers || []).filter(s => s.id !== 'pstream').map(s => [s.id, s.label])];
+  res.render('site/settings', { title: 'Settings', serverChoices, animeServerChoices, spoilersKey: `cinebase.spoilers.${req.session.activeProfileId || 0}` });
 });
 
 // Christmas look for the whole site: admins only

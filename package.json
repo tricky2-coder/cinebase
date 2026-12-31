@@ -8,7 +8,7 @@
     "dev": "node --env-file-if-exists=.env --watch --disable-warning=ExperimentalWarning server.js",
     "test": "node scripts/verify-prod.js",
     "test:api": "node --env-file-if-exists=.env scripts/verify-api-v1.js",
-    "test:unit": "node --disable-warning=ExperimentalWarning --test scripts/playback.test.js scripts/recommend.test.js scripts/profile-privacy.test.js scripts/server-tiers.test.js",
+    "test:unit": "node --disable-warning=ExperimentalWarning --test scripts/playback.test.js scripts/recommend.test.js scripts/profile-privacy.test.js scripts/server-tiers.test.js scripts/settings-prefs.test.js",
     "import:omdb": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/import-omdb.js"
   },
   "keywords": [

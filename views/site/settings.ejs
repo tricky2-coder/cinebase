@@ -11,10 +11,85 @@
     </div>
   </section>
 
+  <%# Everything below with data-pref is wired by public/js/settings-prefs.js through public/js/prefs.js %>
+  <% const sw = (name, label, note) => `<label class="pref"><span><b>${label}</b><small>${note}</small></span><span class="s-ad-switch"><input type="checkbox" data-pref="${name}"><span class="s-ad-slider"></span></span></label>`;
+     const seg = (name, label, note, opts) => `<div class="pref pref-seg"><span><b>${label}</b><small>${note}</small></span><div class="seg" role="group" aria-label="${label}" data-pref="${name}">${opts.map(([v, t]) => `<button type="button" class="seg-b" data-value="${v}" aria-pressed="false">${t}</button>`).join('')}</div></div>`;
+     const slider = (name, label, note) => `<div class="pref pref-seg pref-range"><label for="pref-${name}"><b>${label}</b><small>${note}</small></label><span class="range-ctl"><input type="range" id="pref-${name}" data-pref="${name}"><output data-pref-out="${name}" for="pref-${name}"></output></span></div>`;
+     const esc = x => String(x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+     const choose = (name, label, note, opts) => `<div class="pref pref-seg"><label for="pref-${name}"><b>${label}</b><small>${note}</small></label><span class="select-ctl"><select id="pref-${name}" data-pref="${name}">${opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('')}</select></span></div>`;
+     const langs = [['en', 'English'], ['hi', 'Hindi'], ['ja', 'Japanese'], ['es', 'Spanish'], ['fr', 'French'], ['ko', 'Korean'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['ar', 'Arabic'], ['ta', 'Tamil'], ['te', 'Telugu'], ['zh', 'Chinese']]; %>
+
+  <section class="panel" id="player-look">
+    <h2>Player</h2>
+    <p>How the player looks and answers to keys and taps on this device. An open player changes at once.</p>
+    <div class="pref pref-seg pref-col">
+      <span><b>Player style</b><small>Netflix and Apple TV restyle our own player (Kari (Auto)). The other servers keep their own controls, so there only the bar above the video changes.</small></span>
+      <div class="ps-cards" role="radiogroup" aria-label="Player style" data-pref="playerStyle">
+        <% [['original', 'Original', 'Gold accents and settings cards'], ['netflix', 'Netflix', 'Black, a red bar, bare white icons'], ['apple', 'Apple TV', 'Frosted glass, title at the bottom left']].forEach(([v, t, d]) => { %>
+        <button type="button" class="ps-card" role="radio" data-value="<%= v %>" aria-checked="false">
+          <span class="ps-mini ps-mini-<%= v %>" aria-hidden="true"><i class="ps-title"></i><i class="ps-bar"><i></i></i><i class="ps-btns"><i></i><i></i><i></i></i></span>
+          <b><%= t %></b><small><%= d %></small>
+        </button>
+        <% }) %>
+      </div>
+    </div>
+    <%- seg('seekStep', 'Seek step', 'How far the left and right arrow keys jump.', [[5, '5s'], [10, '10s'], [15, '15s'], [30, '30s']]) %>
+    <div class="pref pref-seg pref-col">
+      <span><b>Playback speed</b><small>The speed a new video starts at.</small></span>
+      <div class="speed-rail" role="radiogroup" aria-label="Playback speed" data-pref="playbackRate">
+        <% [[0.5, '0.5×'], [0.75, '0.75×'], [1, '1× (Normal)'], [1.25, '1.25×'], [1.5, '1.5×'], [2, '2×']].forEach(([v, t]) => { %><button type="button" class="speed-stop" role="radio" data-value="<%= v %>" aria-checked="false"><i></i><span><%= t %></span></button><% }) %>
+      </div>
+    </div>
+    <%- slider('volume', 'Volume', 'How loud the player starts when you open a title.') %>
+    <%- slider('controlsHideMs', 'Hide controls after', 'How long the controls stay after you stop moving the mouse or tapping.') %>
+    <%- sw('doubleTapSeek', 'Double-tap to seek', 'On phones and tablets, double-tap the left or right side to jump back or forward.') %>
+    <%- sw('hotkeys', 'Keyboard shortcuts', 'Space or K play and pause · J and L jump 10s · arrows seek and change volume · M mute · F full screen · C subtitles · N next episode · P picture-in-picture · Shift+S player style.') %>
+  </section>
+
+  <section class="panel" id="playback">
+    <h2>Playback</h2>
+    <%- sw('autoNext', 'Play the next episode', 'Starts the next episode when one ends.') %>
+    <%- slider('autoNextCountdown', 'Up Next countdown', 'How long Up Next waits before the next episode starts. 0 starts it at once.') %>
+    <%- sw('autoSkip', 'Skip intros, recaps and credits', 'Jumps over them by itself where they are marked.') %>
+    <%- seg('quality', 'Video quality', 'What the player asks for first. Auto picks the best that plays smoothly.', [['auto', 'Auto'], ['2160p', '4K'], ['1080p', '1080p'], ['720p', '720p'], ['480p', '480p']]) %>
+    <%- choose('preferredAudioLang', 'Audio language', "For films and shows that come in several languages. A language you choose in the player for one title is kept for that title.", [['', 'Original / default'], ...langs]) %>
+    <%- seg('animeAudio', 'Anime audio', 'Japanese with subtitles, or English dub where there is one.', [['sub', 'Sub (original)'], ['dub', 'Dub (English)']]) %>
+    <%- sw('resumeEnabled', 'Resume where you left off', 'Off: every title starts from the beginning.') %>
+  </section>
+
+  <section class="panel" id="subtitles">
+    <h2>Subtitles</h2>
+    <div class="sub-demo" aria-hidden="true"><div class="cb-sub-preview" id="sub-demo"><span class="cb-sub-preview-line">and there's fruit</span><span class="cb-sub-preview-line">in those trees</span></div></div>
+    <%- sw('subEnabled', 'Subtitles on', 'Shows subtitles whenever a title has them.') %>
+    <%- choose('subLang', 'Subtitle language', 'The language picked first when there are several.', [['', 'Same as before'], ...langs]) %>
+    <%- seg('subSize', 'Size', 'Grows and shrinks with the player.', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['xlarge', 'Extra large']]) %>
+    <div class="pref pref-seg"><span><b>Colour</b><small>The colour of the text.</small></span><div class="seg" role="group" aria-label="Colour" data-pref="subColor"><% [['#ffffff', 'White', 'white'], ['#ffd54f', 'Yellow', 'yellow'], ['#a8e6ff', 'Cyan', 'cyan']].forEach(([v, t, c]) => { %><button type="button" class="seg-b" data-value="<%= v %>" aria-pressed="false"><i class="swatch swatch-<%= c %>"></i><%= t %></button><% }) %></div></div>
+    <%- seg('subBg', 'Background', 'A soft shadow, a dark box behind each line, or nothing.', [['shadow', 'Shadow'], ['box', 'Box'], ['none', 'None']]) %>
+    <div class="pref pref-seg pref-range"><label for="pref-subDelay"><b>Timing</b><small>Move subtitles earlier (−) or later (+) when they don't match the speech.</small></label><span class="range-ctl"><input type="range" id="pref-subDelay" data-pref="subDelay"><output data-pref-out="subDelay" for="pref-subDelay"></output><button type="button" class="pill pill-sm" data-pref-reset="subDelay">Reset</button></span></div>
+    <%- slider('subBottomPct', 'Height above the bottom', 'How high the subtitles sit while the controls are hidden.') %>
+  </section>
+
+  <section class="panel" id="servers">
+    <h2>Servers</h2>
+    <p>Every server is Reliable, Working, Unreliable or Not working, from how it has been playing for everyone and on this device.</p>
+    <%- sw('serverAutoPick', 'Pick the best server', 'Starts with Kari (Auto), or with the best server when Kari is not working right now.') %>
+    <%- sw('serverAutoFallback', 'Try the next server when one fails', 'When Kari finds nothing that plays, goes on to the best other server by itself.') %>
+    <%- sw('hideNotWorkingServers', 'Hide servers that are not working', 'Leaves them out of the server lists. The player never picks them by itself anyway.') %>
+    <%- choose('defaultServer', 'Default server for films and shows', 'Used for titles where you haven\'t chosen one.', serverChoices) %>
+    <%- choose('defaultAnimeServer', 'Default server for anime', 'Used for anime where you haven\'t chosen one.', animeServerChoices) %>
+    <div class="srv-rank" id="srv-rank" data-admin="<%= isAdmin ? '1' : '' %>" aria-live="polite"><p class="srv-note">Loading the server list…</p></div>
+    <div class="srv-actions">
+      <button type="button" class="pill" id="srv-reset-local">Forget this device's results</button>
+      <% if (isAdmin) { %><button type="button" class="pill" id="srv-reset-all">Forget everyone's reports <span class="tag">Admin</span></button><% } %>
+    </div>
+  </section>
+
   <section class="panel">
     <h2>Display</h2>
     <label class="pref"><span><b>Reduce motion</b><small>Turns off zooms, fades and moving backgrounds.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-motion"><span class="s-ad-slider"></span></span></label>
     <label class="pref"><span><b>Turn off ads</b><small>Blocks pop-ups and redirects from the embedded players.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-ads" checked><span class="s-ad-slider"></span></span></label>
+    <%- sw('hoverPreviews', 'Pop-ups on hover', 'Shows a title\'s picture, facts and buttons when the mouse rests on a card.') %>
+    <label class="pref"><span><b>Hide spoilers</b><small>Blurs pictures and hides descriptions of episodes you haven't watched, for this profile.</small></span><span class="s-ad-switch"><input type="checkbox" id="pref-spoilers" data-key="<%= spoilersKey %>"><span class="s-ad-slider"></span></span></label>
     <% if (christmas) { %>
     <label class="pref"><span><b>Christmas effects</b><small>Snow and lights on this device.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-xmas" checked><span class="s-ad-slider"></span></span></label>
     <div class="pref pref-seg pref-snow">
@@ -22,6 +97,14 @@
       <span class="snow-ctl"><input type="range" id="cj-pref-snow" min="10" max="100" step="5" value="45" aria-describedby="cj-pref-snow-note"><output id="cj-pref-snow-val" for="cj-pref-snow">45%</output></span>
     </div>
     <% } %>
+    <div class="pref pref-seg"><span><b>Reset this device</b><small>Puts every setting on this page back to how it was. Your history, lists and profiles stay.</small></span><button type="button" class="pill" id="prefs-reset">Reset settings</button></div>
+    <dialog class="cb-dialog" id="prefs-reset-dialog" aria-labelledby="prefs-reset-title">
+      <form method="dialog" class="cb-dialog-body">
+        <h2 id="prefs-reset-title" class="prefs-reset-title">Reset this device's settings?</h2>
+        <p>Theme, player, playback, subtitle, server and display settings go back to their defaults. Your history, lists and profiles stay.</p>
+        <div class="cb-acts"><button class="pill" value="cancel">Cancel</button><button class="pill pill-danger" value="reset">Reset</button></div>
+      </form>
+    </dialog>
   </section>
 
   <section class="panel" id="login-appearance">

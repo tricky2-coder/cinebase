@@ -307,7 +307,7 @@ html[data-cj-motion="reduce"]::view-transition-group(*), html[data-cj-motion="re
 .theme-dot[aria-pressed="true"] { box-shadow: 0 0 0 2px rgb(20 20 24), 0 0 0 4px var(--cj-accent); }
 
 /* ---------- 5. Hero ---------- */
-.hero { position: relative; height: 85vh; height: 85svh; min-height: 560px; overflow: visible; background: none; isolation: isolate; }
+.hero { position: relative; height: 68vh; height: 68svh; min-height: 560px; overflow: visible; background: none; isolation: isolate; }
 .slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 1.2s ease, visibility 0s 1.2s; }
 .slide.on { opacity: 1; visibility: visible; transition: opacity 1.2s ease; }
 .is-changing .slide { mix-blend-mode: plus-lighter; } /* the two pictures add up to full strength, so the fade never dips */

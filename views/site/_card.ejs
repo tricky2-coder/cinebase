@@ -3,6 +3,7 @@
   const ep = c.season && c.episode ? (c.type === 'Anime' ? `Ep ${c.episode}` : `S${c.season} E${c.episode}`) : null;
   const sameKind = (typeof bare !== 'undefined' && bare) || (typeof noType !== 'undefined' && noType);
   const facts = ep ? [ep] : [c.release_year, sameKind ? null : c.type].filter(Boolean);
+  if (c.verifiedHDR === true) facts.push('HDR');
   const art = c.backdrop_url || c.poster_url;
 %>
 <a class="card-p" href="<%= c.href || `/t/${c.id}` %>" data-pv-title="<%= c.title %>" data-pv-meta="<%= [c.rating ? `★ ${c.rating}` : null, ...facts].filter(Boolean).join(' · ') %>"<% if (art) { %> data-pv-img="<%= art %>"<% } %><% if (c.art_color) { %> data-art="<%= c.art_color %>"<% } %><% if (c.watch_href) { %> data-watch="<%= c.watch_href %>"<% } %>>

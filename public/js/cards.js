@@ -2,6 +2,29 @@
 (() => {
   const calm = () => document.documentElement.dataset.cjMotion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  // Only mark a resolution actually decoded in this browser session.
+  function markPlayedQuality(root) {
+    for (const card of root.querySelectorAll('a.card-p[href]')) {
+      const meta = card.querySelector('.p-meta small');
+      if (!meta || meta.querySelector('[data-played-quality]')) continue;
+      let height;
+      try { height = Number(sessionStorage.getItem('cinebase.playedHeight.' + card.pathname)); } catch { return; }
+      if (height < 720) continue;
+      const badge = document.createElement('span');
+      badge.dataset.playedQuality = '';
+      badge.title = 'Played in this session';
+      badge.textContent = height >= 2160 ? '4K' : 'HD';
+      meta.append(badge);
+    }
+  }
+  markPlayedQuality(document);
+  const rows = document.querySelector('main.rows');
+  if (rows) new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) {
+      if (node.nodeType === 1 && node.childElementCount) markPlayedQuality(node);
+    }
+  }).observe(rows, { childList: true, subtree: true });
+
   // ---------- Slideshow ----------
   const hero = document.getElementById('hero');
   const slides = hero ? [...hero.querySelectorAll('.slide')] : [], dots = hero ? [...hero.querySelectorAll('.dots button')] : [];

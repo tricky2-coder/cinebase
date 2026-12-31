@@ -33,14 +33,11 @@ function browserUrl() {
 }
 
 let lastWakeAt = 0;
-let supportsOnlyFilter = false;
 let supportsSkipEndpoint = true;
 let providerRenames = Object.create(null);
 
 function updateCapabilities(data) {
   if (!data || typeof data !== 'object') return;
-  const flag = data.onlyFilter ?? data.features?.onlyFilter ?? data.features?.only ?? data.capabilities?.onlyFilter;
-  if (typeof flag === 'boolean') supportsOnlyFilter = flag;
   if (data.providerRenames && typeof data.providerRenames === 'object') {
     const next = Object.create(null);
     for (const [k, v] of Object.entries(data.providerRenames)) {
@@ -61,18 +58,7 @@ function resolveProviderAlias(name) {
 function buildQuickQuery({ mode, tmdbId, imdbId, season, episode }) {
   const prov = resolveProviderAlias('vidrift') || 'vidrift';
   const extra = { externalSkip: '1', ...(imdbId && /^tt\d+$/i.test(imdbId) && { imdbId }) };
-  if (supportsOnlyFilter) {
-    return {
-      id: String(tmdbId),
-      mediaId: String(tmdbId),
-      provider: prov,
-      only: prov,
-      mode,
-      ...(mode === 'tv' && { season, episode }),
-      ...extra
-    };
-  }
-  return { ...Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode }))), ...extra };
+  return { ...Object.fromEntries(new URLSearchParams(quickQuery({ mode, tmdbId, season, episode }))), provider: prov, ...extra };
 }
 
 function normalizeSkipTimes(rawList, source = 'kari') {
@@ -251,6 +237,8 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
       // The same stream at its own host, with the headers that host wants to see. Apps can send them, a browser can't.
       withHeaders: hasHeaders && /^https:/i.test(s.url || '') ? { url: s.url, headers: s.headers } : null,
       isM3U8,
+      ...(data.startupSnapshot && s === data.sources[0] && s.proxyUrl && { verifiedStart: true }),
+      isMP4: s.type === "mp4" || /\.mp4(?:[?#]|$)/i.test(s.url || ""),
       quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
       label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
       audio: `${s.audioLabel || ''} ${s.language || ''} ${s.preferredAudio || ''}`.trim(),
@@ -355,10 +343,15 @@ async function quickStreams({ mode, tmdbId, imdbId, season, episode, preferredQu
   const start = Date.now(), until = start + TIME_LIMIT;
   const query = buildQuickQuery({ mode, tmdbId, imdbId, season, episode });
   const ask = () => fetchJson('/api/stream', query, QUICK_LIMIT - (Date.now() - start));
-  // VidRift sometimes fails by chance, and then has the title a moment later
+  // Retry a transient lookup failure once within the same time budget.
   const data = await ask().catch(err => (err.serviceDown || Date.now() - start > 8000 ? Promise.reject(err) : ask()));
   const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
-  const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
+  const all = (found?.sources || []).filter(s => (s.isM3U8 || s.isMP4) && s.languageRank < 3);
+  const verified = all.find(s => s.verifiedStart && s.languageRank < 2);
+  if (verified && !preferredQuality) {
+    const sources = await withoutKari([verified, ...all.filter(s => s !== verified)]);
+    if (sources.length) return { ...found, sources };
+  }
   const tier = s => languageTier(s, preferredQuality);
   const out = new Set(); // those that don't play, and those that turn out to be in another language
   const sure = all.filter(s => tier(s) < (languageCode(language) === 'en' ? 2 : 1)).slice(0, 4);
@@ -370,17 +363,14 @@ async function quickStreams({ mode, tmdbId, imdbId, season, episode, preferredQu
   return { ...found, sources: await withoutKari([...sources, ...all.filter(s => !known.has(s.url) && !out.has(s.url))]) };
 }
 
-/**
- * What all of Kari's sources have, for titles VidRift doesn't know. Kari waits for the slowest of them, so this takes
- * half a minute or more: only for apps that ask for it (?all=1) and show something else meanwhile. Vercel ends every
- * request after 60 seconds.
- */
+// Full discovery runs after startup or when quick resolution fails.
 async function allStreams({ mode, title, tmdbId, imdbId, season, episode, preferredQuality, language }) {
   const until = Date.now() + 56000;
   const data = await fetchJson('/api/stream', {
     id: tmdbId,
     mediaId: tmdbId,
     provider: resolveProviderAlias('movysx') || 'movysx',
+    all: '1',
     mode,
     title,
     tmdbId,
@@ -389,10 +379,11 @@ async function allStreams({ mode, title, tmdbId, imdbId, season, episode, prefer
     externalSkip: '1'
   }, 50000);
   const found = normalizeStreamPayload(data, { base: baseUrl(), isAnime: false, preferredQuality, language });
-  const all = (found?.sources || []).filter(s => s.isM3U8 && s.languageRank < 3);
-  const sources = await check(all.slice(0, 20), language, new Set(), until);
+  const all = (found?.sources || []).filter(s => (s.isM3U8 || s.isMP4) && s.languageRank < 3);
+  const checked = await check(all.slice(0, 20), language, new Set(), until);
+  const sources = [...checked.sort(byWorth(preferredQuality)), ...all.slice(20)];
   if (!sources.length) return null;
-  return { ...found, sources: await withoutKari(sources.sort(byWorth(preferredQuality))) };
+  return { ...found, sources: await withoutKari(sources) };
 }
 
 // When Kari's data for the month is used up, its addresses must not reach the apps either: they would play them.

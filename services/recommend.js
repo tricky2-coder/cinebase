@@ -63,6 +63,9 @@ async function topPicks(s, limit = 20) {
   const from = [...s.list, ...(s.verb === 'watched' ? s.listed : [])].filter(x => x.media !== 'anime').slice(0, 6);
   const lists = await Promise.allSettled(from.map(similarTo));
   const saved = new Set((s.listed || []).map(keyOf));
+  // Give the adjacent Because You row first choice of its recommendations.
+  const lead = lists.slice(0, 3).find(r => r.status === 'fulfilled' && r.value.filter(c => !s.known.has(cardKey(c))).length >= 4);
+  const repeated = new Set(lead?.value.map(cardKey));
   const scores = new Map();
   lists.forEach((r, i) => {
     if (r.status !== 'fulfilled') return;
@@ -74,7 +77,7 @@ async function topPicks(s, limit = 20) {
       scores.set(k, cur);
     });
   });
-  return [...scores.values()].sort((a, b) => b.score - a.score).slice(0, limit).map(x => x.card);
+  return [...scores.values()].sort((a, b) => Number(repeated.has(cardKey(a.card))) - Number(repeated.has(cardKey(b.card))) || b.score - a.score).slice(0, limit).map(x => x.card);
 }
 
 module.exports = { seeds, similarTo, topPicks, cardKey };

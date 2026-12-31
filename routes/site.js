@@ -396,7 +396,7 @@ router.get('/api/media/watch', async (req, res) => {
   const preferredQuality = typeof req.query.quality === 'string' ? req.query.quality.trim() : '';
   if (!title) return res.status(400).json({ error: 'Title is required' });
   try {
-    const data = await providerResolver.getMediaStreams({ title, year, tmdbId, imdbId, type, season, episode, preferredQuality });
+    const data = await providerResolver.getMediaStreams({ all: req.query.all === "1", title, year, tmdbId, imdbId, type, season, episode, preferredQuality });
     res.set('Cache-Control', 'private, max-age=300');
     res.json(data);
   } catch (e) {
@@ -694,7 +694,7 @@ async function titlePage(kind, req, res, next) {
   }
   res.render('site/detail', {
     title: item.title, item, eps, rank, mediaType: mediaTypeOf(item), saved, playable: Boolean(player),
-    play: { href: vidsrc.watchHref(path, progress?.s, progress?.e), label: progress?.label || 'Play' },
+    play: { href: vidsrc.watchHref(path, progress?.s, progress?.e), label: progress?.label || (item.type === 'Series' ? (isAnime ? 'Play episode 1' : 'Play S1 E1') : 'Play') },
     facts: factsOf(t),
     cast: t.cast, castTitle: t.castTitle || 'Cast', related: t.related || [], similar: t.similar, source: t.source,
     animeHref: animeId ? `/a/${animeId}` : null

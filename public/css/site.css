@@ -2135,3 +2135,24 @@ html[data-ww-grad="blend"] body.site .ww-pin-prompt .ww-pin-digit:focus-visible 
 }
 
 
+
+/* Use the viewport for playback settings when the inline video is short. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .is-watch .cb-settings-panel {
+    position: fixed;
+    inset: auto 8px max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 62dvh;
+    overscroll-behavior: contain;
+    background: rgb(18 22 30 / .98);
+    visibility: hidden;
+  }
+  .is-watch .cb-settings-panel.open { visibility: visible; }
+  .is-watch .cb-set-row { min-height: 46px; }
+  .is-watch .cb-set-subhead { position: sticky; top: -14px; background: #12161e; z-index: 1; }
+}
+
+/* Inline playback already has the watch page header. Keep the in-video header in fullscreen. */
+.is-watch .player:not(:fullscreen):not(.is-fs) .cb-art-top { display: none; }
+.is-watch .cb-set-row-left > span:last-child { overflow-wrap: anywhere; }
+.is-watch .cb-set-row-right { flex-shrink: 0; }

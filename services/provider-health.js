@@ -73,6 +73,15 @@ function getScore(id) {
   return Math.round(reliability * 200 - latencyPenalty);
 }
 
+// Counts for one provider in the form public/js/server-tiers.js reads, or null when it hasn't been asked yet
+function statsOf(id) {
+  const s = stats.get(String(id || 'unknown'));
+  if (!s) return null;
+  const now = Date.now();
+  return { ok: s.successes, fail: s.failures, ewmaMs: s.ewmaLatencyMs, coolingDownSec: s.cooldownUntil > now ? Math.ceil((s.cooldownUntil - now) / 1000) : 0 };
+}
+const ids = () => [...stats.keys()];
+
 function snapshot() {
   const now = Date.now();
   const out = [];
@@ -103,5 +112,7 @@ module.exports = {
   isCoolingDown,
   getScore,
   snapshot,
+  statsOf,
+  ids,
   reset
 };

@@ -13,7 +13,10 @@ const kariClient = require('../services/kari-client');
 const kariData = require('../services/kari-data');
 const party = require('../services/party');
 const search = require('../services/search');
+const ranking = require('../services/server-ranking');
 const { createProxyHandler } = require('../services/hls-proxy');
+const { rateLimit } = require('express-rate-limit');
+const { accountOrIp } = require('../middleware/rate-limits');
 
 const router = express.Router();
 const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key';
@@ -639,8 +642,9 @@ router.get('/api/providers/health', async (req, res) => {
   }
   try {
     const data = await providerResolver.getProviderHealth();
+    await ranking.load();
     res.set('Cache-Control', 'no-store');
-    res.json(data);
+    res.json({ ...data, tiers: ranking.catalog(['artplayer', ...vidsrc.domains()]) });
   } catch (e) {
     res.status(502).json({ error: e.message || 'Health check failed' });
   }
@@ -929,7 +933,58 @@ router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y']
       start: asked ? { ...asked, ...(same && { t: progress.t, d: progress.d }) } : progress
     });
   }
-  res.render('site/watch', { title: `Watch ${t.item.title}`, item: t.item, player, back: path, kariVideo: await kariData.mode() });
+  // Each server's tier and counts, so the picker is grouped from the start and the player knows what to try next
+  let serverTiers = null, serverStats = null;
+  if (player) {
+    await ranking.load();
+    const ids = ['artplayer', ...(isAnime ? ['vidy', 'pstream', ...(req.app.locals.animeServers || []).map(s => s.id)] : player.options.map(o => o.domain))];
+    serverTiers = Object.fromEntries(ids.map(i => [i, ranking.tierOf(i)]));
+    serverStats = ranking.statsFor(ids);
+  }
+  res.render('site/watch', { title: `Watch ${t.item.title}`, item: t.item, player, back: path, kariVideo: await kariData.mode(), serverTiers, serverStats });
+});
+
+// ---------- Server tiers (public/js/server-tiers.js, services/server-ranking.js) ----------
+// Every server's tier, for Settings and the player
+router.get('/api/providers/tiers', async (req, res) => {
+  await ranking.load();
+  res.set('Cache-Control', 'private, no-store').json({
+    admin: req.session.user?.role === 'admin',
+    servers: ranking.catalog(['artplayer', ...vidsrc.domains(), ...(req.app.locals.animeServers || []).map(s => s.id)])
+  });
+});
+
+// A viewer's player says whether a server played. 40 a quarter of an hour per account is plenty for real use.
+const reportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 40, standardHeaders: 'draft-8', legacyHeaders: false, keyGenerator: accountOrIp,
+  handler: (req, res) => res.status(429).json({ error: 'Too many reports. Try again later.' })
+});
+router.post('/api/providers/report', reportLimiter, async (req, res) => {
+  const id = typeof req.body?.id === 'string' ? req.body.id : '';
+  const outcome = req.body?.outcome;
+  if (!/^[a-z0-9._:-]{1,64}$/i.test(id) || !['ok', 'fail', 'report'].includes(outcome)) return res.status(400).json({ error: 'id and outcome (ok, fail or report) are needed' });
+  try {
+    const now = await ranking.report(id, outcome, Number(req.body.ms) || 0, accountOrIp(req));
+    if (!now) return res.status(400).json({ error: 'Unknown server' });
+    res.set('Cache-Control', 'no-store').json({ tier: now.tier });
+  } catch (e) {
+    console.error('Server report failed:', e.message);
+    res.status(500).json({ error: 'Could not save the report' });
+  }
+});
+
+// Admins pin a tier ('auto' removes the pin) or forget all reports
+router.post('/api/admin/providers/tier', async (req, res) => {
+  if (req.session.user?.role !== 'admin') return res.status(403).json({ error: 'Admins only' });
+  try { res.json(await ranking.setOverride(req.body?.id, req.body?.tier)); }
+  catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save the tier' }); }
+});
+router.post('/api/admin/providers/reset', async (req, res) => {
+  if (req.session.user?.role !== 'admin') return res.status(403).json({ error: 'Admins only' });
+  try {
+    await ranking.reset({ overrides: req.body?.overrides === true });
+    res.json({ reset: true });
+  } catch (e) { res.status(500).json({ error: 'Could not reset' }); }
 });
 
 // Seasons of a series (JSON), for picking an episode in "Add title"

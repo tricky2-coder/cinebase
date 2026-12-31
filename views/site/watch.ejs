@@ -1,4 +1,9 @@
 <%- include('_head', { bodyClass: 'is-watch' }) %>
+<%# Servers grouped by tier (public/js/server-tiers.js) when the route gives them, Kari (Auto) always first %>
+<% const tierOf = id => (typeof serverTiers !== 'undefined' && serverTiers && serverTiers[id]) || null;
+   const tierGroups = list => !list.some(([v]) => tierOf(v)) ? [['', list, '']]
+     : [['reliable', 'Reliable'], ['working', 'Working'], ['unreliable', 'Unreliable'], ['not-working', 'Not working']]
+       .map(([key, label]) => [label, list.filter(([v]) => (tierOf(v) || 'working') === key), key]).filter(g => g[1].length); %>
 <main class="watch" id="watch">
   <header class="w-bar">
     <a class="w-btn w-back" href="<%= back %>" aria-label="Back to <%= item.title %>" title="Back"><%- icon('back', 22) %></a>
@@ -16,10 +21,10 @@
         <button type="button" class="on" data-audio="sub">Sub</button><button type="button" data-audio="dub">Dub</button>
       </div>
       <label class="w-select"><%- icon('server', 17) %><select id="anime-server" aria-label="Server">
-        <% [['auto', 'Kari (Auto)'], ['vidy', 'Vidy'], ['pstream', 'Server 1'], ...animeServers.filter(s => s.id !== 'pstream').map(s => [s.id, s.label])].forEach(([value, name]) => { %><option value="<%= value %>"><%= name %></option><% }) %>
+        <option value="auto">Kari (Auto)</option><% tierGroups([['vidy', 'Vidy'], ['pstream', 'Server 1'], ...animeServers.filter(s => s.id !== 'pstream').map(s => [s.id, s.label])]).forEach(([label, list, key]) => { %><% if (label) { %><optgroup label="<%= label %>" data-tier="<%= key %>"><% } %><% list.forEach(([value, name]) => { %><option value="<%= value %>"<% if (key) { %> data-tier="<%= key %>"<% } %>><%= name %></option><% }) %><% if (label) { %></optgroup><% } %><% }) %>
       </select><%- icon('chevron', 15) %></label>
       <% } else if (player.options.length > 1) { %>
-      <label class="w-select"><%- icon('server', 17) %><select id="p-mirror" aria-label="Server"><% player.options.slice().sort((a,b) => Number(b.domain === "artplayer") - Number(a.domain === "artplayer")).forEach(o => { %><option value="<%= o.domain %>"><%= o.domain === 'artplayer' ? 'Kari (Auto)' : o.label %></option><% }) %></select><%- icon('chevron', 15) %></label>
+      <label class="w-select"><%- icon('server', 17) %><select id="p-mirror" aria-label="Server"><% player.options.filter(o => o.domain === 'artplayer').forEach(o => { %><option value="<%= o.domain %>">Kari (Auto)</option><% }) %><% tierGroups(player.options.filter(o => o.domain !== 'artplayer').map(o => [o.domain, o.label])).forEach(([label, list, key]) => { %><% if (label) { %><optgroup label="<%= label %>" data-tier="<%= key %>"><% } %><% list.forEach(([value, name]) => { %><option value="<%= value %>"<% if (key) { %> data-tier="<%= key %>"<% } %>><%= name %></option><% }) %><% if (label) { %></optgroup><% } %><% }) %></select><%- icon('chevron', 15) %></label>
       <% } %>
       <button type="button" class="w-btn wp-chip" id="wp-chip" aria-label="Watch party" title="Watch party"><%- icon('party', 20) %><span></span></button>
       <span class="drop" data-drop>
@@ -28,6 +33,7 @@
           <% if (player.isSeries) { %><button type="button" class="drop-opt" role="menuitemcheckbox" id="p-autonext"><%- icon('repeat') %><span>Auto-play next episode</span><i class="w-switch"></i></button><% } %>
           <button type="button" class="drop-opt" role="menuitemcheckbox" id="w-ads"><%- icon('shield') %><span>Turn off ads</span><i class="w-switch"></i></button>
           <button type="button" class="drop-opt" role="menuitem" id="<%= player.cfg.anime ? 'btn-anime-backup' : 'btn-backup-player' %>"><%- icon('server') %><span>Not playing? Try another</span></button>
+          <button type="button" class="drop-opt" role="menuitem" id="w-report" title="Tell CineBase this server is broken, then try the next one"><%- icon('flag') %><span>Report a broken stream</span></button>
           <button type="button" class="drop-opt" role="menuitem" id="p-popout" title="Keep watching in a small window that stays on top"><%- icon('popout') %><span data-label>Pop out</span></button>
           <button type="button" class="drop-opt" role="menuitem" id="w-party"><%- icon('party') %><span>Watch party</span></button>
           <% if (item.plex_rating_key && plexEnabled) { %><a class="drop-opt" role="menuitem" href="/t/<%= item.id %>/plex" target="_blank" rel="noopener"><%- icon('play') %><span>Play on Plex</span></a><% } %>
@@ -39,7 +45,7 @@
     <% } %>
   </header>
   <div class="w-stage">
-    <div class="player"<% if (player) { %> id="player" data-viewer="<%= typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : '' %>" data-private="<%= typeof privateViewing !== 'undefined' && privateViewing %>" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>" data-kari-video="<%= kariVideo %>"<% } %><% } %>>
+    <div class="player"<% if (player) { %> id="player" data-viewer="<%= typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : '' %>" data-private="<%= typeof privateViewing !== 'undefined' && privateViewing %>" data-cfg="<%= JSON.stringify(player.cfg) %>"<% if (typeof serverStats !== 'undefined' && serverStats) { %> data-server-stats="<%= JSON.stringify(serverStats) %>"<% } %><% if (typeof kariApiUrl !== 'undefined' && kariApiUrl) { %> data-kari-url="<%= kariApiUrl %>" data-kari-video="<%= kariVideo %>"<% } %><% } %>>
       <% if (player) { %>
       <div class="anime-artplayer" id="<%= player.cfg.anime ? 'anime' : 'media' %>-artplayer" hidden></div>
       <div class="anime-player-msg" id="<%= player.cfg.anime ? 'anime' : 'media' %>-player-msg" hidden></div>

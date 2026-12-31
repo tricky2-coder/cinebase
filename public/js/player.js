@@ -309,6 +309,77 @@
     let mediaArtInstance = null;
     let mediaAbort = null;
 
+    // ---------- Which server plays: tiers (public/js/server-tiers.js) and this browser's results (server-picks.js) ----------
+    const serverPicks = window.cbServerPicks || null;
+    try { serverPicks?.setServerStats(JSON.parse(player.dataset.serverStats || '{}')); } catch {}
+    function readPref(key) { try { return localStorage.getItem(key) || ''; } catch { return ''; } }
+    // With no server chosen for this title: the default from Settings, else Kari (Auto), unless Kari is known not to
+    // work right now and Settings lets the player pick: then the best server there is.
+    function firstServer(sel, preferred, auto) {
+      const has = v => [...sel.options].some(o => o.value === v);
+      if (preferred && preferred !== auto && has(preferred)) return preferred;
+      if (serverPicks?.prefs.autoPick() && serverPicks.tierOf(auto) === 'not-working') {
+        return serverPicks.next(sel, new Set([auto]))?.value || auto;
+      }
+      return auto;
+    }
+    const serverSelect = () => (cfg.anime ? document.getElementById('anime-server') : mirror);
+    const triedServers = new Set();
+    let serverRun = { id: '', at: 0, timer: 0 };
+    // load() calls this. An embedded server that is still on after three minutes played; Kari reports its own picture.
+    function startedServer(id) {
+      clearTimeout(serverRun.timer);
+      serverRun = { id, at: Date.now(), timer: 0 };
+      if (!id) return;
+      triedServers.add(id);
+      if (serverPicks && id !== 'artplayer' && id !== 'auto') {
+        serverRun.timer = setTimeout(() => { if (serverRun.id === id) serverPicks.record(id, 'ok'); }, 180000);
+      }
+    }
+    // On to the best server not tried yet. why: 'fail' (Try another), 'report' (Report a broken stream) or 'auto'
+    // (Kari found nothing that plays). A viewer's own choice is remembered for the title, the player's is not.
+    function moveOn(why) {
+      const sel = serverSelect();
+      const from = serverRun.id || sel?.value || '';
+      clearTimeout(serverRun.timer);
+      if (serverPicks && from && why !== 'auto' && (why === 'report' || Date.now() - serverRun.at < 60000)) serverPicks.record(from, why);
+      const nextOpt = sel && (serverPicks ? serverPicks.next(sel, triedServers.add(from)) : [...sel.options][([...sel.options].findIndex(o => o.value === sel.value) + 1) % sel.options.length]);
+      if (!nextOpt) return null;
+      if (cfg.anime) {
+        animeProvider = nextOpt.value;
+        if (why !== 'auto') try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
+        sel.value = animeProvider;
+        syncAnimeAudioHint();
+      } else {
+        sel.value = nextOpt.value;
+        if (why !== 'auto') try { localStorage.setItem(MIRROR_KEY, sel.value); } catch {}
+      }
+      load(true);
+      return nextOpt;
+    }
+    // Kari couldn't play this: say so, and (unless Settings says not to, or a party is on) go on with the next server
+    let fellBack = false;
+    function kariFailed(started) {
+      serverPicks?.record('artplayer', 'fail', Date.now() - started);
+      if (fellBack || partyPlayer.inParty || !serverPicks?.prefs.autoFallback()) return;
+      fellBack = true;
+      const sel = serverSelect();
+      const nextOpt = sel && serverPicks.next(sel, new Set([...triedServers, sel.value]));
+      if (!nextOpt) return;
+      showPlayerToast(`Kari couldn't play this. Trying ${nextOpt.textContent.trim()}…`);
+      setTimeout(() => { if (serverRun.id === 'artplayer' || serverRun.id === 'auto') moveOn('auto'); }, 1500);
+    }
+    // Kari's first picture
+    function kariPlays(mount, started) {
+      mount?.addEventListener('playing', () => serverPicks?.record('artplayer', 'ok', Date.now() - started), { capture: true, once: true });
+    }
+    document.getElementById('w-report')?.addEventListener('click', () => {
+      const sel = serverSelect();
+      const name = [...(sel?.options || [])].find(o => o.value === (serverRun.id || sel?.value))?.textContent.trim() || 'This server';
+      const nextOpt = moveOn('report');
+      showPlayerToast(nextOpt ? `Thanks, ${name} was reported. Trying ${nextOpt.textContent.trim()}…` : `Thanks, ${name} was reported.`);
+    });
+
     // A wide film of 1920 x 800 is "1080p" like any other, and so is one of 2538 x 1080
     const levelHeight = level => window.cbStreams.usualHeight(Number(level?.width) || 0, Number(level?.height) || 0);
 
@@ -2438,6 +2509,42 @@
           draw();
         };
 
+        // Servers by tier, each with its dot and how often it played (public/js/server-picks.js)
+        const tierDot = tier => `<svg class="cb-ico-fill cb-tier-dot" data-tier="${tier}" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4"/></svg>`;
+        const openServers = () => {
+          const sel = cfg.anime ? document.getElementById('anime-server') : document.getElementById('p-mirror');
+          if (!sel) return;
+          activeSubView = 'server';
+          panelRefresh = null;
+          if (film) film.refresh = null;
+          panel.replaceChildren(renderSubHead('Server'));
+          const picks = window.cbServerPicks;
+          const list = document.createElement('div');
+          list.className = 'cb-set-scroll cb-sub-tracks';
+          const hide = picks?.prefs.hideNotWorking();
+          let lastTier = '';
+          for (const o of sel.options) {
+            const info = picks?.classify(o.value);
+            const tier = info?.tier || o.dataset.tier || 'working';
+            if (hide && tier === 'not-working' && sel.value !== o.value) continue;
+            if (o.index > 0 && tier !== lastTier) list.append(mkSecLabel(picks?.GROUPS.find(g => g.key === tier)?.label || tier));
+            lastTier = o.index > 0 ? tier : '';
+            const active = sel.value === o.value;
+            const rate = info?.successRate != null && info.samples ? `${info.successRate}%` : '';
+            const row = mkRow(o.textContent.replace(' ★', ''), active ? '✓' : rate, () => {
+              closePanel();
+              sel.value = o.value;
+              sel.dispatchEvent(new Event('change'));
+            }, tierDot(tier), active);
+            row.title = [info?.name !== o.value ? info?.name : '', info?.reason].filter(Boolean).join(': ');
+            list.append(row);
+          }
+          panel.append(list, mkDivider(), mkRow('Report a broken stream', '›', () => {
+            closePanel();
+            document.getElementById('w-report')?.click();
+          }));
+        };
+
         // Size, colour and background, with a sample drawn the way the player draws subtitles
         const openSubStyle = () => {
           const draw = () => {
@@ -2614,20 +2721,7 @@
 
           grid.append(
             mkCard('Quality', getCurrentQualityLabel(), openQuality, ICO_HD),
-            mkCard('Server', getCurrentServerLabel(), () => {
-              const sel = cfg.anime ? document.getElementById('anime-server') : document.getElementById('p-mirror');
-              if (!sel) return;
-              const items = [...sel.options].map(o => ({
-                label: o.textContent.replace(' ★', ''),
-                active: sel.value === o.value,
-                pick: () => {
-                  closePanel();
-                  sel.value = o.value;
-                  sel.dispatchEvent(new Event('change'));
-                }
-              }));
-              renderSubMenu('Server', items);
-            }, ICO_SRV),
+            mkCard('Server', getCurrentServerLabel(), openServers, ICO_SRV),
             mkCard('Subtitles', getCurrentSubLabel(), openSubtitles, ICO_CC_MINI),
             mkCard('Audio', getCurrentAudioLabel(), () => {
               if (film) {
@@ -3925,6 +4019,7 @@
       if (pBtn) pBtn.hidden = true;
       showMediaMsg('Finding server...', false);
 
+      const started = Date.now();
       const film = openFilm(signal);
       try {
         const data = await film.first().catch(err => {
@@ -3935,37 +4030,29 @@
         if (!Array.isArray(data?.sources) || !data.sources.length) {
           throw new Error(data?.error || 'No direct stream available');
         }
+        kariPlays(mediaMount, started);
         film.start(data);
       } catch (err) {
         if (signal.aborted) return;
         destroyMediaArtplayer();
         showMediaMsg(notPlaying(err), true);
+        kariFailed(started);
       }
     }
 
     if (mirror) {
-      try {
-        const savedMirror = localStorage.getItem(MIRROR_KEY);
-        if (savedMirror && [...mirror.options].some(o => o.value === savedMirror)) mirror.value = savedMirror;
-      } catch {}
+      serverPicks?.regroup(mirror);
+      let savedMirror = '';
+      try { savedMirror = localStorage.getItem(MIRROR_KEY) || ''; } catch {}
+      if (savedMirror && [...mirror.options].some(o => o.value === savedMirror)) mirror.value = savedMirror;
+      else mirror.value = firstServer(mirror, readPref('cinebase.defaultServer'), 'artplayer');
       mirror.addEventListener('change', () => {
         try { localStorage.setItem(MIRROR_KEY, mirror.value); } catch {}
         load(true);
       });
     }
 
-    if (backupPillBtn && mirror) {
-      backupPillBtn.addEventListener('click', () => {
-        const opts = [...mirror.options];
-        const idx = opts.findIndex(o => o.value === mirror.value);
-        const nextOpt = opts[(idx + 1) % opts.length];
-        if (nextOpt) {
-          mirror.value = nextOpt.value;
-          try { localStorage.setItem(MIRROR_KEY, mirror.value); } catch {}
-          load(true);
-        }
-      });
-    }
+    if (backupPillBtn && mirror) backupPillBtn.addEventListener('click', () => moveOn('fail'));
 
     function buildPStreamEmbedUrl(path, resumeSeconds, audioLang) {
       const u = new URL(`https://embed.pstream.cfd${path}`);
@@ -4027,19 +4114,18 @@
 
     const ANIME_SERVER_KEY = `cinebase.animeServer.${cfg.key}`;
     let animeAudio = localStorage.getItem('cinebase.animeAudio') === 'dub' ? 'dub' : 'sub';
-    let animeProvider = localStorage.getItem(ANIME_SERVER_KEY) || 'auto';
+    if (animeServerSel) serverPicks?.regroup(animeServerSel);
+    let animeProvider = localStorage.getItem(ANIME_SERVER_KEY)
+      || (animeServerSel ? firstServer(animeServerSel, readPref('cinebase.defaultAnimeServer'), 'auto') : 'auto');
     const animeBackupPill = document.getElementById('btn-anime-backup');
     if (animeBackupPill) {
       animeBackupPill.addEventListener('click', () => {
         if (animeServerSel && animeServerSel.options.length) {
-          const opts = [...animeServerSel.options];
-          const idx = opts.findIndex(o => o.value === animeProvider);
-          animeProvider = opts[(idx + 1) % opts.length].value;
-        } else {
-          animeProvider = animeProvider === 'vidy' ? 'pstream' : (animeProvider === 'pstream' ? 'auto' : 'vidy');
+          moveOn('fail');
+          return;
         }
+        animeProvider = animeProvider === 'vidy' ? 'pstream' : (animeProvider === 'pstream' ? 'auto' : 'vidy');
         try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
-        if (animeServerSel) animeServerSel.value = animeProvider;
         syncAnimeAudioHint();
         load(true);
       });
@@ -4134,9 +4220,11 @@
       if (animeMount) animeMount.replaceChildren();
     }
 
+    let animeStarted = 0;
     function fallbackToVidy(err) {
       destroyArtplayer();
       showAnimeMsg(notPlaying(err), true);
+      if (animeProvider === 'auto') kariFailed(animeStarted);
     }
 
     async function loadAnimeEpisode(epNum) {
@@ -4153,6 +4241,8 @@
       const pBtn = document.getElementById('p-popout');
       if (pBtn) pBtn.hidden = true;
       showAnimeMsg('Finding server...', false);
+      animeStarted = Date.now();
+      if (animeProvider === 'auto') kariPlays(animeMount, animeStarted);
 
       try {
         let data = null;
@@ -4290,6 +4380,7 @@
     const load = (force = false) => {
       loaded = true;
       tellParty('load');
+      startedServer(isAnimePlayer ? animeProvider : mirror?.value || '');
       const isAnimeIframe = isAnimePlayer && (animeProvider === 'vidy' || animeProvider === 'pstream');
       if (isAnimePlayer && !isAnimeIframe) {
         loadAnimeEpisode(state.e);

@@ -866,6 +866,11 @@ select { color-scheme: dark; accent-color: var(--gold); }
 .cb-set-row.cb-sub-timing:hover, .cb-set-row.cb-sub-timing:active { background: transparent; }
 .cb-sub-timing .cb-set-chips { padding: 0; flex-wrap: nowrap; }
 .cb-set-chip:disabled { opacity: .5; cursor: default; }
+/* Server tiers (public/js/server-tiers.js): a coloured dot per server */
+.cb-tier-dot { width: 10px !important; height: 10px !important; opacity: 1 !important; color: #38bdf8; }
+.cb-tier-dot[data-tier="reliable"] { color: #22c55e; }
+.cb-tier-dot[data-tier="unreliable"] { color: #f59e0b; }
+.cb-tier-dot[data-tier="not-working"] { color: #ef4444; }
 /* Style page: a sample line in the same font, glow and box as the real subtitles (see .art-subtitle) */
 .cb-sub-preview {
   display: flex;

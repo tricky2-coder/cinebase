@@ -930,7 +930,7 @@
         miniProgressBar: false,
         contextmenu: [], // Hide consumer-unfriendly ArtPlayer 5.4.0 / Video Info menu
         playsInline: true,
-        subtitleOffset: subPrefs.delay,
+        subtitleOffset: false, // Our controls set the numeric delay on the player instance.
         controls: [...createArtSeekControls(), createArtWrapperFullscreenControl()],
         // Proxy-first for anime multi-quality entries too; cb-quality replaces the duplicate native bar button.
         quality: !film && sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: preferredSourceUrl(s) })) : [],

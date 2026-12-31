@@ -43,3 +43,29 @@ for (const item of [
     assert.equal(iframe.src, undefined);
   });
 }
+
+test('Artplayer uses a Boolean constructor flag and applies numeric subtitle delay at runtime', () => {
+  const source = read('public/js/player.js');
+  const run = (name, context = {}) => {
+    const start = source.indexOf('    function ' + name + '(');
+    assert.notEqual(start, -1);
+    const end = source.indexOf('\n    }', start);
+    return vm.runInNewContext('(' + source.slice(start, end + 6) + ')', context);
+  };
+  const apply = run('applySubtitleStyleToEl');
+  for (const delay of [0, -1.5, 2]) {
+    const build = run('buildArtBaseOptions', {
+      readSubPrefs: () => ({ delay }),
+      createArtSeekControls: () => [],
+      createArtWrapperFullscreenControl: () => ({}),
+      createHlsM3u8Handler: () => () => {}
+    });
+    for (const isM3U8 of [true, false]) {
+      const opts = build({ primary: { isM3U8 }, sources: [] });
+      assert.equal(typeof opts.subtitleOffset, 'boolean');
+      const art = {};
+      apply(art, { delay });
+      assert.equal(art.subtitleOffset, delay);
+    }
+  }
+});

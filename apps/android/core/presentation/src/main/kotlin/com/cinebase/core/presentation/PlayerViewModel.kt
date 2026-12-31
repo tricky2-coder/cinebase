@@ -12,6 +12,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import com.cinebase.core.data.AppPreferences
 import com.cinebase.core.data.ProgressSync
+import com.cinebase.core.model.Episode
 import com.cinebase.core.model.PlayRequest
 import com.cinebase.core.model.PlayerOption
 import com.cinebase.core.network.ApiClient
@@ -103,6 +104,13 @@ data class PlayerUiState(
     val countdown: Int? = null,
     /** Movie / last episode ended: the screen should close. */
     val finished: Boolean = false,
+    /** Season (or anime 100-episode tab) and episode now playing; null for movies. */
+    val season: Int? = null,
+    val episode: Int? = null,
+    /** Episodes of [episodesSeason], for the player's Episodes tab. Empty until loaded. */
+    val episodes: List<Episode> = emptyList(),
+    val episodesSeason: Int? = null,
+    val episodesLoading: Boolean = false,
 ) {
     companion object {
         const val QUALITY_AUTO = "auto"
@@ -182,8 +190,11 @@ class PlayerViewModel(
             episodeLabel = EpisodeNavigator.label(detail, season, episode),
             sources = sources,
             animeAudioOptions = buildAnimeAudioOptions(),
+            season = season,
+            episode = episode,
         ).withNext()
     )
+    private var episodesJob: Job? = null
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     private val listener = object : Player.Listener {
@@ -209,6 +220,7 @@ class PlayerViewModel(
     init {
         exoPlayer.addListener(listener)
         start(sources.firstOrNull(), startPositionMs)
+        loadEpisodes()
         viewModelScope.launch {
             while (isActive) {
                 delay(500)
@@ -720,6 +732,12 @@ class PlayerViewModel(
         _state.update { it.copy(positionMs = exoPlayer.currentPosition) }
     }
 
+    /** Jumps to [positionMs] (the player's scrub bar). */
+    fun seekTo(positionMs: Long) {
+        if (_state.value.stage != Stage.Native) return
+        seekBy(positionMs - exoPlayer.currentPosition)
+    }
+
     fun setSpeed(speed: Float) {
         exoPlayer.setPlaybackSpeed(speed)
         _state.update { it.copy(speed = speed) }
@@ -839,12 +857,19 @@ class PlayerViewModel(
 
     fun playNext() {
         val next = _state.value.next ?: return
+        playEpisode(next)
+    }
+
+    /** Switches to any episode of this title (the player's Episodes tab); the current one is ignored. */
+    fun playEpisode(next: EpisodeRef) {
+        if (!detail.isSeries) return
+        if (next.episode == episode && (next.season ?: season) == season) return
         saveNow()
         countdownJob?.cancel()
         onlineSubtitlesJob?.cancel()
         onlineSubtitlesJob = null
         extraSubtitles = emptyList()
-        season = next.season
+        season = next.season ?: season
         episode = next.episode
         nextDismissed = false
         prefetchJob?.cancel()
@@ -857,9 +882,48 @@ class PlayerViewModel(
                 durationMs = 0,
                 onlineSubtitlesSearching = false,
                 onlineSubtitlesStatus = null,
+                nextOffered = false,
+                countdown = null,
+                season = season,
+                episode = episode,
             ).withNext()
         }
         start(current ?: sources.firstOrNull(), 0)
+        loadEpisodes()
+    }
+
+    /** Loads the episode list of the season now playing, once per season. Failures leave it empty. */
+    fun loadEpisodes() {
+        if (!detail.isSeries) return
+        val target = season ?: detail.seasons?.firstOrNull()?.n ?: return
+        val s = _state.value
+        if (s.episodesSeason == target && (s.episodes.isNotEmpty() || s.episodesLoading)) return
+        val initial = detail.initialEpisodes
+        if (!initial.isNullOrEmpty() && target == detail.seasons?.firstOrNull()?.n && !detail.isAnime) {
+            _state.update { it.copy(episodes = initial, episodesSeason = target, episodesLoading = false) }
+            return
+        }
+        episodesJob?.cancel()
+        _state.update { it.copy(episodesSeason = target, episodesLoading = true, episodes = emptyList()) }
+        episodesJob = viewModelScope.launch {
+            val list = try {
+                val anilist = detail.item.anilistId
+                val tmdb = detail.item.tmdbId
+                when {
+                    anilist != null -> deps.api.animeEpisodes(anilist, target)
+                    tmdb != null -> deps.api.seasonEpisodes(tmdb, target)
+                    else -> emptyList()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emptyList()
+            }
+            _state.update {
+                if (it.episodesSeason != target) it
+                else it.copy(episodes = list, episodesLoading = false)
+            }
+        }
     }
 
     fun dismissNext() {

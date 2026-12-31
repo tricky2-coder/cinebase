@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: a playground for the player controls, no server or sign-in needed.
+     adb shell am start -n com.cinebase.tv/.debug.PlayerPlaygroundActivity -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".debug.PlayerPlaygroundActivity"
+            android:exported="true"
+            android:theme="@style/Theme.CineBase"
+            android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize" />
+    </application>
+</manifest>

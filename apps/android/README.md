@@ -23,7 +23,7 @@ or run on an emulator / TV (see "What has and hasn't been verified" below).
 | `:feature:search` | Search-as-you-type + Android TV voice search. |
 | `:feature:detail` | Title page: Play/Resume, My List toggle, season tabs + episodes, cast, related, more like this. |
 | `:feature:settings` | Switch profile, default server, auto-next, sign out. |
-| `:feature:player` | Player screen: D-pad controls (seek bar, ±10 s / 30 s when held, “Audio & subtitles”, “Settings” for speed and server, next episode), WebView menu on Back, "Next episode in Ns" card, progress sync. |
+| `:feature:player` | Player screen in the style of the Apple TV (tvOS) player: thin progress bar, round glass buttons (Subtitles, Audio, Playback, Next), frosted popover menus, Info / Episodes tabs, skip and scrub, "Up Next" card; glass menu for the WebView player. See "TV player controls". |
 | `:feature:person` | Person / voice-actor pages (bio, Known For, filmography), Follow + release-alert toggle, Notifications list. |
 | `:app-tv` | Application, manual dependency wiring, navigation, left navigation rail (with unread count), launcher banner, Watch Next publisher, `cinebase://title/...` deep links. |
 | `:app-mobile` | **Phone / tablet app** (Material 3, touch): sign-in, Who's Watching + PIN, Home, Search, My List, title page, full-screen landscape player with Media3's touch controls, Settings. Uses `:core:*` and `:core:presentation` only, no TV UI. |
@@ -84,8 +84,49 @@ Pressing Play (or an episode) opens the player with the user's default server fi
   the last 10 s a "Next episode in Ns" card appears, and the next episode starts at the end when
   Settings → auto-next is on.
 
-Remote: OK = play/pause (controls hidden) · Left/Right = −/+10 s (30 s steps when held) ·
-Up/Down/Menu = show controls · Back = hide controls, then exit.
+## TV player controls
+
+Modelled on the tvOS system player (`feature/player`: `TransportBar.kt`, `GlassMenu.kt`, `Glass.kt`,
+`TvGlyphs.kt`, `TvStyle.kt`; wiring in `PlayerScreen.kt` → `TvPlayerControls`).
+
+- **Layout:** title bottom-left with "S1 E3 · Episode name" above it; round glass buttons on the
+  right; a thin progress bar with the elapsed time riding under the playhead and the remaining time
+  at the right end; "Info" and "Episodes" tabs under the bar. Text is Inter (OFL, the closest free
+  face to SF Pro; `INTER-LICENSE.txt`), sizes are tvOS points halved (1920×1080 = 960×540 dp).
+- **Glass:** Android can't blur a video SurfaceView (RenderEffect needs API 31; Fire OS 8 is API 30).
+  While glass is on screen, a 128×72 copy of the video frame is taken with `PixelCopy` every
+  200 ms (700 ms when paused), box-blurred on the CPU and drawn behind each glass shape; a dark
+  tint keeps text readable over bright scenes. If copying fails (DRM), a plain tint is used.
+- **Remote:**
+
+  | Where | Key | Does |
+  | --- | --- | --- |
+  | Controls hidden | OK | play / pause and show the controls |
+  | | ◀ ▶, Rewind / Fast-forward | skip 10 s (round "10" indicator, presses add up); hold to scrub |
+  | | ▲ / ▼ | show the controls / show them with the Info panel |
+  | Progress bar | ◀ ▶ | skip 10 s while playing; while paused, or held, scrub (10 s → 30 s → 90 s steps) with a time bubble; release / OK jumps, Back cancels |
+  | | ▲ / ▼ | buttons / tabs |
+  | Buttons | ◀ ▶, OK | move, open the menu (Subtitles, Audio, Playback › Speed / Quality / Server) or play the next episode |
+  | Tabs | ◀ ▶, ▼ / OK | switch Info / Episodes, enter the episode row (OK plays an episode) |
+  | Anywhere | Menu ☰ / Captions | Subtitles menu |
+  | Anywhere | Back | one level out: menu page → menu → panel → tabs → controls → exit |
+
+  Controls hide after 5 s while playing (12 s on the Info / Episodes panel) and stay up while paused.
+  Focus is tracked in state rather than with Compose focus, so it can't be lost while layers fade.
+
+- **Playground (debug builds only):** the same controls on a public sample stream, no server or sign-in:
+
+  ```
+  adb shell am start -n com.cinebase.tv/.debug.PlayerPlaygroundActivity
+  adb shell am start -n com.cinebase.tv/.debug.PlayerPlaygroundActivity --es sample bipbop --el startMs 60000 --ez paused true
+  ```
+
+  The default sample is Tears of Steel; `bipbop` is Apple's test stream with subtitle tracks.
+  `startMs` near the end (e.g. 724000) shows the Up Next card.
+
+**Windows build note:** if Gradle fails with "Unable to establish loopback connection", the JDK's
+Unix-socket pipe can't use a TEMP path with an 8.3 short name. Set
+`JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<a long-name folder>` for the build.
 
 ## What has and hasn't been verified
 
@@ -94,9 +135,12 @@ Up/Down/Menu = show controls · Back = hide controls, then exit.
 | All Kotlin in every module compiles (0 errors, 0 warnings) | `kotlinc` 2.1.0 with the Compose and serialization plugins against the real AndroidX / Media3 / tv-material jars and the Android 15 framework jar |
 | 28 unit tests pass | model parsing (incl. person pages / notifications) + website-compatible media keys, token refresh rules, Bearer never sent to other hosts, embed URLs, next episode, server order, sniff rules, ad blocklist, bio clean-up, deep links |
 | Server side of playback | `/api/v1/streams/media` → `/api/v1/streams/proxy` → rewritten playlist → segment, end to end against a fake addon/CDN |
+| Gradle build of `:app-tv` (debug) and `:app-mobile` (Kotlin), 35 unit tests | Gradle 9.5.1, JDK 17, Android SDK 35 (2026-12-31) |
+| TV player controls | Debug playground on an Android TV 13 emulator (1920×1080, xhdpi): controls, menus and sub-pages, Info / Episodes panels and playing an episode, skip, scrub, Up Next, glass over live video |
 
-**Not verified yet:** a Gradle build (manifest, resources, Room's generated code, R8), running on an
-emulator or Fire TV, and real-world sniffing/WebView behaviour against the live Vidy / Server 1 pages.
+**Not verified yet:** a release build (R8), the signed-in app against a live server, a real Fire TV
+(glass cost on a Stick Lite, PixelCopy on its video path), and real-world sniffing/WebView behaviour
+against the live Vidy / Server 1 pages.
 The sniffer depends on those sites' current code; when it finds nothing, the WebView fallback takes over.
 
 **Not built yet (from plan.md):** seek-bar thumbnails, Baseline Profiles (need a connected device to

@@ -935,6 +935,7 @@ router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y']
     const same = asked && progress && progress.e === asked.e && (isAnime || progress.s === asked.s);
     Object.assign(player.cfg, {
       href: path, watch: `/watch${path}`, poster: t.item.poster_url || '', watched: watchedKey(req, player.cfg.key),
+      synopsis: String(t.item.synopsis || '').slice(0, 600), // the Apple TV look's Info panel
       start: asked ? { ...asked, ...(same && { t: progress.t, d: progress.d }) } : progress
     });
   }
@@ -953,9 +954,13 @@ router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y']
 // Every server's tier, for Settings and the player
 router.get('/api/providers/tiers', async (req, res) => {
   await ranking.load();
+  // Anime servers are "Server 2" to "Server 11" in the player: "Anime server N" here, so they aren't taken for the film ones
+  const anime = req.app.locals.animeServers || [];
+  const names = Object.fromEntries(anime.map(s => [s.id, String(s.label || s.id).replace(/^Server\b/, 'Anime server')]));
   res.set('Cache-Control', 'private, no-store').json({
     admin: req.session.user?.role === 'admin',
-    servers: ranking.catalog(['artplayer', ...vidsrc.domains(), ...(req.app.locals.animeServers || []).map(s => s.id)])
+    servers: ranking.catalog(['artplayer', ...vidsrc.domains(), ...anime.map(s => s.id)])
+      .map(srv => (names[srv.id] && srv.name === srv.id ? { ...srv, name: names[srv.id] } : srv))
   });
 });
 

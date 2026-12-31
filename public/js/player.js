@@ -381,7 +381,18 @@
     function kariPlays(mount, started) {
       mount?.addEventListener('playing', () => serverPicks?.record('artplayer', 'ok', Date.now() - started), { capture: true, once: true });
     }
-    document.getElementById('w-report')?.addEventListener('click', () => {
+    let activeFilm = null; // the film Kari (Auto) is playing (openFilm), for reporting the source itself
+    document.getElementById('w-report')?.addEventListener('click', async () => {
+      // On Kari (Auto) the source playing is what is broken, not all of Kari: report its provider and go on with
+      // Kari's next source. Only when Kari has no other does the player move to the next server.
+      if (serverRun.id === 'artplayer' && activeFilm?.reportNow) {
+        const r = activeFilm.reportNow();
+        if (r?.provider) serverPicks?.record(r.provider, 'report');
+        if (r?.next) {
+          showPlayerToast(`Thanks, ${r.name} was reported. Trying ${r.next}…`);
+          if (await r.switched) return;
+        }
+      }
       const sel = serverSelect();
       const name = [...(sel?.options || [])].find(o => o.value === (serverRun.id || sel?.value))?.textContent.trim() || 'This server';
       const nextOpt = moveOn('report');
@@ -3588,8 +3599,12 @@
         }
       }
       const say = text => { if (art && !signal.aborted) art.notice.show = text; };
+      // Sources of an unreliable or not working provider go after the others (server-picks.js: the server's
+      // counts and this browser's, e.g. a reported fake). Among good ones language and quality decide, as before.
+      const sourceBadness = s => { const t = serverPicks?.tierOf(s?.resolver); return t === 'not-working' ? 2 : t === 'unreliable' ? 1 : 0; };
       const byPref = (a, b) => {
         if (providerOrder(a, b)) return providerOrder(a, b);
+        if (sourceBadness(a) !== sourceBadness(b)) return sourceBadness(a) - sourceBadness(b);
         const savedH = parseQualityHeight(savedQuality());
         if (savedH > 0) {
           const ea = heightOf(a) === savedH ? 1 : 0;
@@ -3954,7 +3969,7 @@
         });
       }
 
-      async function switchWhenReady(list, height, language) {
+      async function switchWhenReady(list, height, language, quiet = false) { // true once it switched
         pendingSwitch?.abort();
         const task = pendingSwitch = new AbortController();
         const stop = AbortSignal.any([task.signal, signal]);
@@ -3974,8 +3989,10 @@
           if (height) remember(QUALITY_KEY, height + 'p');
           if (language) remember(AUDIO_KEY, language);
           change([ready], () => remember(language ? AUDIO_KEY : QUALITY_KEY, before));
+          return true;
         } catch {
-          if (!stop.aborted) say('That stream is unavailable. Keeping your current stream.');
+          if (!stop.aborted && !quiet) say('That stream is unavailable. Keeping your current stream.');
+          return false;
         } finally {
           task.abort();
         }
@@ -4026,6 +4043,22 @@
         failed(url) {
           dead.add(url);
           forgetQuickAnswer(query);
+        },
+        // Report a broken stream: the source playing now (a fake, the wrong film) is put aside and counts against its
+        // provider, and Kari's best other source goes on, from another provider if there is one
+        reportNow() {
+          const bad = now;
+          if (!bad) return null;
+          dead.add(streamKey(bad));
+          forgetQuickAnswer(query);
+          const rest = links.filter(alive).sort(byPref);
+          const others = [...rest.filter(s => s.resolver !== bad.resolver), ...rest.filter(s => s.resolver === bad.resolver)];
+          const next = others[0] || null;
+          return {
+            provider: bad.resolver || '', name: bad.label || bad.resolver || 'this source',
+            next: next ? next.label || next.resolver || 'the next source' : '',
+            switched: next ? switchWhenReady(others, undefined, undefined, true) : Promise.resolve(false)
+          };
         },
         isSmaller(height) { // than its playlist says
           now.quality = `${height}p`;
@@ -4122,7 +4155,7 @@
       showMediaMsg('Finding server...', false);
 
       const started = Date.now();
-      const film = openFilm(signal);
+      const film = activeFilm = openFilm(signal);
       try {
         const data = await film.first().catch(err => {
           if (!KARI_API_URL || signal.aborted) throw err;

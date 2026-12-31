@@ -14,7 +14,8 @@ for (const k of Object.keys(process.env)) if (/^(TURSO|ADMIN_|KARI_|PLEX_|TMDB_|
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-tiers-test-'));
 Object.assign(process.env, {
   VERCEL: '1', NODE_ENV: 'development', SESSION_SECRET: crypto.randomBytes(24).toString('hex'),
-  ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'admin123', DATA_DIR: dataDir, TMDB_API_KEY: '', KARI_API_URL: ''
+  ADMIN_USERNAME: 'admin', ADMIN_PASSWORD: 'admin123', DATA_DIR: dataDir, TMDB_API_KEY: '', KARI_API_URL: '',
+  ANIVEXA_URL: 'http://127.0.0.1:9' // nothing answers there; it only makes the anime servers 2 to 11 appear
 });
 
 const T = require('../public/js/server-tiers');
@@ -165,6 +166,8 @@ test('reports need a sign-in, valid input, and count once per person', async () 
   const me = tiers.json.servers.find(s => s.id === 'vidsrc.me');
   assert.equal(me.samples, 1, 'four presses from one person count once');
   assert.equal(tiers.json.servers.find(s => s.id === 'vidsrc.cc').tier, 'not-working');
+  const anime = tiers.json.servers.find(s => s.id === 'anizone');
+  assert.equal(anime?.name, 'Anime server 2', 'named as in the anime picker, not by its id');
 });
 
 test('only admins pin tiers or reset, and a pin is kept in app_settings', async () => {

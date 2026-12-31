@@ -327,8 +327,10 @@
       if (cfg.poster) { const img = el('img', 'sk-info-pic'); img.src = cfg.poster; img.alt = ''; info.append(img); }
       const text = el('div', 'sk-info-text');
       text.append(el('small', null, [epLabel(), cfg.year].filter(Boolean).join(' · ')), el('h3', null, cfg.title || ''));
+      // The episode's own story, else the title's (films have only that one)
       const now = E?.cached(E.state().s)?.find?.(x => x.n === E.state().e);
-      if (now?.overview) text.append(el('p', null, now.overview));
+      const story = now?.overview || cfg.synopsis;
+      if (story) text.append(el('p', null, story));
       const v = art.video;
       const facts = [ui()?.serverLabel() && `Server: ${ui().serverLabel()}`, ui()?.qualityLabel() && `Quality: ${ui().qualityLabel()}`, v?.videoWidth && `${v.videoWidth}×${v.videoHeight}`, ui()?.audioLabel() && `Audio: ${ui().audioLabel()}`].filter(Boolean);
       text.append(el('p', 'sk-info-facts', facts.join('  ·  ')));

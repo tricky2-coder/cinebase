@@ -2366,6 +2366,12 @@
       return urls;
     }
 
+    function sourceMenuLabel(source) {
+      // Artplayer treats menu labels as HTML. Keep provider text inert.
+      const label = [source.quality || 'Auto', source.resolver || source.label].filter(Boolean).join(' - ');
+      return label.replace(/[<>&]/g, '');
+    }
+
     function buildArtBaseOptions({ container, primary, sources, startUrl, candidateUrls, defaultSub, onFatalError, extra }) {
       const isCompact = window.innerWidth <= 560;
       const opts = {
@@ -2384,7 +2390,7 @@
         miniProgressBar: true,
         playsInline: true,
         controls: [createArtWrapperFullscreenControl()],
-        quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
+        quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: sourceMenuLabel(s), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
         customType: {
           m3u8: createHlsM3u8Handler(candidateUrls, onFatalError)
         },
@@ -2403,7 +2409,7 @@
 
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra } = {}) {
       art.on('quality', item => {
-        if (item?.html) try { localStorage.setItem(QUALITY_KEY, item.html); } catch {}
+        if (item?.html) try { localStorage.setItem(QUALITY_KEY, item.html.split(' - ')[0]); } catch {}
       });
       art.on('video:error', () => { if (onError) onError(); });
       art.on('ready', () => {
@@ -2508,7 +2514,7 @@
         destroyMediaArtplayer();
         hideMediaMsg();
 
-        const sources = data.sources;
+        const sources = data.sources.slice().sort(providerOrder);
         const primary = pickPreferredSource(sources);
         const candidateUrls = buildCandidateUrls(sources, primary);
         const startUrl = candidateUrls[0] || primary.url;
@@ -2776,7 +2782,7 @@
           animeServerSel.value = keepAuto ? 'auto' : (data.provider || 'auto');
         }
 
-        const sources = data.sources;
+        const sources = data.sources.slice().sort(providerOrder);
         const primary = pickPreferredSource(sources);
         const subtitles = Array.isArray(data.subtitles) ? data.subtitles.slice().sort(providerOrder) : [];
         const defaultSub = subtitles.find(s => s.default) || subtitles[0] || null;

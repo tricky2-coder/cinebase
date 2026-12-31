@@ -962,7 +962,23 @@
         Number.isFinite(+seg.end) && +seg.end > +seg.start);
     }
 
+    // A detached or disabled TextTrack can expose null cue lists during HLS changes.
+    // Artplayer 5.4 assumes they are iterable. Keep the workaround local to this instance.
+    function guardCueLists(subtitle) {
+      if (!subtitle || !Object.isExtensible(subtitle)) return;
+      const proto = Object.getPrototypeOf(subtitle);
+      for (const name of ['cues', 'activeCues']) {
+        const get = proto && Object.getOwnPropertyDescriptor(proto, name)?.get;
+        if (!get || Object.hasOwn(subtitle, name)) continue;
+        Object.defineProperty(subtitle, name, {
+          configurable: true,
+          get() { return this.textTrack?.[name] == null ? [] : get.call(this); }
+        });
+      }
+    }
+
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film, sources = [], candidateUrls = null, currentSource = null, initialSubtitles = [], subtitleQuery = null, onSubtitleController = null } = {}) {
+      guardCueLists(art.subtitle);
       let activeAnimeSource = currentSource || sources[0] || null;
       for (const [name, event] of [['play', 'play'], ['pause', 'pause'], ['seeked', 'seeked'], ['timeupdate', 'time'], ['ended', 'ended']]) {
         art.on(`video:${name}`, () => tellParty(event, art.currentTime, art.duration));

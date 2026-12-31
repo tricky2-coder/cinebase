@@ -169,3 +169,21 @@ test('quick starts respect a saved language and defer unknown audio to discovery
   payload.sources.pop();
   assert.equal(await quick(),null);
 });
+
+test('disabled and detached subtitle tracks tolerate null cue lists and recover', () => {
+  class Subtitle {
+    get cues() { return Array.from(this.textTrack.cues); }
+    get activeCues() { return Array.from(this.textTrack.activeCues); }
+  }
+  const sub = new Subtitle();
+  playerFunction('guardCueLists')(sub);
+  for (const track of [null, {cues:null,activeCues:null}]) {
+    sub.textTrack = track;
+    assert.equal(sub.cues.length,0);
+    assert.equal(sub.activeCues.length,0);
+  }
+  sub.textTrack = { cues:['a','b'], activeCues:['b'] };
+  assert.deepEqual(sub.cues,['a','b']);
+  assert.deepEqual(sub.activeCues,['b']);
+  assert.equal(Object.hasOwn(new Subtitle(), 'cues'),false);
+});

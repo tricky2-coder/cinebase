@@ -7,7 +7,7 @@ const anilist = require('../services/anilist');
 const recommend = require('../services/recommend');
 
 const router = express.Router();
-const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key';
+const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key,duration_min'; // runtime: shown in the card pop-up
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SKIP_GENRES = new Set(['TV Movie', 'News', 'Talk', 'Soap']);
 
@@ -142,17 +142,26 @@ async function rowHtml(req, res, key) {
   return d.row ? render(req, res, 'site/_row', { r: d.row }) : '';
 }
 
+// A row slower than this counts as failed (the page offers it again), so one slow source cannot hold up the rest of its batch
+const ROW_DEADLINE_MS = 6000;
+const deadline = (ms, p) => {
+  let timer;
+  return Promise.race([p, new Promise((_, no) => { timer = setTimeout(no, ms, new Error(`took longer than ${ms} ms`)); })]).finally(() => clearTimeout(timer));
+};
+
 // GET /rows?keys=home:action,home:hindi -> { "home:action": "<section…>", … }
+// The page adds pv=<profile> (ignored here, the session decides) so the browser never reuses one profile's rows for another.
+// Rows depend on the profile, so they stay private; stale-while-revalidate lets a return visit show them at once.
 router.get('/rows', async (req, res) => {
   const keys = [...new Set(String(req.query.keys || '').split(',').filter(Boolean))].slice(0, 12);
-  const html = await Promise.allSettled(keys.map(k => rowHtml(req, res, k)));
+  const html = await Promise.allSettled(keys.map(k => deadline(ROW_DEADLINE_MS, rowHtml(req, res, k))));
   const out = {};
   let failed = false;
   keys.forEach((k, i) => {
     if (html[i].status === 'fulfilled') out[k] = html[i].value ?? '';
     else { failed = true; console.error(`Row "${k}" failed:`, html[i].reason?.message); } // left out: the page offers a retry
   });
-  res.set('Cache-Control', failed ? 'no-store' : 'private, max-age=60');
+  res.set('Cache-Control', failed ? 'no-store' : 'private, max-age=60, stale-while-revalidate=300');
   res.json(out);
 });
 
@@ -240,7 +249,7 @@ async function localRows(profileId) {
 async function localHome(req, res) {
   const { rows, ...data } = await localRows(req.session.activeProfileId);
   res.render('site/home', {
-    title: 'Home', ...data, providers: [],
+    title: 'Home', ...data, providers: await localProviders().catch(e => { console.error('Local providers failed:', e.message); return []; }),
     rows: await Promise.all(rows.map(async r => ({ key: r.name, html: await render(req, res, 'site/_row', { r }) }))),
     offline: false
   });
@@ -248,8 +257,8 @@ async function localHome(req, res) {
 
 // ---------- Movies / Series ----------
 const SORTS = {
-  movie: { popular: 'Popular', rating: 'Top Rated', hidden: 'Hidden Gems', newest: 'Newest', now: 'Now Playing', upcoming: 'Upcoming' },
-  tv: { popular: 'Popular', rating: 'Top Rated', hidden: 'Hidden Gems', newest: 'Newest', now: 'Airing Now', upcoming: 'Upcoming' }
+  movie: { popular: 'Popular', rating: 'Top Rated', hidden: 'Hidden Gems', newest: 'Newest', oldest: 'Oldest', now: 'Now Playing', upcoming: 'Upcoming' },
+  tv: { popular: 'Popular', rating: 'Top Rated', hidden: 'Hidden Gems', newest: 'Newest', oldest: 'Oldest', now: 'Airing Now', upcoming: 'Upcoming' }
 };
 const LENGTHS = {
   movie: { short: ['Under 90 min', null, 90], medium: ['90–120 min', 90, 120], long: ['Over 2 hours', 120, null] },
@@ -257,6 +266,54 @@ const LENGTHS = {
 };
 const CERTS = ['G', 'PG', 'PG-13', 'R', 'NC-17'];
 const MIN_YEAR = 1950;
+// Quick Watch: the film (or one episode) is at most this many minutes
+const QUICK = { 30: 'Under 30 min', 60: 'Under 60 min', 90: 'Under 90 min' };
+// Where a title was made (TMDB's origin country). Local titles have no country, so the library leaves this out.
+const COUNTRIES = {
+  US: 'United States', GB: 'United Kingdom', IN: 'India', KR: 'South Korea', JP: 'Japan', CN: 'China', FR: 'France', ES: 'Spain',
+  DE: 'Germany', IT: 'Italy', CA: 'Canada', AU: 'Australia', MX: 'Mexico', BR: 'Brazil', TR: 'Turkey', NG: 'Nigeria'
+};
+// Sorts the library itself can do: it has ratings and years, but no popularity or release dates
+const LOCAL_SORTS = { popular: 'All', rating: 'Top Rated', newest: 'Newest', oldest: 'Oldest' };
+// Moods: shortcuts to filters both catalogues already have. `live` uses TMDB genre ids and themes,
+// `local` the library's genre names; a mood a catalogue can't do is left out there.
+const MOODS = {
+  movie: [
+    ['Laugh out loud', { genre: '35' }, { genre: 'Comedy' }],
+    ['Edge of your seat', { genre: '53' }, { genre: 'Thriller' }],
+    ['Mind-bending', { theme: 'time-travel' }, { genre: 'Sci-Fi' }],
+    ['Pure adrenaline', { genre: '28' }, { genre: 'Action' }],
+    ['Feel the love', { theme: 'romcom' }, { genre: 'Romance' }],
+    ['Something spooky', { genre: '27' }, { genre: 'Horror' }],
+    ['Real stories', { theme: 'true-story' }, null],
+    ['Family night', { genre: '10751' }, { genre: 'Family' }],
+    ['Short on time', { quick: '90' }, { quick: '90' }],
+    ['Hidden gems', { sort: 'hidden' }, null]
+  ],
+  tv: [
+    ['Binge a mystery', { theme: 'whodunit' }, { genre: 'Mystery' }],
+    ['Laugh out loud', { genre: '35' }, { genre: 'Comedy' }],
+    ['Dark and gripping', { genre: '80' }, { genre: 'Crime' }],
+    ['Other worlds', { genre: '10765' }, { genre: 'Sci-Fi' }],
+    ['Something spooky', { theme: 'vampires' }, { genre: 'Horror' }],
+    ['Edge of your seat', null, { genre: 'Thriller' }],
+    ['Anime nights', null, { genre: 'Anime' }],
+    ['One episode, quickly', { quick: '30' }, { quick: '30' }],
+    ['Hidden gems', { sort: 'hidden' }, null]
+  ]
+};
+// The moods for a page, each with its link; in the library only the ones that have titles
+async function moodsFor(media, base, local) {
+  const list = MOODS[media].map(([name, live, own]) => ({ name, q: local ? own : live })).filter(m => m.q);
+  const href = q => `${base}?${new URLSearchParams(q)}`;
+  if (!local) return list.map(m => ({ name: m.name, href: href(m.q) }));
+  const { genres } = await localFiltersOf(media, {});
+  const counts = await Promise.all(list.map(async m => {
+    if (m.q.genre) return genres.some(g => g.id === m.q.genre) ? 1 : 0; // a genre the library has has titles
+    return (await localFind(media, (await localFiltersOf(media, m.q)).f, 1, null, 1)).total;
+  }));
+  return list.filter((m, i) => counts[i] > 0).map(m => ({ name: m.name, href: href(m.q) }));
+}
 
 // The filters in a request, checked: anything unknown is left out
 async function filtersOf(media, q) {
@@ -273,49 +330,86 @@ async function filtersOf(media, q) {
     provider: tmdb.STREAM_PROVIDERS.find(p => p.id === q.provider) || null,
     language: tmdb.LANGS[q.language] ? q.language : '',
     cert: media === 'movie' && CERTS.includes(q.cert) ? q.cert : '',
-    length: LENGTHS[media][q.length] ? q.length : ''
+    length: LENGTHS[media][q.length] ? q.length : '',
+    ...extraFilters(q)
   };
+  return { f: tidyYears(f, maxYear), genres, maxYear };
+}
+// Filters both catalogues understand on top of the ones above (the apps can send them too)
+const extraFilters = q => ({
+  country: COUNTRIES[q.country] ? q.country : '',
+  quick: QUICK[q.quick] ? q.quick : '',
+  hide: q.hide === 'watched' ? 'watched' : ''
+});
+function tidyYears(f, maxYear) {
   if (f.from && f.from <= MIN_YEAR) f.from = null; // the slider's ends mean "no limit"
   if (f.to && f.to >= maxYear) f.to = null;
   if (f.from && f.to && f.from > f.to) [f.from, f.to] = [f.to, f.from];
   if (f.year) { f.from = null; f.to = null; }
-  return { f, genres, maxYear };
+  return f;
+}
+// Runtime bounds of a length bucket and Quick Watch together: [min, max] in minutes, undefined for no limit
+function runtimeOf(media, f) {
+  const [, min, max] = f.length ? LENGTHS[media][f.length] : [];
+  const quick = f.quick ? Number(f.quick) : null;
+  const top = [max, quick].filter(Boolean);
+  return [min || undefined, top.length ? Math.min(...top) : undefined];
 }
 
 // One page of titles for those filters
 async function findTitles(media, f, page) {
   const themeOpts = f.theme ? await tmdb.themeFilter(f.theme) : null;
-  const [, runtimeMin, runtimeMax] = f.length ? LENGTHS[media][f.length] : [];
+  const [runtimeMin, runtimeMax] = runtimeOf(media, f);
   return tmdb.discover(media, {
     ...themeOpts,
     genre: [themeOpts?.genre, f.genre?.id].filter(Boolean).join(',') || undefined,
     sort: f.sort, year: f.year, yearFrom: f.from, yearTo: f.to, language: f.language, provider: f.provider?.id,
-    minRating: f.rating, cert: f.cert, runtimeMin, runtimeMax, page
+    minRating: f.rating, cert: f.cert, runtimeMin, runtimeMax, country: f.country || undefined, page
   });
 }
 const pageOf = v => Math.min(Math.max(1, parseInt(v, 10) || 1), 500);
+
+// What this profile has started or finished, to leave out of a list ("Hide watched")
+async function watchedBy(profileId) {
+  if (!profileId) return null;
+  const rows = await db.all('SELECT media_type, media_id, href FROM watch_history WHERE profile_id = ?', profileId);
+  const seen = new Set();
+  for (const r of rows) { seen.add(r.href); seen.add(`${r.media_type}:${r.media_id}`); }
+  return seen;
+}
+const isWatched = (seen, c) => Boolean(seen && (seen.has(c.href || `/t/${c.id}`) ||
+  (c.tmdb_id && seen.has(`${c.type === 'Series' ? 'series' : 'movie'}:${c.tmdb_id}`)) || (c.anilist_id && seen.has(`anime:${c.anilist_id}`))));
 
 async function browse(req, res, media) {
   const q = req.query;
   const base = media === 'tv' ? '/series' : '/movies';
   const noun = media === 'tv' ? 'Shows' : 'Movies';
-  if (!tmdb.enabled()) return localBrowse(req, res, media, noun);
+  // Without a TMDB key the library's own titles are browsed with the filters it has data for
+  const local = !tmdb.enabled();
 
   try {
-    const { f, genres, maxYear } = await filtersOf(media, q);
+    const { f, genres, maxYear, ...lib } = local ? await localFiltersOf(media, q) : await filtersOf(media, q);
     const params = {
       sort: f.sort === 'popular' ? '' : f.sort, theme: f.theme?.slug, genre: f.genre?.id, year: f.year, from: f.from, to: f.to,
-      rating: f.rating, provider: f.provider?.id, language: f.language, cert: f.cert, length: f.length
+      rating: f.rating, provider: f.provider?.id, language: f.language, cert: f.cert, length: f.length,
+      country: f.country, quick: f.quick, hide: f.hide
     };
     const url = (over = {}) => {
       const s = new URLSearchParams(Object.entries({ ...params, ...over }).filter(([, v]) => v)).toString();
       return base + (s ? `?${s}` : '');
     };
     const partial = ['grid', 'page', 'count'].includes(q.partial) ? q.partial : '';
-    const [result, trending] = await Promise.all([
-      findTitles(media, f, pageOf(q.page)),
-      partial ? null : tmdb.trendingOf(media).catch(() => null)
+    const profileId = req.session.activeProfileId;
+    const [result, trending, seen] = await Promise.all([
+      local ? localFind(media, f, pageOf(q.page), profileId) : findTitles(media, f, pageOf(q.page)),
+      partial || local ? null : tmdb.trendingOf(media).catch(() => null),
+      f.hide && !local ? watchedBy(profileId) : null // the library leaves them out in its query
     ]);
+    const items = seen ? result.items.filter(c => !isWatched(seen, c)) : result.items;
+    const sorts = local ? LOCAL_SORTS : SORTS[media];
+    const languages = local ? lib.languages : tmdb.LANGS;
+    const unfiltered = Object.values(params).every(v => !v);
+    const moods = unfiltered && partial !== 'page' && partial !== 'count' ? await moodsFor(media, base, local).catch(() => []) : [];
 
     const chips = [
       f.theme && [f.theme.name, { theme: '' }],
@@ -323,33 +417,112 @@ async function browse(req, res, media) {
       (f.from || f.to) && [`${f.from || 'Before'}${f.from && f.to ? '–' : ' '}${f.to || 'onwards'}`, { from: '', to: '' }],
       f.rating && [`${f.rating}+ rating`, { rating: '' }],
       f.provider && [f.provider.name, { provider: '' }],
-      f.language && [tmdb.LANGS[f.language], { language: '' }],
+      f.language && [languages[f.language], { language: '' }],
+      f.country && [COUNTRIES[f.country], { country: '' }],
       f.cert && [`Rated ${f.cert}`, { cert: '' }],
       f.length && [LENGTHS[media][f.length][0], { length: '' }],
+      f.quick && [`Quick Watch: ${QUICK[f.quick].toLowerCase()}`, { quick: '' }],
+      f.hide && ['Hiding watched', { hide: '' }],
       f.genre && [f.genre.name, { genre: '' }]
     ].filter(Boolean).map(([label, over]) => ({ label, href: url(over) }));
 
     const data = {
-      title: `${SORTS[media][f.sort]} ${f.genre ? `${f.genre.name} ` : ''}${noun}`,
-      media, base, noun, f, url, chips, genres, sorts: SORTS[media], lengths: LENGTHS[media], certs: media === 'movie' ? CERTS : [],
-      languages: tmdb.LANGS, providers: tmdb.STREAM_PROVIDERS, minYear: MIN_YEAR, maxYear,
-      items: result.items, total: result.total, page: result.page, pages: result.pages,
+      title: `${sorts[f.sort]} ${f.genre ? `${f.genre.name} ` : ''}${noun}`,
+      media, base, noun, f, url, chips, genres, sorts, lengths: LENGTHS[media], certs: media === 'movie' && !local ? CERTS : [],
+      languages, providers: local ? lib.providers : tmdb.STREAM_PROVIDERS, countries: local ? {} : COUNTRIES, quicks: QUICK,
+      local, signedIn: Boolean(profileId), moods, minYear: MIN_YEAR, maxYear,
+      items, total: result.total, page: result.page, pages: result.pages,
       next: result.page < result.pages ? url({ page: result.page + 1 }) : null
     };
     if (partial === 'count') return res.json({ total: result.total, more: result.pages >= 500 });
     if (partial === 'page') return res.render('site/_grid_page', data);
     if (partial === 'grid') return res.render('site/_browse_root', data);
-    res.render('site/discover', { ...data, hero: await heroOf(trending?.items || result.items) });
+    res.render('site/discover', { ...data, hero: await heroOf(local ? result.items : trending?.items || result.items) });
   } catch (e) {
-    console.error('TMDB request failed:', e.message);
+    console.error(local ? 'Library browse failed:' : 'TMDB request failed:', e.message);
     res.status(502).render('error', { title: 'Titles unavailable', message: 'Could not load titles right now. Please try again in a moment.' });
   }
 }
 
 const localTitles = media => db.all(`SELECT ${CARD_COLS} FROM titles WHERE type = ? ORDER BY rating DESC, id LIMIT 200`, media === 'tv' ? 'Series' : 'Movie');
-async function localBrowse(req, res, media, noun) {
-  const items = await localTitles(media);
-  res.render('site/browse', { title: noun, heading: noun, items, total: items.length, emptyMsg: 'Nothing here yet.' });
+const typeOf = media => (media === 'tv' ? 'Series' : 'Movie');
+const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+// The library's filters: its own genres, languages and services, in the same shape filtersOf() gives
+async function localFiltersOf(media, q) {
+  const maxYear = new Date().getFullYear() + 1;
+  const yearOf = v => (/^\d{4}$/.test(v || '') && +v >= 1900 && +v <= maxYear + 5 ? +v : null);
+  const [genreRows, langRows, platRows] = await Promise.all([
+    db.all("SELECT DISTINCT genre FROM titles WHERE type = ? AND genre IS NOT NULL AND genre != '' ORDER BY genre", typeOf(media)),
+    db.all("SELECT DISTINCT language FROM titles WHERE type = ? AND language IS NOT NULL AND language != '' ORDER BY language", typeOf(media)),
+    db.all("SELECT DISTINCT platform FROM titles WHERE type = ? AND platform IS NOT NULL AND platform != ''", typeOf(media))
+  ]);
+  const genres = genreRows.map(r => ({ id: r.genre, name: r.genre }));
+  // Stored as names ("Hindi"); the address uses TMDB's codes where there is one, so links work in both catalogues
+  const languages = Object.fromEntries(langRows.map(({ language: name }) => [
+    Object.keys(tmdb.LANGS).find(c => same(tmdb.LANGS[c], name)) || name.toLowerCase().replace(/[^a-z]+/g, '-'), name
+  ]));
+  const providers = tmdb.STREAM_PROVIDERS.filter(p => platRows.some(r => same(r.platform, p.name)));
+  const f = {
+    sort: LOCAL_SORTS[q.sort] ? q.sort : 'popular',
+    genre: genres.find(g => g.id === q.genre) || null,
+    theme: null,
+    year: yearOf(q.year),
+    from: yearOf(q.from), to: yearOf(q.to),
+    rating: ['6', '7', '8'].includes(q.rating) ? q.rating : '',
+    // Any known service, so a link to one the library has nothing on still says so
+    provider: tmdb.STREAM_PROVIDERS.find(p => p.id === q.provider) || null,
+    language: languages[q.language] ? q.language : '',
+    cert: '',
+    length: LENGTHS[media][q.length] ? q.length : '',
+    ...extraFilters(q),
+    country: ''
+  };
+  f.languageName = languages[f.language] || '';
+  return { f: tidyYears(f, maxYear), genres, maxYear, languages, providers };
+}
+
+// One page of library titles for those filters. Titles without the data a filter needs are left out, never guessed.
+async function localFind(media, f, page = 1, profileId = null, per = 48) {
+  const where = ['type = ?'], args = [typeOf(media)];
+  const add = (sql, ...a) => { where.push(sql); args.push(...a); };
+  if (f.genre) add('genre = ?', f.genre.name);
+  if (f.year) add('release_year = ?', f.year);
+  if (f.from) add('release_year >= ?', f.from);
+  if (f.to) add('release_year <= ?', f.to);
+  if (f.rating) add('rating >= ?', Number(f.rating));
+  if (f.provider) add('LOWER(TRIM(platform)) = ?', f.provider.name.toLowerCase());
+  if (f.language) add('LOWER(TRIM(language)) = ?', String(f.languageName || tmdb.LANGS[f.language] || f.language).toLowerCase());
+  const [min, max] = runtimeOf(media, f);
+  if (min) add('duration_min >= ?', min);
+  if (max) add('duration_min <= ?', max);
+  if (f.hide && profileId) {
+    add(`NOT EXISTS (SELECT 1 FROM watch_history h WHERE h.profile_id = ? AND (h.href = '/t/' || titles.id
+      OR (titles.tmdb_id IS NOT NULL AND h.media_type IN ('movie', 'series') AND h.media_id = CAST(titles.tmdb_id AS TEXT))))`, profileId);
+  }
+  const order = {
+    rating: 'rating IS NULL, rating DESC, release_year DESC, id',
+    newest: 'release_year DESC, id DESC',
+    oldest: 'release_year ASC, id'
+  }[f.sort] || 'rating IS NULL, rating DESC, id';
+  const sql = `FROM titles WHERE ${where.join(' AND ')}`;
+  const [{ n }, rows] = await Promise.all([
+    db.get(`SELECT COUNT(*) AS n ${sql}`, ...args),
+    db.all(`SELECT ${CARD_COLS} ${sql} ORDER BY ${order} LIMIT ? OFFSET ?`, ...args, per, (page - 1) * per)
+  ]);
+  const total = Number(n) || 0;
+  return { items: rows.map(r => ({ ...r, href: `/t/${r.id}` })), total, page, pages: Math.max(1, Math.ceil(total / per)) };
+}
+
+// Browse by Provider without TMDB: only services the library lists titles on, each opening the list that has them
+async function localProviders() {
+  const rows = await db.all("SELECT platform, type, COUNT(*) AS n FROM titles WHERE platform IS NOT NULL AND platform != '' GROUP BY platform, type");
+  return tmdb.PROVIDERS.map(p => {
+    const mine = rows.filter(r => same(r.platform, p.name));
+    if (!mine.length) return null;
+    if (p.href) return p; // Crunchyroll opens the Anime section, as it does with TMDB
+    return { ...p, href: `${mine.some(r => r.type === 'Movie') ? '/movies' : '/series'}?provider=${p.id}` };
+  }).filter(Boolean);
 }
 
 router.get('/movies', (req, res) => browse(req, res, 'movie'));
@@ -419,5 +592,7 @@ module.exports = router;
 // Shared with the app API (routes/api-v1.js), so the apps and the pages always show the same thing
 module.exports.data = {
   within, viewer, rowData, homeKeys, personalRows, heroOf, localRows, localTitles,
-  SORTS, LENGTHS, CERTS, MIN_YEAR, filtersOf, findTitles, pageOf, parseDay, calendarDay
+  SORTS, LENGTHS, CERTS, MIN_YEAR, filtersOf, findTitles, pageOf, parseDay, calendarDay,
+  // Added for the library catalogue and the newer filters
+  QUICK, COUNTRIES, LOCAL_SORTS, localFiltersOf, localFind, localProviders, watchedBy, isWatched
 };

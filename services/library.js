@@ -243,11 +243,38 @@ async function getProgress(profileId, mediaType, mediaId) {
   return row || null;
 }
 
-async function saveProgress(userId, profileId, body = {}, { allowDefaultHref = false } = {}) {
+// ---------------------------------------------------------------- PRIVATE VIEWING
+// A switch per sign-in and per profile, kept in the server-side session (no schema change). While it is on,
+// history and progress writes from that session are checked and accepted but not stored, so they never reach
+// Continue Watching, statistics or the recommendation rows (which are built from watch_history). It records
+// the account too, so it cannot apply to another account or profile; signing out or in again ends it.
+// Kids profiles cannot use it, so their viewing stays visible to the adults on the account.
+function privateViewingOn(session, userId, profile) {
+  const pv = session?.privateViewing;
+  if (!pv || !userId || !profile?.id || profile.is_kids) return false;
+  return Number(pv.userId) === Number(userId) && Array.isArray(pv.profiles) && pv.profiles.includes(Number(profile.id));
+}
+
+function setPrivateViewing(session, userId, profile, on) {
+  if (!session || !userId || !profile?.id) throw fail(409, 'No active profile');
+  if (on && profile.is_kids) throw fail(403, 'Private viewing is not available on Kids profiles.');
+  const mine = session.privateViewing && Number(session.privateViewing.userId) === Number(userId) ? session.privateViewing.profiles : [];
+  const ids = new Set((Array.isArray(mine) ? mine : []).map(Number));
+  if (on) ids.add(Number(profile.id));
+  else ids.delete(Number(profile.id));
+  if (ids.size) session.privateViewing = { userId: Number(userId), profiles: [...ids] };
+  else delete session.privateViewing;
+  return privateViewingOn(session, userId, profile);
+}
+
+// Returns { stored }: false when private viewing is on (from the session, or `private_viewing: true` sent by an
+// app client that has no web session). The payload is validated either way, so errors stay the same.
+async function saveProgress(userId, profileId, body = {}, { allowDefaultHref = false, privateViewing = false } = {}) {
   const { media_type, media_id, title, season, episode, progress_seconds, duration_seconds } = body;
   const href = safeInternalHref(body.href) || (allowDefaultHref ? defaultHref(media_type, media_id) : null);
   const poster = safeMediaUrl(body.poster_url) || '';
   if (!media_type || !media_id || !title || !href) throw fail(400, 'Missing or invalid media fields');
+  if (privateViewing || body.private_viewing === true) return { stored: false };
   const t = String(title).slice(0, 240);
   const exists = await db.get('SELECT id FROM watch_history WHERE profile_id = ? AND media_type = ? AND media_id = ?', profileId, media_type, String(media_id));
   if (exists) {
@@ -263,6 +290,7 @@ async function saveProgress(userId, profileId, body = {}, { allowDefaultHref = f
       profileId, userId, media_type, String(media_id), t, poster, href, season || null, episode || null, progress_seconds || 0, duration_seconds || 0
     );
   }
+  return { stored: true };
 }
 
 async function removeHistory(profileId, mediaType, mediaId) {
@@ -308,5 +336,6 @@ module.exports = {
   AVATAR_PRESETS, listProfiles, profilesOf, getProfile, createProfile, updateProfile, deleteProfile, verifyProfileSwitch,
   listWatchlist, watchlistStatus, cleanWatchlistItem, addWatchlist, removeWatchlist, toggleWatchlist,
   listHistory, getProgress, saveProgress, removeHistory, clearHistory, restoreHistory,
+  privateViewingOn, setPrivateViewing,
   unreadNotificationCount
 };

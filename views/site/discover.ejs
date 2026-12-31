@@ -1,6 +1,7 @@
 <%- include('_head') %>
 <% if (hero.length) { %><%- include('_hero', { slides: hero }) %><% } %>
-<main class="b-page<%= hero.length ? ' has-hero' : '' %>" id="browse-root" data-base="<%= base %>">
+<%# data-profile: the last filters are remembered per profile (browse.js) %>
+<main class="b-page<%= hero.length ? ' has-hero' : '' %>" id="browse-root" data-base="<%= base %>" data-profile="<%= typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : 0 %>">
   <%- include('_browse_root') %>
 </main>
 <%

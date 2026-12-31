@@ -4,11 +4,20 @@ const db = require('../db');
 const tmdb = require('../services/tmdb');
 const anilist = require('../services/anilist');
 const library = require('../services/library');
+const profileStats = require('../services/profile-stats');
+const recommend = require('../services/recommend');
 const { requireUser, safeNext } = require('../middleware/auth');
 const { pinLimiter } = require('../middleware/rate-limits');
 
 const router = express.Router();
 router.use(requireUser);
+
+// Whether private viewing is on for the active profile in this sign-in; views can show it (res.locals.privateViewing)
+const isPrivate = req => library.privateViewingOn(req.session, req.session.user?.id, req.session.activeProfile);
+router.use((req, res, next) => {
+  res.locals.privateViewing = isPrivate(req);
+  next();
+});
 
 const { safeInternalHref, safeMediaUrl, AVATAR_PRESETS } = library;
 // Library rules answer with a status and a message; anything else is a server error
@@ -429,37 +438,15 @@ router.get('/api/history/progress/:mediaType/:mediaId', async (req, res) => {
   }
 });
 
+// Same rules as the app API (services/library.js saveProgress). With private viewing on, the position is
+// accepted but not stored: { success: true, stored: false }.
 router.post('/api/history', async (req, res) => {
   try {
     const profileId = req.session.activeProfileId;
     if (!profileId) return res.status(401).json({ error: 'No active profile' });
-    const { media_type, media_id, title, poster_url, href, season, episode, progress_seconds, duration_seconds } = req.body;
-    const cleanHref = safeInternalHref(href);
-    const cleanPoster = safeMediaUrl(poster_url) || '';
-    if (!media_type || !media_id || !title || !cleanHref) {
-      return res.status(400).json({ error: 'Missing or invalid media fields' });
-    }
-    const exists = await db.get(
-      'SELECT id FROM watch_history WHERE profile_id = ? AND media_type = ? AND media_id = ?',
-      profileId, media_type, String(media_id)
-    );
-    if (exists) {
-      await db.run(
-        `UPDATE watch_history SET title = ?, poster_url = ?, href = ?, season = ?, episode = ?, progress_seconds = ?, duration_seconds = ?, updated_at = datetime('now')
-         WHERE id = ?`,
-        String(title).slice(0, 240), cleanPoster, cleanHref, season || null, episode || null, progress_seconds || 0, duration_seconds || 0, exists.id
-      );
-    } else {
-      await db.run(
-        `INSERT INTO watch_history (profile_id, user_id, media_type, media_id, title, poster_url, href, season, episode, progress_seconds, duration_seconds)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        profileId, req.session.user.id, media_type, String(media_id), String(title).slice(0, 240), cleanPoster, cleanHref, season || null, episode || null, progress_seconds || 0, duration_seconds || 0
-      );
-    }
-    res.json({ success: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+    const { stored } = await library.saveProgress(req.session.user.id, profileId, req.body, { privateViewing: isPrivate(req) });
+    res.json({ success: true, stored });
+  } catch (e) { refuse(res, e); }
 });
 
 // Takes one title (?href=/tv/123) or everything (?all=1) off Continue Watching.
@@ -496,6 +483,56 @@ router.delete('/api/history/:mediaType/:mediaId', async (req, res) => {
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+// ---------------------------------------------------------------- PROFILE & PRIVACY (Settings)
+
+const noStore = res => res.set('Cache-Control', 'private, no-store');
+const privacyState = req => {
+  const p = req.session.activeProfile;
+  return {
+    privateViewing: isPrivate(req),
+    available: Boolean(p && !p.is_kids),
+    profile: p ? { id: p.id, name: p.name, is_kids: Boolean(p.is_kids) } : null
+  };
+};
+
+// Private viewing for the active profile in this sign-in only (D13)
+router.get('/api/privacy', (req, res) => noStore(res).json(privacyState(req)));
+router.post('/api/privacy', (req, res) => {
+  if (typeof req.body?.privateViewing !== 'boolean') return res.status(400).json({ error: 'privateViewing must be true or false' });
+  try {
+    library.setPrivateViewing(req.session, req.session.user.id, req.session.activeProfile, req.body.privateViewing);
+    noStore(res).json(privacyState(req));
+  } catch (e) { refuse(res, e); }
+});
+
+// Viewing statistics of the active profile, read from its history (D06–D09). ?full=1 adds genres and series endings.
+router.get('/api/profile/stats', async (req, res) => {
+  try {
+    noStore(res).json(await profileStats.viewingStats(req.session.activeProfileId, { lookups: req.query.full === '1' }));
+  } catch (e) { refuse(res, e); }
+});
+router.get('/profile/stats', async (req, res, next) => {
+  try {
+    const stats = await profileStats.viewingStats(req.session.activeProfileId, { lookups: true });
+    noStore(res).render('site/profile_stats', { title: 'Viewing statistics', stats, finishedShare: Math.round(profileStats.FINISHED * 100) });
+  } catch (e) { next(e); }
+});
+
+// The Settings page itself is rendered by routes/site.js; this adds the short summary its Profile & privacy section shows
+router.get('/settings', async (req, res, next) => {
+  res.locals.profileSummary = null; // null: the section shows that it could not load
+  res.locals.recommendationBasis = null;
+  try {
+    const [summary, basis] = await Promise.all([
+      profileStats.viewingStats(req.session.activeProfileId, { lookups: false }),
+      recommend.basis(req.session.activeProfileId)
+    ]);
+    res.locals.profileSummary = summary;
+    res.locals.recommendationBasis = basis;
+  } catch (e) { console.error('[settings] profile summary failed:', e.message); }
+  next();
 });
 
 module.exports = router;

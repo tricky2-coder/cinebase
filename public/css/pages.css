@@ -29,6 +29,12 @@
 .t-score .ic { color: var(--cj-star); }
 .t-by { font-size: 14px; color: var(--cj-muted); }
 .t-by b { font-weight: 600; color: #fff; }
+/* Where the score comes from, how long is left, Start over, the next episode */
+.t-src { margin-left: 2px; padding: 1px 6px; border: 1px solid rgb(255 255 255 / .28); border-radius: 5px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: rgb(255 255 255 / .78); }
+.t-cta .sbtn-play .t-left { margin-left: 4px; padding-left: 10px; border-left: 1px solid currentColor; font-size: 13px; font-weight: 600; opacity: .72; white-space: nowrap; }
+.t-cta .t-restart { gap: 8px; padding: 0 20px 0 16px; font-weight: 600; }
+.t-cta .t-restart[hidden] { display: none; }
+.t-facts .t-next dd { color: var(--cj-accent); }
 .t-syn p { margin: 0; font-size: 16px; line-height: 1.6; color: rgb(255 255 255 / .86); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .t-syn p.is-open { display: block; }
 .t-syn button { margin-top: 4px; padding: 4px 0; border: 0; background: none; color: #fff; font: 600 14px/1.4 'Inter', system-ui, sans-serif; cursor: pointer; }
@@ -101,6 +107,17 @@ a.e-link:focus-visible .e-pic { box-shadow: 0 0 0 3px var(--cj-accent); }
   .e-card:hover a .e-pic:not(.no-still) img { filter: brightness(1.08); }
   .e-card:hover .e-play { opacity: 1; }
 }
+/* Spoiler protection: pictures blurred and descriptions replaced for episodes not watched yet */
+.e-card.is-spoiler .e-pic img, .e-card.is-spoiler:hover a .e-pic img { filter: blur(18px) brightness(.6); transform: scale(1.15); }
+.e-card.is-spoiler .e-link p { font-style: italic; color: var(--cj-dim); }
+/* Season completion and time left */
+.e-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; font-size: 14px; color: var(--cj-muted); }
+.e-sum[hidden] { display: none; }
+.e-sum-bar { flex: none; width: 120px; height: 5px; border-radius: 9px; background: rgb(255 255 255 / .16); overflow: hidden; }
+.e-sum-bar i { display: block; height: 100%; border-radius: 9px; background: var(--cj-accent); }
+/* Crew: the same faces as the cast, a little smaller */
+.t-crew .t-face { width: 84px; height: 84px; font-size: 22px; }
+.row-body:has(> .t-crew) > .arrow { top: 56px; }
 
 /* Cast and videos */
 .t-cast { grid-auto-columns: 112px; gap: 20px; }
@@ -307,9 +324,21 @@ body.is-watch > :is(.cj-hdr, .s-foot, .cj-top-btn, .cj-ambient, .cj-dock-nav, .c
 .cw-item:focus-within .cw-media { box-shadow: 0 0 0 1.5px rgb(255 255 255 / .36), 0 12px 28px rgb(0 0 0 / .5); }
 .cw-meta { display: flex; flex-direction: column; gap: 2px; padding: 0 2px; min-width: 0; text-decoration: none; }
 .cw-meta b { font: 700 15px/20px 'Inter', system-ui, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cw-meta small { font-size: 13px; line-height: 18px; color: var(--cj-muted); font-variant-numeric: tabular-nums; }
+.cw-meta small { font-size: 13px; line-height: 18px; color: var(--cj-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Where you are, then how much is left (the part you act on), in the accent */
+.cw-meta small > span + span::before { content: '·'; margin: 0 6px; color: var(--cj-dim); }
+.cw-meta .cw-left { color: rgb(255 255 255 / .86); font-weight: 500; }
+/* Resume mark: always there on touch screens, on pointing or keyboard focus elsewhere */
+.cw-play { position: absolute; z-index: 2; left: 10px; bottom: 12px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgb(255 255 255 / .92); color: #000; box-shadow: 0 6px 16px rgb(0 0 0 / .4); opacity: 0; transform: scale(.85); transition: opacity .2s ease, transform .22s var(--ease); pointer-events: none; }
+.cw-play::before { content: ''; width: 16px; height: 16px; margin-left: 2px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5.14v14l11-7-11-7z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5.14v14l11-7-11-7z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.cw-item:is(:hover, :focus-within) .cw-play { opacity: 1; transform: none; }
+@media (hover: none) { .cw-play { opacity: .92; transform: none; width: 30px; height: 30px; } .cw-play::before { width: 14px; height: 14px; } }
+.is-editing .cw-play, [data-cw] .cw-item.pv-open .cw-play { opacity: 0; }
+.cw-link:focus-visible { outline: none; }
+.cw-item:has(.cw-link:focus-visible) .cw-media { box-shadow: 0 0 0 3px var(--cj-accent), 0 12px 28px rgb(0 0 0 / .5); }
 .cw-tools { display: flex; align-items: center; gap: 8px; }
 .cw-tools .pill { height: 34px; padding: 0 14px; font-size: 13px; }
+@media (pointer: coarse) { .cw-tools .pill { height: 40px; padding: 0 16px; } } /* a finger-sized target without changing the row heading's height much */
 .cw-tools [data-editing] { display: none; }
 .is-editing .cw-tools [data-editing] { display: inline-flex; }
 .cw-x { position: absolute; z-index: 6; left: 50%; top: 0; margin: calc(28.125% - 26px) 0 0 -26px; display: none; place-items: center; width: 52px; height: 52px; padding: 0; border: 1px solid rgb(255 255 255 / .3); border-radius: 50%; background: rgb(0 0 0 / .72); color: #fff; cursor: pointer; transition: background .16s ease, transform .2s var(--ease); }

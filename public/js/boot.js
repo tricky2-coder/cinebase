@@ -56,6 +56,12 @@
 
   // Christmas look: an admin allows it for the site, then each person can switch it off for themselves
   if (root.hasAttribute('data-xmas-allowed') && get('cb_xmas') !== 'off') root.dataset.xmas = 'on';
+  // How strong the snow looks on this device, 10–100 (%); 45 unless the person changed it in Settings
+  const snow = Number(get('cb_snow'));
+  root.style.setProperty('--snow', String((snow >= 10 && snow <= 100 ? snow : 45) / 100));
+  // Few cores, little memory or Data Saver: shorter fades and lighter snow (cinejoy.css, christmas.js)
+  const hw = navigator;
+  if ((hw.hardwareConcurrency && hw.hardwareConcurrency <= 2) || (hw.deviceMemory && hw.deviceMemory <= 2) || hw.connection?.saveData) root.dataset.cjLite = '';
   // Lets the server work out what "today" is for this visitor (calendar)
   document.cookie = `cb_tz=${-new Date().getTimezoneOffset()};path=/;max-age=31536000;samesite=lax`;
 
@@ -67,9 +73,13 @@
     pill.style.width = `${on.offsetWidth}px`;
     pill.style.transform = `translateX(${on.offsetLeft}px)`;
   });
+  // A skipped page animation rejects its promises on both the page you leave and the page you open;
+  // none of them matters to either page, so they are handled quietly instead of logging console errors
+  const quietTransition = e => { const vt = e.viewTransition; for (const p of [vt?.ready, vt?.finished, vt?.updateCallbackDone]) p?.catch?.(() => {}); };
+  addEventListener('pageswap', quietTransition);
   addEventListener('pagereveal', e => {
     window.cbPlaceNav();
-    e.viewTransition?.ready?.catch?.(() => {});
+    quietTransition(e);
   }, { once: true }); // right before the page animation takes its picture
   const first = () => { // for browsers without that event
     if (document.getElementById('cj-menu-end')) window.cbPlaceNav();

@@ -1,0 +1,63 @@
+<%# Settings → Profile & privacy (checklist D06–D09, D13, D17, D18). Data comes from routes/profiles.js
+    (privateViewing, profileSummary, recommendationBasis); behaviour from public/js/profile-prefs.js.
+    Shown only when that server code supplies it (profileSummary defined), so an older server shows nothing. %>
+<% if (typeof profileSummary !== 'undefined') { %>
+<%
+  const ppProfile = typeof activeProfile !== 'undefined' && activeProfile ? activeProfile : null;
+  const ppKids = Boolean(ppProfile && ppProfile.is_kids);
+  const ppOn = typeof privateViewing !== 'undefined' && privateViewing === true;
+  const ppStats = typeof profileSummary !== 'undefined' && profileSummary ? profileSummary : null;
+  const ppBasis = typeof recommendationBasis !== 'undefined' && recommendationBasis ? recommendationBasis : { from: 'none', items: [] };
+  const ppName = ppProfile ? ppProfile.name : 'this profile';
+  const ppCount = ppStats ? ppStats.titles.total : 0;
+%>
+<link rel="stylesheet" href="/css/profile-prefs.css?v=<%= v %>">
+<section class="panel pp" id="profile-privacy" data-pp data-pp-name="<%= ppName %>" data-pp-count="<%= ppCount %>">
+  <h2>Profile &amp; privacy</h2>
+  <p>For <b><%= ppName %></b> only. Other profiles on this account keep their own history and settings.</p>
+
+  <label class="pref">
+    <span><b>Private viewing</b><small id="pp-private-state"><%= ppKids ? 'Not available on Kids profiles, so the adults on the account can see what was watched.' : (ppOn ? 'On: what you watch is not saved to this profile.' : 'Off: your place and history are saved as usual.') %></small></span>
+    <span class="s-ad-switch"><input type="checkbox" id="pp-private" aria-describedby="pp-private-note"<%= ppOn ? ' checked' : '' %><%= ppKids ? ' disabled' : '' %>><span class="s-ad-slider"></span></span>
+  </label>
+  <p class="pp-note" id="pp-private-note">While on, titles you play in this browser are not added to Continue Watching, your history, your statistics or your recommendations, and your place in them is not saved to the profile, so other devices don't see it. It lasts until you turn it off or sign out, and only for <%= ppName %>. Places saved earlier stay as they were, and My List still keeps what you add to it. The player may still remember where you stopped in this browser only.</p>
+
+  <div class="pp-block">
+    <div class="pp-block-head"><h3>Your viewing</h3><a class="pill" href="/profile/stats">All statistics</a></div>
+    <% if (!ppStats) { %>
+    <p class="pp-note">Your statistics could not be loaded. Please reload the page.</p>
+    <% } else if (ppStats.empty) { %>
+    <p class="pp-note" data-pp-empty>Nothing watched on this profile yet. Statistics start once a title has played for 30 seconds.</p>
+    <% } else { %>
+    <dl class="pp-stats" data-pp-summary>
+      <div><dt>Titles watched</dt><dd><%= ppStats.titles.total %></dd></div>
+      <div><dt>Viewing time</dt><dd>at least <%= ppStats.time.text %></dd></div>
+      <div><dt>Films finished</dt><dd><%= ppStats.finishedFilms.count %></dd></div>
+    </dl>
+    <p class="pp-basis" data-pp-summary>From this profile's viewing history, which keeps one entry per title. Viewing time adds up the saved place in each title; for a series only the latest episode is kept, so the real total is higher.</p>
+    <p class="pp-note" data-pp-empty hidden>Nothing watched on this profile yet. Statistics start once a title has played for 30 seconds.</p>
+    <% } %>
+  </div>
+
+  <div class="pp-block">
+    <h3>Recommendations</h3>
+    <% if (ppBasis.from === 'history') { %>
+    <p class="pp-note" data-pp-basis>“Because you watched” and Top Picks start from the newest titles in this profile's history. Remove one to stop recommendations based on it. It also leaves Continue Watching.</p>
+    <ul class="pp-inputs" data-pp-inputs>
+      <% ppBasis.items.forEach(i => { %>
+      <li><a href="<%= i.href %>"><%= i.title %></a><button type="button" class="pill" data-pp-forget="<%= i.href %>" aria-label="Remove <%= i.title %> from your history">Remove</button></li>
+      <% }) %>
+    </ul>
+    <% } else if (ppBasis.from === 'list') { %>
+    <p class="pp-note" data-pp-basis>Nothing watched yet, so recommendations come from My List.</p>
+    <% } else { %>
+    <p class="pp-note" data-pp-basis>Nothing watched or saved yet, so there are no personal recommendations.</p>
+    <% } %>
+    <div class="pref pref-seg pp-reset">
+      <span><b>Reset recommendations</b><small>Clears this profile's viewing history, which recommendations are built from. Asks first and can be undone for 30 seconds.</small></span>
+      <button type="button" class="pill" data-pp-reset<%= ppCount ? '' : ' disabled' %>>Reset…</button>
+    </div>
+  </div>
+</section>
+<script defer src="/js/profile-prefs.js?v=<%= v %>"></script>
+<% } %>

@@ -24,20 +24,22 @@
   <div class="cw-media">
     <a class="cw-link" href="<%= watch %>" data-watch="<%= watch %>" aria-label="Resume <%= c.title %>">
       <% if (thumb) { %>
-        <img class="cw-fill" src="<%= thumb %>" alt="" loading="lazy" decoding="async" aria-hidden="true">
+<%# The blurred fill only matters behind an upright poster: cards.js gives it the picture once it knows %>
+        <img class="cw-fill" data-src="<%= thumb %>" alt="" decoding="async" aria-hidden="true" hidden>
         <img class="cw-img" src="<%= thumb %>" alt="<%= c.title %>" loading="lazy" decoding="async">
       <% } else { %>
         <div class="poster-fb" style="--h:<%= (String(c.id || c.title).length * 47) % 360 %>"><span><%= c.title %></span></div>
       <% } %>
+      <span class="cw-play" aria-hidden="true"></span>
       <% if (pct > 0) { %>
         <span class="cw-progress"><i style="width:<%= pct %>%"></i></span>
       <% } %>
     </a>
   </div>
 
-  <a class="cw-meta" href="<%= watch %>">
+  <a class="cw-meta" href="<%= watch %>" tabindex="-1">
     <b><%= c.title %></b>
-    <small><%= facts %></small>
+    <small><% if (ep || c.type) { %><span><%= ep || c.type %></span><% } %><% if (leftText) { %><span class="cw-left"><%= leftText %></span><% } %></small>
   </a>
 
   <button type="button" class="cw-x" data-href="<%= c.href %>" aria-label="Remove <%= c.title %>" title="Remove"><%- icon('close', 20) %></button>

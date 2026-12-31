@@ -44,12 +44,9 @@
     return list.some(c => c === own || c === 'en') ? 2 : 3;
   }
 
-  // Kari waits for all of its 14 sources: 20 to 50 seconds. VidRift alone answers in 1 to 3, and says what language most
-  // streams are in. It is the only one that reads a title's number as text, so with a number that is only good as text
-  // ("155?") Kari leaves the others out. An episode is written the same way: "1399/3/9?".
+  // Numeric handles let Kari race the registry and return a verified startup snapshot.
   function quickQuery({ mode, tmdbId, season, episode }) {
-    const id = mode === 'tv' ? `${tmdbId}/${season}/${episode}?` : `${tmdbId}?`;
-    return new URLSearchParams({ id, mediaId: id, provider: 'vidrift', mode, ...(mode === 'tv' && { season, episode }) }).toString();
+    return new URLSearchParams({ id: tmdbId, mediaId: tmdbId, tmdbId, provider: 'vidrift', mode, startup: 'quick', ...(mode === 'tv' && { season, episode }) }).toString();
   }
 
   // The language of the first sound track in a piece of video (an MPEG transport stream): that is the one that is heard

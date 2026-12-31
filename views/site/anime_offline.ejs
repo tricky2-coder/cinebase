@@ -1,0 +1,12 @@
+<%- include('_head') %>
+<main class="s-page an-browse-page">
+  <h1><%= animeNav === 'schedule' ? 'Weekly Schedule' : 'Anime' %></h1>
+  <%- include('_anime_subnav') %>
+  <section class="empty-s">
+    <p role="status">The live anime feed is temporarily unavailable. Your lists are still available.</p>
+    <a class="pill" href="" data-no-prefetch>Try again</a>
+    <a class="pill" href="/lists">My lists</a>
+    <a class="pill" href="/search">Search library</a>
+  </section>
+</main>
+<%- include('_foot') %>

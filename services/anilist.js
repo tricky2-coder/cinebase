@@ -448,8 +448,9 @@ const media = id => cached(`media:${id}`, 6 * HOUR, async () => (await gql(`quer
     title { romaji english native } status duration season
     startDate { year month day } endDate { year month day }
     studios(isMain: true) { nodes { name } }
-    nextAiringEpisode { episode }
+    nextAiringEpisode { episode airingAt }
     streamingEpisodes { title thumbnail }
+    staff(sort: [RELEVANCE], perPage: 10) { edges { role node { id name { full } image { large } } } }
     characters(sort: [ROLE, RELEVANCE], perPage: 12) {
       edges { role node { name { full } image { large } } voiceActors(language: JAPANESE) { id name { full } } }
     }
@@ -509,9 +510,24 @@ async function titlePage(id) {
     status: { FINISHED: 'Finished', RELEASING: 'Airing', NOT_YET_RELEASED: 'Not yet released', CANCELLED: 'Cancelled', HIATUS: 'On hiatus' }[m.status] || '',
     from: day(m.startDate), to: isMovie ? null : day(m.endDate), running: m.status === 'RELEASING',
     episodes: isMovie ? null : m.episodes || count,
+    // AniList knows the exact moment (unix seconds) the next episode airs
+    next: !isMovie && m.nextAiringEpisode?.episode && m.nextAiringEpisode.airingAt
+      ? { e: m.nextAiringEpisode.episode, at: m.nextAiringEpisode.airingAt, date: new Date(m.nextAiringEpisode.airingAt * 1000).toISOString().slice(0, 10) } : null,
     networks: [],
     videos: item.trailer_key ? [{ key: item.trailer_key, name: 'Trailer', type: 'Trailer' }] : []
   };
+  // Staff, one card per person: director, series composition, music, character design …
+  const crew = new Map();
+  for (const e of m.staff?.edges || []) {
+    if (!e?.node?.id || !e.role) continue;
+    const role = e.role.replace(/\s*\(.*\)\s*$/, '').trim(); // "Key Animation (ep 3)" -> "Key Animation"
+    const photo = e.node.image?.large && !/\/default\.jpg$/.test(e.node.image.large) ? e.node.image.large : null;
+    const cur = crew.get(e.node.id) || { vaId: e.node.id, name: e.node.name?.full || '', jobs: [], photo };
+    if (role && !cur.jobs.includes(role)) cur.jobs.push(role);
+    crew.set(e.node.id, cur);
+  }
+  const LEAD = [/^director$/i, /composition/i, /^original (creator|story|work)/i, /character design/i, /^music/i, /script|screenplay/i];
+  const rankOf = p => Math.min(...p.jobs.map(j => { const i = LEAD.findIndex(r => r.test(j)); return i < 0 ? LEAD.length : i; }));
   const firstChunkCount = Math.min(effectiveCount, EPISODE_CHUNK);
   const initialEpisodes = isMovie ? null : Array.from({ length: firstChunkCount }, (_, i) => {
     const n = i + 1;
@@ -529,6 +545,7 @@ async function titlePage(id) {
       character: e.voiceActors?.[0]?.name.full ? `CV: ${e.voiceActors[0].name.full}` : (e.role === 'MAIN' ? 'Main' : ''),
       photo: e.node.image?.large || null
     })),
+    crew: [...crew.values()].filter(p => p.name && p.jobs.length).sort((a, b) => rankOf(a) - rankOf(b)).slice(0, 10).map(p => ({ ...p, job: p.jobs.join(', ') })),
     related: (m.relations?.edges || [])
       .filter(e => e.node.type === 'ANIME' && RELATION_LABELS[e.relationType])
       .map(e => ({ ...toCard(e.node), type: RELATION_LABELS[e.relationType] })),
@@ -561,6 +578,42 @@ const match = (title, year) => cached(`match:${title}:${year}`, 24 * HOUR, async
   const hits = d.Page.media;
   return (hits.find(h => year && h.seasonYear === Number(year)) || hits[0])?.id || null;
 });
+
+// Voice actors and staff, as search shows them. Their pages are /person/anime/:id.
+const STAFF_FIELDS = `id name { full } image { large } primaryOccupations
+  staffMedia(perPage: 2, sort: [POPULARITY_DESC], type: ANIME) { nodes { title { english romaji } } }
+  characterMedia(perPage: 2, sort: [POPULARITY_DESC]) { nodes { title { english romaji } } }`;
+const toPerson = s => ({
+  id: s.id,
+  name: s.name.full,
+  href: `/person/anime/${s.id}`,
+  role: s.primaryOccupations?.[0] || 'Anime staff',
+  known: [...(s.characterMedia?.nodes || []), ...(s.staffMedia?.nodes || [])].map(n => n.title?.english || n.title?.romaji).filter(Boolean)
+    .filter((t, i, all) => all.indexOf(t) === i).slice(0, 2),
+  photo: s.image?.large && !/\/default\.jpg$/.test(s.image.large) ? s.image.large : null,
+  source: 'AniList'
+});
+// Search: one page of anime (the same titles list() finds) and, on the first page, people with that name.
+// One request for both: AniList allows only a few dozen a minute.
+function find(search, { page = 1, perPage = 20 } = {}) {
+  const withPeople = page === 1;
+  const vars = { search, page, perPage, sort: ['SEARCH_MATCH', 'POPULARITY_DESC'] };
+  return cached(`find:${JSON.stringify(vars)}`, 3 * HOUR, async () => {
+    const d = await gql(`query ($search: String, $page: Int, $perPage: Int, $sort: [MediaSort]) {
+      Page(page: $page, perPage: $perPage) {
+        pageInfo { total lastPage currentPage }
+        media(type: ANIME, isAdult: false, sort: $sort, genre_not_in: ["Hentai"], search: $search, status_not: NOT_YET_RELEASED) { ${CARD_FIELDS} }
+      }
+      ${withPeople ? `people: Page(perPage: 6) { staff(search: $search, sort: [SEARCH_MATCH, FAVOURITES_DESC]) { ${STAFF_FIELDS} } }` : ''}
+    }`, vars);
+    const p = d.Page;
+    return {
+      page: p.pageInfo.currentPage || page, pages: Math.max(1, Math.min(p.pageInfo.lastPage || 1, 500)), total: p.pageInfo.total || 0,
+      items: (p.media || []).map(toCard),
+      people: (d.people?.staff || []).filter(s => s.name?.full).map(toPerson)
+    };
+  });
+}
 
 // Full anime Voice Actor / Staff detail page mapped into person.ejs shape
 async function staffPage(id) {
@@ -813,4 +866,4 @@ async function staffPage(id) {
   };
 }
 
-module.exports = { GENRES, SORTS, SEASONS, list, hub, schedule, weeklySchedule, airingBetween, browseHub, titlePage, staffPage, episodes, match, toCard, toHubCard };
+module.exports = { GENRES, SORTS, SEASONS, list, hub, schedule, weeklySchedule, airingBetween, browseHub, titlePage, staffPage, episodes, match, toCard, toHubCard, find };

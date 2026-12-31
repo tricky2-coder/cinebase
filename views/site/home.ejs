@@ -2,15 +2,16 @@
 <h1 class="sr-only">CineBase</h1>
 <% if (hero.length) { %><%- include('_hero', { slides: hero }) %><% } %>
 
-<main class="rows<%= hero.length ? '' : ' rows-top' %>">
+<%# data-rows-key goes into /rows addresses, so a cached row of one profile is never shown to another %>
+<main class="rows<%= hero.length ? '' : ' rows-top' %>" data-rows-key="<%= (typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : 0) + (christmas ? 'x' : '') %>">
   <% const cw = personal.find(r => r.name === 'Continue Watching'); if (cw) { %><%- include('_continue', { r: cw }) %><% } %>
 
   <% if (providers.length) { %>
   <section class="row">
     <div class="row-head"><h2>Browse by Provider</h2></div>
     <div class="row-body">
-      <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
-      <div class="track cj-providers-track">
+      <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left" disabled><%- icon('left', 26) %></button>
+      <div class="track cj-providers-track" role="group" aria-label="Browse by Provider">
         <% providers.forEach(p => { %>
         <a href="<%= p.href || `/movies?provider=${p.id}` %>" class="cj-prov-tile"<% if (p.href === '/anime') { %> data-anime-enter<% } %>>
           <img class="cj-prov-icon" src="<%= p.logo %>" alt="" width="78" height="78" loading="lazy" decoding="async">

@@ -6,6 +6,8 @@
   const art = item.backdrop_url || item.poster_url;
   const genres = facts.genres.filter(g => g.name);
 %>
+<%# The page's main landmark. A plain wrapper rather than <main>: cinejoy.js picks the page colour from `main [data-ambient]`, and title pages keep their current colour. %>
+<div role="main">
 <section class="t-hero"<% if (art) { %> data-ambient="<%= art %>"<% } %><% if (item.art_color) { %> data-art="<%= item.art_color %>"<% } %>>
   <div class="t-art<%= item.backdrop_url ? '' : ' is-poster' %>" style="--h:<%= (item.id * 47) % 360 %>" aria-hidden="true"><% if (art) { %><img src="<%= art %>"<% if (art.includes('/t/p/w1280/')) { %> srcset="<%= art.replace('/w1280/', '/w780/') %> 780w, <%= art %> 1280w, <%= art.replace('/w1280/', '/w1920_and_h1080_multi_faces/') %> 1920w" sizes="(orientation: portrait) and (max-resolution: 2.49dppx) 75vh, 100vw"<% } %> alt="" decoding="async" fetchpriority="high"><% } %></div>
   <div class="t-main">
@@ -14,7 +16,9 @@
       <% if (rank) { %><p class="t-rank"><span>TOP 10</span>#<%= rank %> in <%= isAnime ? 'Anime' : isSeries ? 'Shows' : 'Movies' %> today</p><% } %>
       <% if (genres.length) { %><p class="t-genres"><% genres.slice(0, 4).forEach(g => { %><% if (g.href) { %><a href="<%= g.href %>"><%= g.name %></a><% } else { %><span><%= g.name %></span><% } %><% }) %></p><% } %>
       <div class="t-cta">
-        <% if (playable) { %><a class="sbtn sbtn-play" href="<%= play.href %>"><%- icon('play', 22) %><%= play.label %></a><% } %>
+        <% if (playable) { %><a class="sbtn sbtn-play" href="<%= play.href %>"><%- icon('play', 22) %><%= play.label %><% if (play.left) { %><small class="t-left"><%= time(play.left) %> left</small><% } %></a><% } %>
+        <%# Shown by pages.js, which saves "from the start" where the player looks for this browser's place %>
+        <% if (playable && play.restart) { %><a class="sbtn sbtn-glass t-restart" href="<%= play.restart.href %>" data-restart="<%= play.restart.posKey %>" data-d="<%= play.restart.d %>" title="<%= isSeries ? 'Play this episode from the beginning' : 'Play from the beginning' %>" hidden><%- icon('undo', 20) %>Start over</a><% } %>
         <% if (user) { %>
         <button type="button" class="sbtn sbtn-glass cj-round-btn<%= saved ? ' is-saved' : '' %>" data-cj-add-list aria-pressed="<%= saved %>" aria-label="My List" title="My List"
           data-media-type="<%= mediaType %>" data-media-id="<%= isAnime ? item.anilist_id : source ? item.tmdb_id : item.id %>" data-title="<%= item.title %>"
@@ -30,7 +34,7 @@
       <p class="t-meta">
         <% if (item.release_year) { %><span><%= item.release_year %></span><% } %>
         <% if (facts.certificate) { %><span class="t-cert"><%= facts.certificate %></span><% } %>
-        <% if (item.rating != null) { %><span class="t-score"><%- icon('star', 15) %><%= item.rating %></span><% } %>
+        <% if (item.rating != null) { const from = typeof ratingSource !== 'undefined' ? ratingSource : ''; %><span class="t-score"<% if (from) { %> title="<%= from === 'CineBase library' ? 'Rating saved in this CineBase library' : `Average user score on ${from}` %>"<% } %>><%- icon('star', 15) %><%= item.rating %><% if (from) { %><small class="t-src"><span class="sr-only">rating from </span><%= from === 'CineBase library' ? 'Library' : from %></small><% } %></span><% } %>
         <% if (item.duration_min) { %><span><%= time(item.duration_min) %><%= isSeries ? ' per episode' : '' %></span><% } %>
         <% if (item.kind) { %><span><%= item.kind %></span><% } %>
       </p>
@@ -56,6 +60,7 @@
       <% if (facts.to && facts.to !== facts.from) { %><div><dt><%= facts.running ? 'Latest episode' : 'Last aired' %></dt><dd><%= day(facts.to) %></dd></div><% } %>
       <% if (isSeries && item.seasons) { %><div><dt>Seasons</dt><dd><%= item.seasons %></dd></div><% } %>
       <% if (isSeries && facts.episodes) { %><div><dt>Episodes</dt><dd><%= facts.episodes %></dd></div><% } %>
+      <% if (isSeries && facts.next) { %><div class="t-next"><dt>Next episode</dt><dd><%= isAnime ? `Episode ${facts.next.e}` : `S${facts.next.s} E${facts.next.e}` %> · <time datetime="<%= facts.next.at ? new Date(facts.next.at * 1000).toISOString() : facts.next.date %>" <%- facts.next.at ? `data-airs="${facts.next.at}"` : `data-air-date="${facts.next.date}"` %>><%= day(facts.next.date) %></time></dd></div><% } %>
       <% if (!isSeries && item.duration_min) { %><div><dt>Runtime</dt><dd><%= time(item.duration_min) %></dd></div><div><dt>Finishes at</dt><dd id="cj-ends-time" data-runtime="<%= item.duration_min %>">–</dd></div><% } %>
       <% if (isAnime && item.platform) { %><div><dt>Studio</dt><dd><%= item.platform %></dd></div>
       <% } else if (item.platform && !facts.networks.some(n => n.name === item.platform)) { %><div><dt>Streaming on</dt><dd><%= item.platform %></dd></div><% } %>
@@ -81,8 +86,10 @@
       <button type="button" class="pill" id="e-sort"><%- icon('sort', 17) %><span>Oldest</span></button>
       <button type="button" class="pill" id="e-seen"><%- icon('eye', 17) %><span>Mark watched</span></button>
       <button type="button" class="pill" id="e-all" aria-pressed="false"><%- icon('grid', 17) %><span>All episodes</span></button>
+      <button type="button" class="pill" id="e-spoil" aria-pressed="false" title="Blur pictures and hide descriptions of episodes you haven't watched"><%- icon('shield', 17) %><span>Hide spoilers</span></button>
     </div>
   </div>
+  <p class="e-sum" id="e-sum" aria-live="polite" hidden></p>
   <div class="row-body">
     <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
     <div class="track e-track" id="e-track"></div>
@@ -97,11 +104,29 @@
   <div class="row-body">
     <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
     <div class="track t-cast">
-      <% cast.forEach(p => { const href = p.id ? `/person/${p.id}` : p.vaId ? `/person/anime/${p.vaId}` : null; %>
+      <% cast.forEach(p => { const href = p.id ? `/person/${p.id}` : p.vaId ? `/person/anime/${p.vaId}` : p.search ? `/search?${new URLSearchParams({ q: p.name })}` : null; %>
       <<%- href ? `a href="${href}"` : 'div' %> class="t-person">
         <span class="t-face"><% if (p.photo) { %><img src="<%= p.photo %>" alt="" loading="lazy" decoding="async"><% } else { %><%= p.name.split(' ').map(w => w[0]).slice(0, 2).join('') %><% } %></span>
         <b><%= p.name %></b><% if (p.character) { %><small><%= p.character %></small><% } %>
       </<%- href ? 'a' : 'div' %>>
+      <% }) %>
+    </div>
+    <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
+  </div>
+</section>
+<% } %>
+
+<% if (typeof crew !== 'undefined' && crew.length) { %>
+<section class="t-sect t-crew-sect">
+  <div class="row-head"><h2><%= crewTitle %></h2></div>
+  <div class="row-body">
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+    <div class="track t-cast t-crew">
+      <% crew.forEach(p => { const href = p.id ? `/person/${p.id}` : p.vaId ? `/person/anime/${p.vaId}` : `/search?${new URLSearchParams({ q: p.name })}`; %>
+      <a href="<%= href %>" class="t-person"<% if (!p.id && !p.vaId) { %> title="Search for <%= p.name %>"<% } %>>
+        <span class="t-face"><% if (p.photo) { %><img src="<%= p.photo %>" alt="" loading="lazy" decoding="async"><% } else { %><%= p.name.split(' ').map(w => w[0]).slice(0, 2).join('') %><% } %></span>
+        <b><%= p.name %></b><% if (p.job) { %><small><%= p.job %></small><% } %>
+      </a>
       <% }) %>
     </div>
     <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
@@ -133,5 +158,6 @@
   <%- include('_track', { items, bare: false }) %>
 </section>
 <% } }) %>
+</div>
 </div>
 <%- include('_foot') %>

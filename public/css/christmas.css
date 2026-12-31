@@ -1,5 +1,6 @@
 /* Christmas look, drawn by christmas.js. Only linked while an admin has it switched on. */
-.snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 58; pointer-events: none; image-rendering: pixelated; }
+/* --snow: how strong it looks, set on this device in Settings (boot.js; 0.45 unless changed) */
+.snow { opacity: var(--snow, .45); mask-image: linear-gradient(transparent, #000 18%, #000 36%, transparent 77%); position: fixed; inset: 0; width: 100%; height: 100%; z-index: 58; pointer-events: none; image-rendering: pixelated; }
 
 .x-cap, .x-lights { position: absolute; left: 0; pointer-events: none; overflow: visible; z-index: 3; }
 .x-cap { filter: drop-shadow(0 1px 0 rgb(120 150 220 / .35)); }
@@ -25,3 +26,12 @@ html[data-xmas="on"] .cj-hdr .cb-mark::before {
   image-rendering: pixelated;
   pointer-events: none;
 }
+
+@media (prefers-reduced-motion: reduce) { canvas.snow { display: none; } }
+
+/* Settings: the snow intensity slider (only shown while the Christmas look is allowed) */
+.pref-snow > label { flex: 1; min-width: 200px; cursor: pointer; }
+.snow-ctl { display: flex; align-items: center; gap: 12px; flex: none; }
+.snow-ctl input { width: min(200px, 52vw); accent-color: var(--cj-accent); cursor: pointer; }
+.snow-ctl output { min-width: 3.2em; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+html:not([data-xmas="on"]) .pref-snow, html[data-cj-motion="reduce"] .pref-snow { opacity: .55; }

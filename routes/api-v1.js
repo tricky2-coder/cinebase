@@ -603,7 +603,9 @@ router.get('/history/progress/:mediaType/:mediaId', privateNoStore, requireApiPr
 }));
 
 router.post('/history', privateNoStore, requireApiProfile, h(async (req, res) => {
-  await library.saveProgress(uid(req), pid(req), req.body, { allowDefaultHref: true });
+  // Private viewing: the web session's switch, or `private_viewing: true` in the body (checked in library.saveProgress)
+  const privateViewing = req.apiAuth.via === 'session' && library.privateViewingOn(req.session, uid(req), req.apiAuth.profile);
+  await library.saveProgress(uid(req), pid(req), req.body, { allowDefaultHref: true, privateViewing });
   res.json({ success: true });
 }));
 

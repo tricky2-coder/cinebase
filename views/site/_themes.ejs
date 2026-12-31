@@ -1,8 +1,8 @@
 <section class="row">
   <div class="row-head"><h2>Browse by theme</h2></div>
   <div class="row-body">
-    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
-    <div class="track theme-track">
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left" disabled><%- icon('left', 26) %></button>
+    <div class="track theme-track" role="group" aria-label="Browse by theme">
       <% tiles.forEach(t => { %>
       <a class="theme-tile" href="<%= base %>?theme=<%= t.slug %>"><img src="<%= t.image %>" alt="" loading="lazy" decoding="async"><span><%= t.name %></span></a>
       <% }) %>

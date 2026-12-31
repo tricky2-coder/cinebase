@@ -2391,6 +2391,7 @@
             k.append(kt);
             const v = document.createElement('span');
             v.className = 'cb-set-card-val';
+            v.dataset.setting = kicker;
             v.textContent = val;
             c.append(k, v);
             c.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
@@ -2562,7 +2563,18 @@
             control.click();
           });
         }
-        const show = () => { if (button) button.textContent = getCurrentQualityLabel(); };
+        const show = () => {
+          const quality = getCurrentQualityLabel();
+          if (button && button.textContent !== quality) button.textContent = quality;
+          if (!panelOpen || activeSubView !== 'main') return;
+          // Update values in place so an open panel keeps keyboard focus.
+          for (const [key, text] of [['Quality', quality], ['Audio', getCurrentAudioLabel()], ['Subtitles', getCurrentSubLabel()]]) {
+            const value = panel.querySelector('[data-setting="' + key + '"]');
+            if (value && value.textContent !== text) value.textContent = text;
+          }
+        };
+        art.on('cb:hls-audio-updated', show);
+        art.on('subtitleSwitch', show);
         ['video:canplay', 'video:playing', 'video:progress', 'ready'].forEach(event => art.on(event, show));
         art.video.addEventListener('resize', show); // Artplayer doesn't pass this one on
         art.on('ready', () => {

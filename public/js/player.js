@@ -335,6 +335,8 @@
       if (!Array.isArray(all) || !all.length) return null;
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
+      const regular = all.filter(s => !providerTier(s));
+      if (regular.length) all = regular;
       const best = Math.min(...all.map(s => languageTier(s, saved)));
       const equal = all.filter(s => languageTier(s, saved) === best);
       // Prefer Kari's proxy (s.url) when available so browsers don't hit WARP/IP or missing-Referer blocks.
@@ -689,7 +691,7 @@
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
       sources.filter(s => s !== primary && s.isM3U8 === primary.isM3U8)
-        .sort((a, b) => languageTier(a, saved) - languageTier(b, saved) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)))
+        .sort((a, b) => providerOrder(a, b) || languageTier(a, saved) - languageTier(b, saved) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)))
         .forEach(pushUrls);
       return [...new Set(urls)];
     }
@@ -864,6 +866,7 @@
 
     function pickBestSubTrack(tracks, savedLang = '') {
       if (!Array.isArray(tracks) || !tracks.length) return null;
+      tracks = [...tracks].sort(providerOrder);
       const wantedRaw = String(savedLang || '').trim().toLowerCase();
       if (wantedRaw) {
         const wantedCode = languageCode(wantedRaw);
@@ -876,7 +879,9 @@
           if (byPart) return byPart;
         }
       }
-      return tracks.find(t => t.default) || tracks[0] || null;
+      const preferred = tracks.find(t => t.default);
+      const code = preferred && languageCode(preferred.code || preferred.lang || preferred.label);
+      return (code && tracks.find(t => languageCode(t.code || t.lang || t.label) === code)) || preferred || tracks[0] || null;
     }
 
     // Stage captions beside the current track. A failed request must leave working CC intact.
@@ -915,7 +920,7 @@
       if (!code || track.source === 'local') return [track];
       const seen = new Set([track.url]);
       const choices = [track];
-      for (const other of tracks) {
+      for (const other of [...tracks].sort(providerOrder)) {
         if (seen.has(other.url) || other.source === 'local' ||
             languageCode(other.code || other.label) !== code) continue;
         seen.add(other.url);
@@ -1718,7 +1723,7 @@
         };
 
         const subSizeLabel = id => SUB_SIZE_OPTIONS.find(o => o.id === id)?.label || 'Normal';
-        const getAllSubTracks = () => [...apiTracks, ...hlsTracks];
+        const getAllSubTracks = () => [...apiTracks, ...hlsTracks].sort(providerOrder);
 
         const decorateSubLabels = list => {
           const extCounts = new Map();
@@ -2824,7 +2829,7 @@
       const best = rated.filter(x => x.s > 0);
       return (best.length ? best : rated.slice(0, 1)).map(x => x.r);
     }
-    const { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
+    const { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
     const AUDIO_KEY = `cinebase.audio.${cfg.key}`; // the language chosen for this title, if any
     const chosenLanguage = () => { try { return localStorage.getItem(AUDIO_KEY) || ''; } catch { return ''; } };
     // Can a stream be played in this language? With several, only if they are tracks: then Kari says which one it starts in.
@@ -2915,11 +2920,13 @@
             isMP4: s.type === 'mp4' || /\.mp4(?:[?#]|$)/i.test(s.url || ''),
             isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
             quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
+            resolver: s.resolver,
             label: s.resolverDisplayName || s.resolver || s.quality || 'Kari',
             // anime has its own choice: sub or dub
             marks: isAnime ? null : { preferredAudio: s.preferredAudio, language: s.language, audioLabel: s.audioLabel, audio: s.audio }
           };
         });
+      subtitles.sort(providerOrder);
       let defaultIdx = subtitles.findIndex(s => s.default);
       if (defaultIdx === -1) defaultIdx = subtitles.findIndex(s => s.code === 'en' || /\beng(lish)?\b/i.test(s.label));
       subtitles.forEach((s, i) => { s.default = i === defaultIdx; });
@@ -3272,6 +3279,7 @@
       }
       const say = text => { if (art && !signal.aborted) art.notice.show = text; };
       const byPref = (a, b) => {
+        if (providerOrder(a, b)) return providerOrder(a, b);
         const savedH = parseQualityHeight(savedQuality());
         if (savedH > 0) {
           const ea = heightOf(a) === savedH ? 1 : 0;
@@ -3310,7 +3318,7 @@
           if (!matches.length) return null;
           return { ...data, sources: matches, preferredStart: matches[0] };
         }
-        const verifiedStart = data.sources.find(s => s.plays && alive(s) && rankOf(s) < (chosenLanguage() ? 1 : 3));
+        const verifiedStart = data.sources.find(s => s.plays && (!providerTier(s) || !data.sources.some(x => alive(x) && !providerTier(x) && rankOf(x) < 3)) && alive(s) && rankOf(s) < (chosenLanguage() ? 1 : 3));
         if (verifiedStart && (!parseQualityHeight(savedQuality()) || heightOf(verifiedStart) === parseQualityHeight(savedQuality()))) {
           return { ...data, sources: [verifiedStart, ...data.sources.filter(s => s !== verifiedStart && alive(s) && rankOf(s) <= rankOf(verifiedStart))], verifiedStart };
         }
@@ -3342,7 +3350,7 @@
       // But when the viewer has chosen a language, nothing else will.
       async function others(data) {
         const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3)
-          .sort((a, b) => (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
+          .sort((a, b) => providerOrder(a, b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
           .slice(0, 6));
         const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
         const best = Math.min(...good.map(rankOf));
@@ -3448,7 +3456,7 @@
         hideMediaMsg();
 
         const preferred = data.verifiedStart || data.preferredStart;
-        const primary = sources.includes(preferred) ? preferred : pickPreferredSource(sources);
+        const primary = sources.includes(preferred) && !sources.some(s => providerOrder(s, preferred) < 0) ? preferred : pickPreferredSource(sources);
         candidateUrls.splice(0, Infinity, ...buildCandidateUrls(sources, primary));
         if (!candidateUrls.length) throw new Error(USED_UP); // or the player would take primary.url, through Kari
         recordSubtitles(data.subtitles);
@@ -3548,7 +3556,7 @@
         const extraSubs = streams.flatMap(s => (Array.isArray(s.subtitles) ? s.subtitles : []));
         if (extraSubs.length) recordSubtitles(extraSubs);
         else if (allSubtitles.length) subCtrl?.mergeSubtitles(allSubtitles);
-        const others = streams.filter(s => s !== now).sort((a, b) => rankOf(a) - rankOf(b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)));
+        const others = streams.filter(s => s !== now).sort((a, b) => providerOrder(a, b) || rankOf(a) - rankOf(b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)));
         const best = pickBySize(others, savedQuality());
         if (!best || !art) {
           undo?.();

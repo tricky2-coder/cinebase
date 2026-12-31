@@ -139,7 +139,13 @@
     return no;
   }
 
-  const api = { languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
+  // Stable tie-break across browser-direct and server-side Kari responses.
+  function providerTier(s) {
+    return /\bvidora\b/i.test([s?.resolver, s?.resolverDisplayName, s?.providerName, s?.label].join(' ')) ? 1 : 0;
+  }
+  const providerOrder = (a, b) => providerTier(a) - providerTier(b);
+
+  const api = { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

@@ -189,7 +189,7 @@ test('disabled and detached subtitle tracks tolerate null cue lists and recover'
 });
 
 test('caption recovery never crosses languages, retries duplicate URLs or substitutes a local file', () => {
-  const choices = playerFunction('captionChoices', { languageCode: s => s });
+  const choices = playerFunction('captionChoices', { languageCode: s => s, providerOrder: require('../public/js/stream-language').providerOrder });
   const a = { code: 'en', url: 'a' };
   const b = { code: 'en', url: 'b' };
   const local = { ...a, source: 'local', url: 'local' };
@@ -230,4 +230,20 @@ test('CC only retimes cues when the offset changes and duration is known', () =>
   track.offset = 1;
   style(art, { delay: 0 });
   assert.equal(art.subtitleOffset, 0);
+});
+
+test('Kari ranks Vidora last for automatic playback and same-language captions', () => {
+  const { providerOrder, providerTier, languageCode } = require('../public/js/stream-language');
+  const vidora = { resolver: 'Vidora', quality: '1080p', code: 'en', default: true };
+  const other = { resolver: 'other', quality: '720p', code: 'en' };
+  const pick = playerFunction('pickPreferredSource', {
+    providerTier, languageTier: () => 0, kariVideo: 'full', throughKari: () => true,
+    parseQualityHeight: () => 0, pickBySize: list => list[0]
+  });
+  assert.equal(pick([vidora, other]), other);
+  assert.equal(pick([vidora]), vidora);
+  const sub = playerFunction('pickBestSubTrack', { providerOrder, languageCode });
+  assert.equal(sub([vidora, other]), other);
+  assert.equal(sub([vidora, { ...other, code: 'fr' }], 'en'), vidora);
+  assert.equal(providerTier({label:'English (Vidora)'}), 1);
 });

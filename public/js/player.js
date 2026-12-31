@@ -474,6 +474,22 @@
     // is no patience: the next stream is tried at once. Afterwards a short break in the connection must not end it.
     const hurry = ms => ({ default: { maxTimeToFirstByteMs: 3000, maxLoadTimeMs: ms, timeoutRetry: null, errorRetry: null } });
     const HURRY = { manifestLoadPolicy: hurry(10000), playlistLoadPolicy: hurry(10000), fragLoadPolicy: hurry(15000) };
+    // One stream can come under several addresses: a host's master and its sizes sit in the folder named after the
+    // stream (…/hls/<id>/master.m3u8, …/hls/<id>/1080p/playlist.jpg). The family is the host and the path up to that
+    // name; a proxy's address is read for the one inside. '' when the path names nothing (…/play/<token> is its own).
+    function streamFamily(url) {
+      try {
+        let u = new URL(String(url || ''), 'https://relative.invalid/');
+        const inner = u.searchParams.get('url') || '';
+        if (/^https?:\/\//i.test(inner)) u = new URL(inner);
+        const parts = u.pathname.split('/');
+        const named = parts.findIndex(p => p.length >= 16 && /\d/.test(p) && /^[\w-]+$/.test(p));
+        return named > 0 && named < parts.length - 1 ? `${u.host}${parts.slice(0, named + 1).join('/')}` : '';
+      } catch {
+        return '';
+      }
+    }
+
     // How long what is playing should be, in seconds: the episode's own runtime when known, else the title's
     function expectedSeconds() {
       const ep = cfg.isSeries ? window.cbEpisodes?.cached?.(state.s)?.find?.(x => x.n === state.e) : null;
@@ -2161,7 +2177,10 @@
             if (!t || seenIds.has(t.id)) continue;
             seenIds.add(t.id);
             const code = languageCode(t.lang || t.name || '') || String(t.lang || '').trim().toLowerCase();
-            const label = String(t.name || (code ? languageName(code) : '') || `Track ${t.id + 1}`).trim();
+            // Some streams name a track by its code only ("chi" on Cars): show the language instead
+            const name = String(t.name || '').trim();
+            const bare = /^[a-z]{2,3}(?:[-_][a-z]{2,4})?$/i.test(name) && languageCode(name) ? languageName(languageCode(name)) : '';
+            const label = String(bare || name || (code ? languageName(code) : '') || `Track ${t.id + 1}`).trim();
             hlsTracks.push({
               key: `hls:${t.id}`,
               id: t.id,
@@ -3668,6 +3687,7 @@
         for (const s of list) {
           if (!s?.url || seenSubUrls.has(s.url)) continue;
           seenSubUrls.add(s.url);
+          if (window.cbStreams?.foreignSubtitle?.(s, { title: cfg.title, year: cfg.year })) continue;
           allSubtitles.push(s);
           fresh.push(s);
         }
@@ -3675,6 +3695,11 @@
       };
 
       const streamKey = s => s.url || s.directUrl || s.straight || '';
+      // A stream that never showed a picture goes last for this title under all its addresses: Cinejoy's Cars hung at
+      // 64 min as its 1080p playlist and then again as its master, 6.5s each, because the first piece passed the check.
+      const stalledStreams = new Set();
+      let pictured = false;
+      const stalled = s => { const f = streamFamily(streamKey(s)); return f !== '' && stalledStreams.has(f); };
       const playableInBrowser = s => Boolean((s.directUrl && !s.hasReferer) || s.url || s.straight || s.directUrl);
       const alive = s => (s.isM3U8 || s.isMP4) && playableInBrowser(s) && !dead.has(streamKey(s)) && !isBlocked(s);
       function add(sources) {
@@ -3763,7 +3788,7 @@
       // But when the viewer has chosen a language, nothing else will.
       async function others(data) {
         const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3)
-          .sort((a, b) => providerOrder(a, b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
+          .sort((a, b) => stalled(a) - stalled(b) || providerOrder(a, b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
           .slice(0, 6));
         const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
         const best = Math.min(...good.map(rankOf));
@@ -3869,8 +3894,11 @@
         hideMediaMsg();
 
         const preferred = data.verifiedStart || data.preferredStart;
-        const primary = sources.includes(preferred) && !sources.some(s => providerOrder(s, preferred) < 0) ? preferred : pickPreferredSource(sources);
-        candidateUrls.splice(0, Infinity, ...buildCandidateUrls(sources, primary));
+        const fresh = sources.filter(s => !stalled(s));
+        const pool = fresh.length ? fresh : sources;
+        const primary = pool.includes(preferred) && !pool.some(s => providerOrder(s, preferred) < 0) ? preferred : pickPreferredSource(pool);
+        const later = sources.filter(s => !pool.includes(s));
+        candidateUrls.splice(0, Infinity, ...new Set([...buildCandidateUrls(pool, primary), ...(later.length ? buildCandidateUrls(later, later[0]) : [])]));
         if (!candidateUrls.length) throw new Error(USED_UP); // or the player would take primary.url, through Kari
         recordSubtitles(data.subtitles);
         const subtitles = allSubtitles;
@@ -3934,6 +3962,8 @@
           film
         }));
         const instance = art;
+        pictured = false;
+        art.once('video:playing', () => { if (art === instance) pictured = true; });
         clearGuard = guardFirstFrame(instance, signal, () => {
           if (art === instance && mediaArtInstance === instance) gaveUp();
         });
@@ -4130,6 +4160,7 @@
         },
         failed(url) {
           dead.add(url);
+          if (!pictured && streamFamily(url)) stalledStreams.add(streamFamily(url));
           forgetQuickAnswer(query);
         },
         provider: () => now?.resolver || '',

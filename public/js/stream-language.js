@@ -168,7 +168,31 @@
   }
   const providerOrder = (a, b) => providerTier(a) - providerTier(b);
 
-  const api = { withMaster, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
+  // A subtitle that can't be this title's: a video playlist under a subtitle's name, or a file named for another film
+  // and another year (Movy.sx gave "Good.Boys.2019.srt" as English for Avengers: Doomsday, 2026, and it didn't load).
+  // Without a title and year only the first is known.
+  function foreignSubtitle(sub, { title = '', year = 0 } = {}) {
+    let file = '';
+    try {
+      let u = new URL(String(sub?.url || ''));
+      const inner = u.searchParams.get('url') || '';
+      if (/^https?:\/\//i.test(inner)) u = new URL(inner);
+      file = decodeURIComponent(u.pathname.split('/').pop() || '');
+    } catch {
+      return false;
+    }
+    if (/\.(?:m3u8|mpd|mp4|mkv|ts)$/i.test(file)) return true;
+    const born = Number(year) || 0;
+    const named = file.replace(/\.[a-z0-9]{2,4}$/i, '').match(/(?<!\d)(19[2-9]\d|20[0-4]\d)(?!\d)/);
+    if (!born || !named || Math.abs(Number(named[1]) - born) <= 1) return false;
+    const words = String(title).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) || [];
+    const telling = words.filter(w => w.length >= 4);
+    const keys = telling.length ? telling : words;
+    const plain = file.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    return keys.length > 0 && !keys.some(w => plain.includes(w));
+  }
+
+  const api = { foreignSubtitle, withMaster, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

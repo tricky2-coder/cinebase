@@ -115,7 +115,7 @@ test('what failed in this browser moves a server down, and is reported to the se
   assert.equal(p.tierOf('www.vidy.st'), 'reliable', 'one report alone does not sink a reliable server');
   p.record('www.vidy.st', 'report');
   assert.equal(p.tierOf('www.vidy.st'), 'not-working', 'four failures and nothing that played');
-  assert.equal(JSON.parse(store['cinebase.serverHealth'])['www.vidy.st'].fail, 4);
+  assert.ok(Math.abs(JSON.parse(store['cinebase.serverHealth'])['www.vidy.st'].fail - 4) < 0.001, 'four failures (fading a little by the millisecond)');
   assert.deepEqual(sent.map(([url, body]) => [url, body.id, body.outcome]), [
     ['/api/providers/report', 'www.vidy.st', 'report'], ['/api/providers/report', 'www.vidy.st', 'report']
   ]);

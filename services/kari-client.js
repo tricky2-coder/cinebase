@@ -7,7 +7,7 @@ const health = require('./provider-health');
 const kariData = require('./kari-data');
 const { rankSources, parseQualityHeight } = require('./stream-ranker');
 const { isSafeProxyUrl, ALLOWED_SEC_FETCH_SITE } = require('./hls-proxy');
-const { providerOrder, providerTier, languageCode, languageRank, quickQuery, look, withMaster } = require('../public/js/stream-language');
+const { providerOrder, providerTier, languageCode, languageRank, quickQuery, look, withMaster, foreignSubtitle } = require('../public/js/stream-language');
 const ranking = require('./server-ranking');
 
 const KARI_ID = 'kari-api';
@@ -376,7 +376,8 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
 
   if (!sources.length) return null;
 
-  const collectedSubs = normalizeSubtitles(rawSubs, base);
+  // A video playlist sent as a subtitle (Movy.sx) only fails when it is picked
+  const collectedSubs = normalizeSubtitles(rawSubs.filter(sub => !foreignSubtitle(sub)), base);
 
   // First what is surely in the right language, last what is surely in another one
   const rankedSources = rankSources(sources, {

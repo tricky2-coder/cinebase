@@ -75,3 +75,38 @@ test('servers that refuse the ad shield sandbox count as unreliable while it is 
   assert.equal(run({ 'cinebase.showAds': 'true' }).tierOf('vidrock.net'), 'working', 'ads allowed everywhere');
   assert.equal(run({}, { 'cinebase.allowAdsHosts': '["vidrock.net"]' }).tierOf('vidrock.net'), 'working', 'ads allowed for it');
 });
+
+test("a stream's master and sizes are one stream; a token address is only itself", () => {
+  const src = read('public/js/player.js');
+  const start = src.indexOf('    function streamFamily(');
+  const family = vm.runInNewContext('(' + src.slice(start, src.indexOf('\n    }', start) + 6) + ')', { URL });
+  const proxied = u => `https://kari.example/api/proxy?headers=%7B%7D&url=${encodeURIComponent(u)}`;
+  const master = 'https://nebula.example/hls/fdcd767c-6c3d-46b6-adb3-5e8636e8d8c0/master.m3u8';
+  const size = 'https://nebula.example/hls/fdcd767c-6c3d-46b6-adb3-5e8636e8d8c0/1080p/playlist.jpg';
+  assert.equal(family(proxied(master)), family(size));
+  assert.equal(family(master), 'nebula.example/hls/fdcd767c-6c3d-46b6-adb3-5e8636e8d8c0');
+  assert.notEqual(family('https://nebula.example/hls/0b3d767c-6c3d-46b6-adb3-5e8636e8aaaa/master.m3u8'), family(master), 'another film on the same host');
+  assert.equal(family('https://pengu.example/play/h2UkICS0iqJcby-sM8eyOyXH1Sqjzb0Z8tGzpm'), '', 'one address per stream: nothing to group');
+  assert.equal(family('/api/proxy?url=SEALEDTICKET0123456789.m3u8'), '', 'a sealed ticket hides the address');
+  assert.equal(family('not a url %%'), '');
+});
+
+test("a subtitle for another film, or a video playlist named as a subtitle, is left out", () => {
+  const { foreignSubtitle } = require('../public/js/stream-language');
+  const doomsday = { title: 'Avengers: Doomsday', year: 2026 };
+  const sub = url => ({ url });
+  assert.equal(foreignSubtitle(sub('https://api.playhq.example/sub?url=https://sub.ourmovie.example/sub/movies/Good.Boys.2019.srt'), doomsday), true);
+  assert.equal(foreignSubtitle(sub('https://late-water.example.workers.dev/video.m3u8?q=UXN0a21X'), doomsday), true);
+  assert.equal(foreignSubtitle(sub('https://late-water.example.workers.dev/video.m3u8?q=UXN0a21X')), true, 'a playlist is never a subtitle');
+  for (const ok of [
+    'https://cno.example/api/subs/file/movie/1003596/os-1962833515.vtt', // long numbers are not years
+    'https://subs.example/en/download/src-api/file/1962849391',
+    'https://subs.example/Avengers.Doomsday.2025.WEBRip.srt', // a year off by one
+    'https://subs.example/Avengers.Doomsday.1920x1080.srt', // the title is there
+    'https://cache.example/v1/vtt/movie/1003596/English.vtt'
+  ]) assert.equal(foreignSubtitle(sub(ok), doomsday), false, ok);
+  assert.equal(foreignSubtitle(sub('https://subs.example/Good.Boys.2019.srt')), false, 'without a title and year nothing is judged by name');
+  assert.equal(foreignSubtitle(sub('https://subs.example/Up.2009.srt'), { title: 'Up', year: 2009 }), false);
+  assert.equal(foreignSubtitle(sub('https://subs.example/Cars.2.2011.srt'), { title: 'Up', year: 2009 }), true);
+  assert.equal(foreignSubtitle(sub('not a url'), doomsday), false);
+});

@@ -2326,7 +2326,7 @@
               }
             }
           }
-          const choices = [...items, ...(film ? film.qualityItems() : animeQualityItems(hlsHeights))];
+          const choices = [...items, ...(film ? film.qualityItems(hlsHeights) : animeQualityItems(hlsHeights))];
           const order = item => item.label === 'Auto' ? Infinity : parseQualityHeight(item.label);
           return choices.sort((a, b) => order(b) - order(a));
         });
@@ -3606,9 +3606,11 @@
             }
           })), ...moreItem('sources')];
         },
-        qualityItems() {
+        qualityItems(hlsHeights) {
           const real = now?.real || 0;
+          // Use the same measured sizes already shown by the HLS menu.
           const here = new Set([
+            ...hlsHeights,
             ...(real ? [real] : []),
             ...(art?.hls?.levels || []).map(levelHeight).filter(h => h > 0 && (!real || h <= real))
           ]);

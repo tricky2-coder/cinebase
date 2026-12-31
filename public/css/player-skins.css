@@ -1,0 +1,344 @@
+/* The Netflix and Apple TV looks of our player (public/js/player-skins.js). Loads after site.css on the player page.
+   html[data-player-style] picks the look; Original is site.css alone. Embedded servers keep their own controls:
+   for them only the bar above the video (.w-bar) changes. Never body:has() (handoff.md 5). */
+
+/* ---------- Shared: the skins' parts are hidden unless their look is on ---------- */
+.sk-nf-title, .sk-ap-head, .sk-times, .sk-tabs, .sk-drawer, .sk-remaining, .sk-ap-top, .sk-flag,
+.art-video-player .art-control[class*="art-control-sk-"] { display: none !important; }
+.sk-pop[hidden] { display: none !important; }
+/* Artplayer fills every svg (.art-video-player svg); outlined icons say fill="none" and keep it */
+.art-video-player svg[fill="none"] { fill: none; }
+
+/* ---------- Up Next (every look) ---------- */
+.sk-upnext {
+  position: absolute; right: clamp(14px, 3vw, 32px); bottom: clamp(84px, 14%, 120px); z-index: 85;
+  display: grid; grid-template-columns: 132px minmax(0, 1fr); grid-template-rows: auto auto; gap: 8px 14px; align-items: center;
+  width: min(420px, calc(100% - 28px)); padding: 12px; border-radius: 18px;
+  background: rgba(22, 24, 30, 0.86); border: 1px solid rgba(255, 255, 255, 0.14); color: #fff;
+  -webkit-backdrop-filter: blur(24px) saturate(170%); backdrop-filter: blur(24px) saturate(170%);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55); font-family: 'Inter', system-ui, sans-serif;
+  animation: skIn .22s cubic-bezier(.2, .8, .2, 1);
+}
+.sk-upnext-pic { position: relative; grid-row: 1 / 3; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #222; }
+.sk-upnext-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sk-upnext-ring { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, 0.25); }
+.sk-upnext-ring::after { content: ''; position: absolute; inset: 0; background: #fff; transform-origin: left; animation: skCount var(--secs, 5s) linear forwards; }
+.sk-upnext-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sk-upnext-text small { color: rgba(255, 255, 255, 0.62); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sk-upnext-text b { font-size: 14px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sk-upnext-acts { display: flex; gap: 8px; }
+.sk-upnext-acts button { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; font: 600 13px 'Inter', system-ui, sans-serif; cursor: pointer; }
+.sk-upnext-go { background: #fff; color: #111114; }
+.sk-upnext-cancel { background: rgba(255, 255, 255, 0.14); color: #fff; }
+@keyframes skCount { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes skIn { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* ---------- The one menu (both skins), placed above its button by player-skins.js ---------- */
+.sk-pop {
+  position: absolute; z-index: 90; bottom: calc(var(--sk-bar, 96px) + 8px);
+  max-height: min(70%, 520px); display: flex; flex-direction: column; overflow: hidden;
+  color: #fff; font-family: 'Inter', system-ui, sans-serif; animation: skIn .16s ease;
+}
+.sk-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; min-height: 0; }
+.sk-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 8px; font-weight: 700; font-size: 17px; }
+.sk-back { display: inline-grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #fff; cursor: pointer; }
+.sk-back svg { width: 22px; height: 22px; }
+.sk-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 8px 16px; border: 0; background: transparent; color: rgba(255, 255, 255, 0.72); font: 500 15px 'Inter', system-ui, sans-serif; text-align: left; cursor: pointer; }
+.sk-row.on { color: #fff; font-weight: 700; }
+.sk-tick { width: 18px; flex: none; display: inline-grid; place-items: center; }
+.sk-tick svg { width: 18px; height: 18px; }
+.sk-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-label small { margin-left: 8px; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.45); }
+.sk-note { flex: none; font-size: 13px; color: rgba(255, 255, 255, 0.55); }
+.sk-rule { height: 1px; margin: 6px 16px; border: 0; background: rgba(255, 255, 255, 0.16); }
+.sk-empty { margin: 0; padding: 14px 16px; color: rgba(255, 255, 255, 0.6); font-size: 14px; }
+.sk-title { margin: 0; padding: 16px 18px 8px; font-size: 20px; font-weight: 700; }
+.sk-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid rgba(255, 255, 255, 0.12); }
+.sk-tool { height: 32px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 6px; background: transparent; color: #fff; font: 600 13px 'Inter', system-ui, sans-serif; cursor: pointer; }
+.sk-tool:hover { background: rgba(255, 255, 255, 0.1); }
+.sk-status { font-size: 12px; color: rgba(255, 255, 255, 0.6); }
+.sk-jump { display: flex; align-items: center; gap: 8px; padding: 0 16px 8px; font-size: 13px; color: rgba(255, 255, 255, 0.7); }
+.sk-jump input { width: 72px; height: 30px; padding: 0 8px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 6px; background: rgba(255, 255, 255, 0.08); color: #fff; font: 600 14px 'Inter', sans-serif; }
+
+/* =====================================================================================
+   NETFLIX: black, a thin red bar with the time left at its end, bare white icons, the title in the middle,
+   and menus over the bottom right (Next Episode, Episodes, Audio & Subtitles, Playback Speed)
+   ===================================================================================== */
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced { --sk-bar: 92px; background: #000; font-family: 'Inter', 'Netflix Sans', Helvetica, Arial, sans-serif; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .cb-art-scrim {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7) 0%, transparent 22%, transparent 62%, rgba(0, 0, 0, 0.9) 100%);
+}
+/* Top: a bare back arrow and the flag */
+html[data-player-style="netflix"] .cb-art-top { grid-template-columns: 48px 1fr auto; }
+html[data-player-style="netflix"] .cb-art-title { visibility: hidden; }
+html[data-player-style="netflix"] .cb-art-back svg { width: 32px; height: 32px; }
+html[data-player-style="netflix"] .sk-ap-top { display: flex !important; justify-content: flex-end; pointer-events: auto; }
+html[data-player-style="netflix"] .sk-ap-top > :not(.sk-flag) { display: none !important; }
+html[data-player-style="netflix"] .sk-flag { display: inline-grid !important; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff; cursor: pointer; }
+html[data-player-style="netflix"] .sk-flag svg { width: 28px; height: 28px; }
+html[data-player-style="netflix"] .sk-flag:hover svg { transform: scale(1.12); }
+/* The bar: full width, thin, red, a red dot that grows, and the time left at its end */
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-bottom { padding: 0 clamp(16px, 3vw, 40px) clamp(10px, 1.8vw, 20px) !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-progress { position: relative; padding-right: 64px; }
+html[data-player-style="netflix"] .sk-remaining {
+  display: block !important; position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+  color: #fff; font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums;
+}
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control-progress-inner { height: 4px !important; border-radius: 0; background: rgba(255, 255, 255, 0.3) !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control-progress:hover .art-control-progress-inner { height: 6px !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-progress-loaded { border-radius: 0; background: rgba(255, 255, 255, 0.55) !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-progress-played { border-radius: 0; background: #e50914 !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-progress-indicator { background: #e50914 !important; box-shadow: none; transform: scale(1) !important; width: 16px !important; height: 16px !important; margin-left: -8px !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control-progress:hover .art-progress-indicator { transform: scale(1.3) !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-progress-tip { border-radius: 4px !important; background: #262626 !important; border: 0; font-weight: 600 !important; }
+/* The row of bare white icons, the title in the middle */
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-controls { position: relative; height: 62px; gap: clamp(8px, 1.6vw, 22px); }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced :is(.art-controls-left, .art-controls-right) { gap: clamp(6px, 1.6vw, 22px); }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control { color: #fff; border-radius: 0; opacity: 1; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):not(.art-control-cb-vol-slider):hover { background: transparent !important; transform: scale(1.2); }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control svg { width: 32px !important; height: 32px !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced :is(.art-control-cb-quality, .art-control-cb-sub, .art-control-time, .art-control-pip) { display: none !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced :is(.art-control-sk-next, .art-control-sk-eps, .art-control-sk-talk, .art-control-sk-speed) { display: inline-flex !important; align-items: center; justify-content: center; min-width: 44px; cursor: pointer; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control-cb-vol-slider { opacity: 0; width: 0; overflow: hidden; transition: width .2s ease, opacity .2s ease; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced :is(.art-control-volume:hover, .art-control-volume:focus-within) + .art-control-cb-vol-slider,
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control-cb-vol-slider:is(:hover, :focus-within) { opacity: 1; width: 110px; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-controls-center { display: flex; flex: 1; min-width: 0; justify-content: center; } /* Artplayer hides this slot */
+html[data-player-style="netflix"] .sk-nf-title {
+  display: block !important; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #fff; font-size: clamp(14px, 1.5vw, 18px); text-align: center; pointer-events: none;
+}
+html[data-player-style="netflix"] .sk-nf-title b { font-weight: 700; }
+html[data-player-style="netflix"] .sk-nf-title span { margin-left: 10px; color: rgba(255, 255, 255, 0.82); font-weight: 400; }
+/* The menus: dark grey, square-ish */
+html[data-player-style="netflix"] .sk-pop { background: #262626; border-radius: 4px; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); width: min(380px, calc(100% - 24px)); }
+html[data-player-style="netflix"] .sk-pop[data-kind="talk"] { width: min(520px, calc(100% - 24px)); }
+html[data-player-style="netflix"] .sk-pop[data-kind="episodes"] { width: min(560px, calc(100% - 24px)); background: #1b1b1b; }
+html[data-player-style="netflix"] .sk-pop[data-kind="speed"] { width: min(560px, calc(100% - 24px)); }
+html[data-player-style="netflix"] .sk-pop[data-kind="next"] { width: min(500px, calc(100% - 24px)); }
+html[data-player-style="netflix"] .sk-pop[data-kind="report"] { top: 70px; bottom: auto; right: 16px; left: auto !important; width: 280px; }
+html[data-player-style="netflix"] .sk-row:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.sk-cols { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; flex: 1; }
+.sk-col { display: flex; flex-direction: column; min-height: 0; max-height: 360px; }
+.sk-col + .sk-col { border-left: 1px solid rgba(255, 255, 255, 0.16); }
+.sk-col h4 { margin: 0; padding: 16px 16px 8px; font-size: 20px; font-weight: 700; }
+/* Speed: five stops on a rail */
+.sk-rail { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); padding: 18px 18px 22px; }
+.sk-rail::before { content: ''; position: absolute; left: calc(18px + 10%); right: calc(18px + 10%); top: 31px; height: 2px; background: rgba(255, 255, 255, 0.4); }
+.sk-stop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 0; border: 0; background: transparent; color: rgba(255, 255, 255, 0.7); font: 500 14px 'Inter', sans-serif; cursor: pointer; }
+.sk-stop i { width: 16px; height: 16px; margin-top: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.7); }
+.sk-stop[aria-checked="true"] { color: #fff; font-weight: 700; }
+.sk-stop[aria-checked="true"] i { width: 28px; height: 28px; margin-top: 0; background: #fff; box-shadow: 0 0 0 7px rgba(255, 255, 255, 0.28); }
+/* Episodes: the one playing is open, the others open on hover or focus */
+.sk-eps { padding: 0 0 8px; }
+.sk-ep { display: flex; flex-direction: column; gap: 10px; width: 100%; padding: 12px 18px; border: 1.5px solid transparent; background: transparent; color: rgba(255, 255, 255, 0.85); text-align: left; cursor: pointer; font-family: 'Inter', sans-serif; }
+.sk-ep-top { display: flex; align-items: center; gap: 14px; }
+.sk-ep-n { width: 22px; flex: none; font-size: 16px; }
+.sk-ep-name { flex: 1; min-width: 0; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-ep-bar { width: 110px; height: 3px; flex: none; background: rgba(255, 255, 255, 0.3); }
+.sk-ep-bar i { display: block; height: 100%; background: #e50914; }
+.sk-ep-more { display: none; gap: 14px; }
+.sk-ep.is-now, .sk-ep:not(:disabled):is(:hover, :focus-visible) { background: #262626; }
+.sk-ep.is-now { border-color: #fff; color: #fff; }
+.sk-ep.is-now .sk-ep-name, .sk-ep.is-now .sk-ep-n { font-weight: 700; }
+.sk-ep.is-now .sk-ep-more, .sk-ep:not(:disabled):is(:hover, :focus-visible) .sk-ep-more { display: flex; }
+.sk-ep:disabled { opacity: .45; cursor: default; }
+.sk-ep-pic { position: relative; width: 44%; flex: none; aspect-ratio: 16 / 9; background: #333; overflow: hidden; }
+.sk-ep-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sk-ep-text { flex: 1; font-size: 13px; line-height: 1.45; color: rgba(255, 255, 255, 0.8); display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.sk-now { position: absolute; left: 8px; bottom: 6px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 6px #000; }
+.sk-eq { position: absolute; left: 10px; bottom: 26px; display: flex; align-items: flex-end; gap: 3px; height: 16px; }
+.sk-eq i { width: 4px; height: 100%; background: #fff; transform-origin: bottom; animation: skEq .9s ease-in-out infinite alternate; }
+.sk-eq i:nth-child(2) { animation-delay: -.3s; } .sk-eq i:nth-child(3) { animation-delay: -.6s; }
+@keyframes skEq { from { transform: scaleY(.25); } to { transform: scaleY(1); } }
+/* Next Episode */
+.sk-next { display: flex; gap: 16px; width: 100%; padding: 0 18px 18px; border: 0; background: transparent; color: #fff; text-align: left; cursor: pointer; font-family: 'Inter', sans-serif; }
+.sk-next-pic { position: relative; width: 48%; flex: none; aspect-ratio: 16 / 9; background: #333; overflow: hidden; }
+.sk-next-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sk-next-play { position: absolute; inset: 0; margin: auto; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, 0.5); }
+.sk-next-play svg { width: 24px; height: 24px; margin-left: 3px; }
+.sk-next-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sk-next-text b { font-size: 16px; white-space: pre; }
+.sk-next-text span { font-size: 13px; line-height: 1.45; color: rgba(255, 255, 255, 0.8); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* The bar above the video, for every server */
+html[data-player-style="netflix"] .watch .w-bar { background: #000; }
+html[data-player-style="netflix"] .watch .w-select { border-radius: 4px; }
+html[data-player-style="netflix"] .watch :is(.w-btn, .w-select) { border-radius: 4px; background: transparent; }
+
+/* =====================================================================================
+   APPLE TV (tvOS player, after tv-and-android-app b5446bc): frosted glass, Inter, the title bottom left with the
+   episode above it, round glass buttons on the right, a thin white bar with the time under the playhead,
+   Info and Episodes under the bar
+   ===================================================================================== */
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced {
+  --sk-bar: 176px; --sk-glass: rgba(28, 28, 32, 0.62); --sk-line: rgba(255, 255, 255, 0.16);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif; letter-spacing: -0.01em;
+}
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .cb-art-scrim {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.45) 0%, transparent 20%, transparent 46%, rgba(0, 0, 0, 0.72) 100%);
+}
+/* Top: a glass back button on the left, glass buttons on the right */
+html[data-player-style="apple"] .cb-art-top { grid-template-columns: auto 1fr auto; }
+html[data-player-style="apple"] .cb-art-title { visibility: hidden; }
+html[data-player-style="apple"] .cb-art-back,
+html[data-player-style="apple"] .sk-glass {
+  width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--sk-line); color: #fff; cursor: pointer;
+  background: var(--sk-glass); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+  display: inline-grid; place-items: center; padding: 0; pointer-events: auto;
+}
+html[data-player-style="apple"] .cb-art-back svg, html[data-player-style="apple"] .sk-glass svg { width: 22px; height: 22px; }
+html[data-player-style="apple"] .sk-ap-top { display: flex !important; gap: 10px; justify-content: flex-end; }
+html[data-player-style="apple"] .sk-flag { display: inline-grid !important; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--sk-line); background: var(--sk-glass); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); color: #fff; place-items: center; padding: 0; cursor: pointer; pointer-events: auto; }
+html[data-player-style="apple"] .sk-flag svg { width: 20px; height: 20px; }
+html[data-player-style="apple"] .sk-server { position: relative; }
+.sk-dot { position: absolute; right: 6px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: #38bdf8; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.4); }
+.sk-dot[data-tier="reliable"] { background: #22c55e; } .sk-dot[data-tier="unreliable"] { background: #f59e0b; } .sk-dot[data-tier="not-working"] { background: #ef4444; }
+/* The middle: −10s, play and +10s in glass circles, on every screen */
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .cb-art-center { display: flex; gap: clamp(28px, 7vw, 72px); }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .cb-m-btn {
+  width: 64px; height: 64px; border-radius: 50%; filter: none; color: #fff;
+  background: var(--sk-glass); border: 1px solid var(--sk-line); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+}
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .cb-m-btn svg { width: 32px; height: 32px; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .cb-m-btn-main { width: 84px; height: 84px; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .cb-m-btn-main svg { width: 40px; height: 40px; }
+/* The bottom: title and round buttons, then the bar, the times and the tabs */
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-bottom {
+  display: grid !important; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto auto;
+  align-content: end; column-gap: 24px; padding: 0 clamp(18px, 4.4vw, 64px) clamp(12px, 2.6vw, 30px) !important;
+}
+html[data-player-style="apple"] .sk-ap-head { display: flex !important; flex-direction: column; grid-column: 1; grid-row: 1; align-self: end; min-width: 0; padding-bottom: 14px; pointer-events: none; }
+html[data-player-style="apple"] .sk-ap-head small { color: rgba(255, 255, 255, 0.62); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-player-style="apple"] .sk-ap-head b { color: #fff; font-size: clamp(1.25rem, 2.2vw, 1.85rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-controls { grid-column: 2; grid-row: 1; align-self: end; height: auto; padding-bottom: 14px; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced :is(.art-controls-left, .art-controls-center) { display: none !important; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-controls-right { gap: 14px; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-controls-right > .art-control { display: none !important; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-controls-right > :is(.art-control-sk-cc, .art-control-sk-audio, .art-control-sk-more, .art-control-sk-next, .art-control-cinebase-fullscreen) {
+  display: inline-grid !important; place-items: center; width: 44px; height: 44px; min-width: 0; padding: 0; border-radius: 50%; color: #fff; cursor: pointer;
+  background: var(--sk-glass) !important; border: 1px solid var(--sk-line); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+}
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-controls-right > .art-control:is(:hover, :focus-visible, [aria-expanded="true"]) { background: rgba(255, 255, 255, 0.92) !important; color: #111114; transform: none; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-controls-right svg { width: 22px !important; height: 22px !important; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-progress { grid-column: 1 / -1; grid-row: 2; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-control-progress-inner { height: 5px !important; border-radius: 999px; background: rgba(255, 255, 255, 0.28) !important; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-control-progress:hover .art-control-progress-inner { height: 8px !important; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-progress-loaded { background: rgba(255, 255, 255, 0.42) !important; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-progress-played { background: rgba(255, 255, 255, 0.92) !important; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-progress-indicator { display: none !important; }
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-progress-tip { border-radius: 999px !important; background: rgba(28, 28, 32, 0.8) !important; }
+html[data-player-style="apple"] .sk-times { display: block !important; position: relative; grid-column: 1 / -1; grid-row: 3; height: 22px; margin-top: 6px; color: rgba(255, 255, 255, 0.62); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+html[data-player-style="apple"] .sk-elapsed { position: absolute; top: 0; left: clamp(0px, var(--at, 0%), calc(100% - 120px)); transform: translateX(-50%); min-width: 36px; text-align: center; color: #fff; }
+html[data-player-style="apple"] .sk-elapsed[style*="--at: 0%"] { transform: none; }
+html[data-player-style="apple"] .sk-ap-remain { position: absolute; right: 0; top: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; pointer-events: auto; }
+html[data-player-style="apple"] .sk-tabs { display: flex !important; gap: 4px; grid-column: 1 / -1; grid-row: 4; margin: 6px 0 0 -12px; pointer-events: auto; }
+.sk-tab { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: rgba(255, 255, 255, 0.62); font: 600 14px 'Inter', sans-serif; cursor: pointer; }
+.sk-tab:hover, .sk-tab[aria-selected="true"] { background: rgba(255, 255, 255, 0.92); color: #111114; }
+/* Info and Episodes panel */
+html[data-player-style="apple"] .sk-drawer {
+  display: block !important; position: absolute; left: clamp(18px, 4.4vw, 64px); right: clamp(18px, 4.4vw, 64px); bottom: calc(clamp(12px, 2.6vw, 30px) + 44px);
+  z-index: 70; max-height: 0; overflow: hidden; opacity: 0; pointer-events: none;
+  transition: max-height .26s cubic-bezier(.2, .8, .2, 1), opacity .2s ease;
+}
+html[data-player-style="apple"] .art-video-player.sk-drawer-open .sk-drawer { max-height: 46%; opacity: 1; pointer-events: auto; }
+html[data-player-style="apple"] .art-video-player.sk-drawer-open .art-bottom > :is(.art-progress, .sk-times, .sk-ap-head, .art-controls) { opacity: 0; pointer-events: none; }
+html[data-player-style="apple"] .art-video-player.sk-drawer-open .cb-art-center { opacity: 0 !important; pointer-events: none; }
+.sk-info { display: flex; gap: 20px; padding: 16px; border-radius: 18px; background: rgba(28, 28, 32, 0.62); border: 1px solid rgba(255, 255, 255, 0.16); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); color: #fff; }
+.sk-info-pic { width: 110px; aspect-ratio: 2 / 3; border-radius: 10px; object-fit: cover; flex: none; }
+.sk-info-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sk-info-text small { color: rgba(255, 255, 255, 0.62); font-weight: 600; }
+.sk-info-text h3 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+.sk-info-text p { margin: 0; font-size: 14px; line-height: 1.5; color: rgba(255, 255, 255, 0.82); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sk-info-text .sk-info-facts { color: rgba(255, 255, 255, 0.62); font-size: 13px; }
+.sk-drawer-bar { display: flex; margin-bottom: 10px; }
+.sk-season { height: 32px; padding: 0 14px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; background: rgba(28, 28, 32, 0.7); color: #fff; font: 600 13px 'Inter', sans-serif; }
+.sk-season option { background: #1c1c20; }
+.sk-cards { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; scroll-snap-type: x proximity; }
+.sk-card { flex: none; width: clamp(180px, 22vw, 260px); display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; background: none; color: #fff; text-align: left; cursor: pointer; scroll-snap-align: start; font-family: 'Inter', sans-serif; }
+.sk-card:disabled { cursor: default; opacity: .6; }
+.sk-card-pic { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: rgba(255, 255, 255, 0.08); transition: transform .2s ease, box-shadow .2s ease; }
+.sk-card:not(:disabled):is(:hover, :focus-visible) .sk-card-pic { transform: scale(1.04); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92); }
+.sk-card-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sk-badge { position: absolute; left: 8px; top: 8px; padding: 3px 9px; border-radius: 999px; background: rgba(28, 28, 32, 0.7); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); font-size: 11px; font-weight: 700; }
+.sk-card-bar { position: absolute; left: 10px; right: 10px; bottom: 8px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.3); overflow: hidden; }
+.sk-card-bar i { display: block; height: 100%; background: #fff; }
+.sk-card small { color: rgba(255, 255, 255, 0.62); font-size: 12px; font-weight: 600; }
+.sk-card b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Menus: frosted, 18px corners, caps headers */
+html[data-player-style="apple"] .sk-pop {
+  width: min(280px, calc(100% - 24px)); padding: 6px; border-radius: 18px;
+  background: rgba(28, 28, 32, 0.62); border: 1px solid rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+html[data-player-style="apple"] .sk-pop[data-kind="report"] { top: 74px; bottom: auto; right: 16px; left: auto !important; }
+html[data-player-style="apple"] .sk-head { padding: 10px 12px 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, 0.62); }
+html[data-player-style="apple"] .sk-row { border-radius: 10px; padding: 8px 12px; font-size: 14px; color: #fff; }
+html[data-player-style="apple"] .sk-row:hover, html[data-player-style="apple"] .sk-row:focus-visible { background: rgba(255, 255, 255, 0.92); color: #111114; }
+html[data-player-style="apple"] .sk-row:hover .sk-note, html[data-player-style="apple"] .sk-row:hover small { color: rgba(17, 17, 20, 0.6); }
+html[data-player-style="apple"] .sk-tools { border-top-color: rgba(255, 255, 255, 0.12); }
+html[data-player-style="apple"] .sk-tool { border-radius: 999px; border-color: rgba(255, 255, 255, 0.2); }
+html[data-player-style="apple"] .sk-rule { margin: 4px 12px; }
+/* Up Next as a glass card */
+html[data-player-style="apple"] .sk-upnext { background: rgba(28, 28, 32, 0.62); border-radius: 22px; }
+html[data-player-style="netflix"] .sk-upnext { background: #1b1b1b; border-radius: 6px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-player-style="netflix"] .sk-upnext-go { border-radius: 4px; }
+html[data-player-style="netflix"] .sk-upnext-ring::after { background: #e50914; }
+/* The bar above the video, for every server */
+html[data-player-style="apple"] .watch :is(.w-btn, .w-select) { background: rgba(28, 28, 32, 0.62); border: 1px solid rgba(255, 255, 255, 0.16); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); }
+/* Without glass (old browsers, slow devices): a solid tint instead */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html[data-player-style="apple"] :is(.sk-pop, .sk-info, .sk-upnext, .sk-glass, .sk-flag, .cb-m-btn, .cb-art-back) { background: rgba(32, 32, 38, 0.94) !important; }
+}
+html[data-cj-lite][data-player-style="apple"] :is(.sk-pop, .sk-info, .sk-upnext, .sk-glass, .sk-flag, .cb-m-btn, .cb-art-back, .art-control) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: rgba(32, 32, 38, 0.94) !important; }
+
+/* ---------- Phones and tablets: menus become sheets at the bottom, targets at least 44px ---------- */
+@media (max-width: 720px), (hover: none) and (pointer: coarse) {
+  /* A sheet at the bottom of the screen: an inline player on a phone is too short to hold a menu */
+  html:is([data-player-style="netflix"], [data-player-style="apple"]) .sk-pop {
+    position: fixed; left: 8px !important; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); top: auto !important; width: auto !important; max-height: 70vh;
+    border-radius: 16px 16px 10px 10px; z-index: 2147483000;
+  }
+  html[data-player-style="netflix"] .sk-cols { grid-template-columns: 1fr; }
+  html[data-player-style="netflix"] .sk-col + .sk-col { border-left: 0; border-top: 1px solid rgba(255, 255, 255, 0.16); }
+  html[data-player-style="netflix"] .sk-col { max-height: 32vh; }
+  html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-controls { height: 52px; }
+  html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control svg { width: 26px !important; height: 26px !important; }
+  html[data-player-style="netflix"] .sk-nf-title { display: none !important; }
+  html[data-player-style="netflix"] .sk-row, html[data-player-style="apple"] .sk-row { min-height: 44px; }
+  .sk-rail { padding: 16px 8px 20px; }
+  .sk-stop { font-size: 12px; }
+  html[data-player-style="apple"] .sk-ap-head b { font-size: 1.1rem; }
+  html[data-player-style="apple"] .sk-ap-head small { font-size: 12px; }
+  html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-controls-right { gap: 8px; }
+  .sk-upnext { grid-template-columns: 96px minmax(0, 1fr); bottom: 70px; }
+}
+@media (max-width: 520px) {
+  html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-bottom { grid-template-columns: 1fr; }
+  html[data-player-style="apple"] .art-video-player.cb-art-enhanced .art-controls { grid-column: 1; grid-row: 1; justify-self: end; }
+  html[data-player-style="apple"] .sk-ap-head { grid-row: 1; padding-right: 200px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk-pop, .sk-upnext, .sk-drawer { animation: none !important; transition: none !important; }
+  .sk-eq i { animation: none; }
+}
+/* Apple TV inline: the page's own bar has Back, but the glass buttons (sound, party, server, report) stay in the video */
+html[data-player-style="apple"] .is-watch .player:not(:fullscreen):not(.is-fs) .cb-art-top { display: grid; }
+html[data-player-style="apple"] .is-watch .player:not(:fullscreen):not(.is-fs) .cb-art-back { visibility: hidden; }
+/* While the controls show, subtitles move above them (taller in these looks than Artplayer assumes) */
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced.art-control-show:not(.sk-small) .art-subtitle { bottom: calc(var(--sk-bar) + 10px) !important; }
+html[data-player-style="netflix"] .art-video-player.cb-art-enhanced.art-control-show:not(.sk-small) .art-subtitle { bottom: calc(var(--sk-bar) + 18px) !important; }
+@media (max-width: 720px), (hover: none) and (pointer: coarse) {
+  html[data-player-style="apple"] .art-video-player.cb-art-enhanced { --sk-bar: 150px; }
+  html[data-player-style="netflix"] .art-video-player.cb-art-enhanced { --sk-bar: 80px; }
+}
+html[data-player-style="apple"] .art-video-player.sk-drawer-open .art-subtitle { opacity: 0; }
+/* Short players (sk-small, from player-skins.js): Apple TV keeps the bar and its buttons, without the title and tabs */
+html[data-player-style="apple"] .art-video-player.sk-small :is(.sk-ap-head, .sk-tabs) { display: none !important; }
+html[data-player-style="apple"] .art-video-player.sk-small .art-controls { padding-bottom: 8px; }
+html[data-player-style="apple"] .art-video-player.sk-small .cb-m-btn { width: 48px; height: 48px; }
+html[data-player-style="apple"] .art-video-player.sk-small .cb-m-btn-main { width: 60px; height: 60px; }
+html[data-player-style="apple"] .art-video-player.sk-small .art-controls-right > .art-control { width: 38px !important; height: 38px !important; }
+html[data-player-style="apple"] .art-video-player.sk-small .sk-ap-top { display: none !important; }
+/* No grid cell: an absolutely placed grid child would stay inside its cell at the bottom */
+html[data-player-style="apple"] .art-video-player.cb-art-enhanced.sk-small .art-controls { position: absolute; top: 10px; right: 10px; grid-column: auto; grid-row: auto; padding: 0; transform: none; }
+html[data-player-style="apple"] .art-video-player.sk-small .art-controls-right > .art-control-sk-next { display: none !important; }

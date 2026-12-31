@@ -1183,7 +1183,8 @@
         lastSaved = 0;
         syncHistoryToServer(dur, dur);
         if (cfg.isSeries && autoNext && typeof window._cinebaseStepNext === 'function') {
-          window._cinebaseStepNext();
+          // Up Next counts down first when a skin offers it (player-skins.js, Settings → Playback)
+          (window.cbUpNext || (go => go()))(() => window._cinebaseStepNext());
         }
       });
 
@@ -2783,6 +2784,11 @@
           );
           panel.append(grid);
           if (film) panel.append(mkRow('Stream source', '›', () => openMenu('Stream source', () => film.sourceItems()), ICO_SRV));
+          // Original, Netflix or Apple TV (player-skins.js); the video goes on playing
+          const STYLE_NAMES = { original: 'Original', netflix: 'Netflix', apple: 'Apple TV' };
+          if (window.cbPrefs) panel.append(mkRow('Player style', `${STYLE_NAMES[window.cbPrefs.get('playerStyle')]} ›`, () => renderSubMenu('Player style', Object.entries(STYLE_NAMES).map(([value, label]) => ({
+            label, active: window.cbPrefs.get('playerStyle') === value, pick: () => { window.cbPrefs.set('playerStyle', value); closePanel(); return false; }
+          }))), ICO_HD));
 
           const MOON_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>';
           const PARTY_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.67 0-8 1.34-8 4v2h10v-2c0-1.15.48-2.16 1.28-2.97A12.3 12.3 0 0 0 8 13zm8 0c-.6 0-1.26.08-1.92.22A4.4 4.4 0 0 1 16 17v2h8v-2c0-2.66-5.33-4-8-4z"/></svg>';
@@ -2923,6 +2929,71 @@
         art.on('cb:hls-audio-updated', redrawIfOpen);
         art.on('destroy', () => art.video.removeEventListener('resize', show));
         show();
+
+        // ---------- For the Netflix and Apple TV looks (public/js/player-skins.js) ----------
+        // What this player offers and how to choose it; the skins draw their own menus with it.
+        const audioChoices = () => {
+          if (film) return film.audioItems();
+          if (!cfg.anime) return [];
+          const items = [
+            { label: 'Japanese (Sub)', active: animeAudio !== 'dub', pick: () => document.querySelector('#anime-audio [data-audio="sub"]')?.click() },
+            { label: 'English (Dub)', active: animeAudio === 'dub', pick: () => document.querySelector('#anime-audio [data-audio="dub"]')?.click() }
+          ];
+          const tracks = art.hls?.audioTracks || [];
+          if (tracks.length > 1) for (const t of tracks) {
+            const code = languageCode(t.lang) || languageCode(t.name);
+            items.push({ label: t.name || (code ? languageName(code) : `Track ${t.id + 1}`), note: 'Track', active: art.hls.audioTrack === t.id, pick: () => { art.hls.audioTrack = t.id; } });
+          }
+          return items;
+        };
+        const toggleSubtitles = () => {
+          if (activeTrack) return disableSubtitles({ persist: true }), false;
+          const list = getAllSubTracks();
+          const best = pickBestSubTrack(list, subPrefs.lang) || list[0];
+          if (!best) {
+            if (art.notice) art.notice.show = 'No subtitles yet. Find some in the Subtitles menu.';
+            return false;
+          }
+          selectSubTrack(best, { persist: true });
+          return true;
+        };
+        art.cbUI = {
+          subtitles: () => [
+            { key: '', label: 'Off', from: '', active: !activeTrack },
+            ...decorateSubLabels(getAllSubTracks()).map(({ track, displayLabel }) => {
+              const { name, from } = splitSubLabel(displayLabel, track);
+              return {
+                key: track.key, code: track.code || '', label: name, from,
+                active: Boolean(activeTrack && activeTrack.key === track.key), loading: pendingCaption?.track === track
+              };
+            })
+          ],
+          pickSubtitle: key => {
+            if (!key) return disableSubtitles({ persist: true });
+            const track = getAllSubTracks().find(t => t.key === key);
+            if (track) selectSubTrack(track, { persist: true, persistLang: track.source !== 'local' });
+          },
+          toggleSubtitles,
+          audio: audioChoices,
+          onlineLangs: ONLINE_SUB_LANGS,
+          onlineLang: () => onlineLang,
+          onlineStatus: () => (searchingOnline ? 'Looking for subtitles…' : onlineStatus),
+          findOnline: code => findOnlineSubtitles(code || onlineLang),
+          loadFile: () => subFileInput.click(),
+          openPanel: view => {
+            openPanel();
+            ({ subtitles: openSubtitles, style: openSubStyle, quality: openQuality, server: openServers })[view]?.();
+          },
+          closePanel: () => { if (panelOpen) closePanel(); },
+          panelOpen: () => panelOpen,
+          qualityLabel: getCurrentQualityLabel,
+          serverLabel: getCurrentServerLabel,
+          audioLabel: getCurrentAudioLabel
+        };
+        // The skins redraw an open menu when tracks or languages change
+        const tracksChanged = () => document.dispatchEvent(new CustomEvent('cb:art-tracks', { detail: art }));
+        ['subtitleSwitch', 'cb:hls-audio-updated', 'cb:hls-sub-updated', 'ready'].forEach(event => art.on(event, tracksChanged));
+        document.dispatchEvent(new CustomEvent('cb:art', { detail: art }));
 
         const onGearClick = ev => {
           if (!ev.target.closest?.('.art-control-setting')) return;
@@ -4824,6 +4895,7 @@
         if (jump) jump.value = state.e;
         prev.disabled = !step(-1);
         next.disabled = !step(1);
+        document.dispatchEvent(new CustomEvent('cb:episode', { detail: { s: state.s, e: state.e } })); // player-skins.js
       }
 
       function renderCards(s, eps) {
@@ -4938,6 +5010,17 @@
       window._cinebaseSyncEpisodeUI = (s, e) => commitEpisode(s, e, { reload: false });
       play = (s, e) => commitEpisode(s, e, { reload: true });
       partyPlayer.play = play;
+      // For the Netflix and Apple TV looks (player-skins.js): seasons, episodes, the one playing and the next one
+      window.cbEpisodes = {
+        anime: Boolean(cfg.anime),
+        seasons: () => seasons,
+        state: () => ({ s: state.s, e: state.e }),
+        cached: s => (s in cache ? cache[s] : undefined), // undefined: not asked yet; null: there is no list
+        list: s => episodes(s),
+        next: () => step(1),
+        play: (s, e) => play(s, e),
+        first: s => first(s)
+      };
 
       tabs.forEach(t => t.addEventListener('click', () => showSeason(+t.dataset.season)));
       // Anime: jump straight to any episode number (long shows / unknown counts)

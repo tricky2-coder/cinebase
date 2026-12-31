@@ -33,6 +33,7 @@
           <% if (player.isSeries) { %><button type="button" class="drop-opt" role="menuitemcheckbox" id="p-autonext"><%- icon('repeat') %><span>Auto-play next episode</span><i class="w-switch"></i></button><% } %>
           <button type="button" class="drop-opt" role="menuitemcheckbox" id="w-ads"><%- icon('shield') %><span>Turn off ads</span><i class="w-switch"></i></button>
           <button type="button" class="drop-opt" role="menuitem" id="<%= player.cfg.anime ? 'btn-anime-backup' : 'btn-backup-player' %>"><%- icon('server') %><span>Not playing? Try another</span></button>
+          <button type="button" class="drop-opt" role="menuitem" id="w-style" title="Original, Netflix or Apple TV (Shift+S)"><%- icon('settings') %><span>Player style: <b data-style-name>Original</b></span></button>
           <button type="button" class="drop-opt" role="menuitem" id="w-report" title="Tell CineBase this server is broken, then try the next one"><%- icon('flag') %><span>Report a broken stream</span></button>
           <button type="button" class="drop-opt" role="menuitem" id="p-popout" title="Keep watching in a small window that stays on top"><%- icon('popout') %><span data-label>Pop out</span></button>
           <button type="button" class="drop-opt" role="menuitem" id="w-party"><%- icon('party') %><span>Watch party</span></button>

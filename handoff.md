@@ -11,7 +11,7 @@
 ### Where things stand
 | Part | Branch | State |
 | --- | --- | --- |
-| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | 31 Dec: Netflix-style subtitles, Netflix and Apple TV player looks, four server tiers, full Settings (section 4b, last entry). Before that `9494c6d`: 1080p/4K ranking fixes, `autoLevelCapping` reset, Artplayer Subtitles UI (CC button + tracks + online search + local `.vtt`/`.srt` + persisted style/delay), `/api/subtitles` + `/api/v1/subtitles`, backend `marks`/`audioTracks` preservation, per-language subtitle trim. |
+| Website, being worked on | `all-ui-fixes` → https://cinebase-ui.vercel.app | 31 Dec, evening: a check of the deployed site found 15 faults, all fixed (`c52fd7c` to `0075eee`). Among them: Bingr streams without sound, notice and bumper clips, anime without subtitles, a sign-in that ran out mid-film. See `docs/live-audit-2026-12-31.md`. Earlier on 31 Dec: Netflix-style subtitles, Netflix and Apple TV player looks, four server tiers, full Settings (section 4b, last entry). Before that `9494c6d`: 1080p/4K ranking fixes, `autoLevelCapping` reset, Artplayer Subtitles UI (CC button + tracks + online search + local `.vtt`/`.srt` + persisted style/delay), `/api/subtitles` + `/api/v1/subtitles`, backend `marks`/`audioTracks` preservation, per-language subtitle trim. |
 | Website, released | `main` / `redirect-fix` → https://cinebase-tau.vercel.app | At `4a30d17` (Kari v8.9.6 sync). Ready to fast-forward from `all-ui-fixes` after previewing `cinebase-ui.vercel.app`. |
 | Kari Go REST API | `kari-api` `main` | `4120a5c`: v8.9.6 (28 providers) + `effectiveSourceHeight` sorting/JSON fix, `audio_manifest.go` / `source_enrichment.go` / `catflix` / `source_aggregator.go` height fixes. Local `kari-api.exe` rebuilt & verified (`0` missing heights on 1080p/1440p/4K HLS). |
 | iPhone, iPad, Apple TV | `ios-ipad-and-apple-tv` | `abf6506`: server audio language switching, tvOS anime Sub/Dub Audio menu, `quality`/`audioLang`/`subLang` pass-through, `"Auto"` quality option, `/api/v1/subtitles` lookup. Static Swift checks passed; needs Xcode compile/test on Mac. |
@@ -25,7 +25,9 @@ The iPhone/iPad and Android phone apps talk to cinebase-ui unless told otherwise
 2. **Optional Kari warning-clip hardening:** CineBase's `80 KB` read cap is now done; in `kari-api`, `ShortWarningVideoMaxDuration` (`internal/player/mpv.go:49`) is still `60.0s` (raise to `90–120s` and optionally filter HTML `/slowdown` URLs like `st.111477.xyz/slowdown`).
 3. **Real-device testing:** test `cinebase-ui.vercel.app` (`9494c6d`: 1080p/4K switching, Artplayer CC button/styles/local `.vtt`/`.srt` upload, audio menu), run `android-app` (`a436fa4`) and `tv-and-android-app` (`945103b`) on devices/emulators, and compile/test `ios-ipad-and-apple-tv` (`abf6506`) in Xcode on a Mac.
 4. **Release timing:** Once `cinebase-ui.vercel.app` looks good, fast-forward `main` and `redirect-fix` from `all-ui-fixes` and push all three. Keep native app branches separate until UI & playback are verified on real devices.
-5. Everything else is in section 6.
+5. **Signed-in checks of the 31 Dec fixes** on cinebase-ui: the list at the end of `docs/live-audit-2026-12-31.md`. The test sign-in ran out before the last deploy.
+6. **`kari-api` branch `cinebase/manifest-proxy-url`** (`ba5b887`) adds `manifestProxyUrl` so non-mpv players get Bingr's sound. Its tests have not run (Go is blocked on the laptop it was written on; CI runs only on PRs to main): run `go test ./cmd/api`, merge, deploy. CineBase works without it.
+7. Everything else is in section 6.
 
 What was built and fixed in the player and the server, and why: section 4b.
 
@@ -258,6 +260,28 @@ On the server, the same change also brought:
 - **Settings** (`6ab475b`): `public/js/prefs.js` holds every device setting (key, default, limits), loaded first on every page. New sections Player, Playback, Subtitles (live sample), Servers (tier list, admin pins) and more in Display, with Reset this device. New keys: `cinebase.playerStyle`, `seekStep`, `playbackRate`, `volume`, `controlsHideMs`, `doubleTapSeek`, `hotkeys`, `autoNextCountdown`, `preferredAudioLang`, `resumeEnabled`, `sub.bottomPct`, `serverAutoPick`, `serverAutoFallback`, `hideNotWorkingServers`, `defaultServer`, `defaultAnimeServer`, `hoverPreviews`, `serverHealth` (results kept in this browser).
 - **Player looks** (`3345606`): Original (unchanged), Netflix and Apple TV, switched live from Settings, the player's menu, the page's More menu or Shift+S (`html[data-player-style]`, `public/js/player-skins.js`, `public/css/player-skins.css`). `player.js` hands each player over (`cb:art`, `art.cbUI`), the episodes (`window.cbEpisodes`, `cb:episode`) and the end of an episode (`window.cbUpNext`, the Up Next countdown). Embedded servers keep their own controls.
 - **Tested** on a local copy without Kari: a fake Stremio addon serving Apple's public bipbop HLS stream (real WebVTT and CEA-608 tracks), so the site's own player played real video. `node --test` 50/50 (`playback`, `recommend`, `profile-privacy`, new `server-tiers` 9, new `settings-prefs` 4), `verify-prod.js` 32/32, `verify-api-v1.js` 44/44. Not tested: a real Kari stream, Safari/iPhone (native fullscreen keeps the browser's own captions), episode stills (no TMDB key locally).
+
+**Check of the deployed site (31 December 2026, evening, `all-ui-fixes`)**
+- Full catalogue with causes and checks: `docs/live-audit-2026-12-31.md`.
+- **Sound** (`4d97664`, `0075eee`):
+  - Kari splits Bingr's masters into video-only variants for mpv. CineBase now plays the master (`withMaster` in `stream-language.js`, used by the player and by `kari-client.js`, so the apps get it too). It uses Kari's `manifestProxyUrl` when given and leaves sealed ticket links alone.
+  - The player also catches any stream with no sound and moves on.
+- **Wrong streams** (`4d97664`):
+  - Playlists far shorter than the runtime are refused: Cno's notice, Vyla's 15-second bumper (`expectedSeconds`, `cfg.runtime`).
+  - Cinema copies are named CAM (from sound track names).
+- **Subtitles** (`4d97664`):
+  - ASS recognised by content (Miruro sends it as octet-stream).
+  - With no language chosen: the browser's language, then English.
+  - Late tracks are picked too.
+  - Long lists fold behind "All languages".
+- **Servers and proxy** (`4d97664`, `c52fd7c`):
+  - Sandbox-sensitive mirrors rank Unreliable while the ad shield is on.
+  - Report targets the Kari source.
+  - "Anime server N" names.
+  - `/api/anime/proxy` passes byte ranges.
+- **Sign-in and start** (`3d0a245`):
+  - Sessions roll (8 h from the last visit, not from signing in).
+  - The startup guard waits 4 s more, once, for a first piece that is still arriving.
 
 **Checks:**
 - `a7ff59a` (23 December 2026): `npm test` (32) and `npm run test:api` (44) passed.

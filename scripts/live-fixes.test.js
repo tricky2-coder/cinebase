@@ -1,4 +1,4 @@
-// Problems found on cinebase-ui.vercel.app on 1 January 2027 and fixed: silent Bingr variants, a provider's default
+// Problems found on cinebase-ui.vercel.app on 31 December 2026 and fixed: silent Bingr variants, a provider's default
 // subtitle in the wrong language, and servers that can't play inside the ad shield ranked as working.
 // Run: node --test scripts/live-fixes.test.js
 const { test } = require('node:test');

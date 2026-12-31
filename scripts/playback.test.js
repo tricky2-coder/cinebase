@@ -63,7 +63,7 @@ test('Artplayer uses a Boolean constructor flag and applies numeric subtitle del
     for (const isM3U8 of [true, false]) {
       const opts = build({ primary: { isM3U8 }, sources: [] });
       assert.equal(typeof opts.subtitleOffset, 'boolean');
-      const art = {};
+      const art = { duration: 120, template: { $track: { offset: 1, track: { cues: [{}] } } } };
       apply(art, { delay });
       assert.equal(art.subtitleOffset, delay);
     }
@@ -186,4 +186,48 @@ test('disabled and detached subtitle tracks tolerate null cue lists and recover'
   assert.deepEqual(sub.cues,['a','b']);
   assert.deepEqual(sub.activeCues,['b']);
   assert.equal(Object.hasOwn(new Subtitle(), 'cues'),false);
+});
+
+test('caption recovery never crosses languages, retries duplicate URLs or substitutes a local file', () => {
+  const choices = playerFunction('captionChoices', { languageCode: s => s });
+  const a = { code: 'en', url: 'a' };
+  const b = { code: 'en', url: 'b' };
+  const local = { ...a, source: 'local', url: 'local' };
+  const pool = [a, { ...a }, { code: 'fr', url: 'c' }, local, b];
+  assert.deepEqual([...choices(a, pool)], [a, b]);
+  assert.deepEqual([...choices(local, pool)], [local]);
+});
+
+test('CC verifies browser cues, cleans up failed loads and respects cancellation', async () => {
+  const el = { track: { cues: [] }, remove() { this.removed = true; } };
+  const video = { append(track) { queueMicrotask(() => track.onload()); } };
+  const load = playerFunction('prepareCaption', {
+    fetch: async url => ({ ok: url !== 'bad', text: async () => 'WEBVTT' }),
+    srtToVtt: playerFunction('srtToVtt'), Blob, URL, document: { createElement: () => el }
+  });
+  const ctrl = new AbortController();
+  await assert.rejects(load(video, { url: 'bad' }, ctrl.signal), /request failed/);
+  await assert.rejects(load(video, {}, ctrl.signal), /No caption cues/);
+  assert.ok(el.removed);
+  el.track.cues.push({});
+  assert.equal(await load(video, {}, ctrl.signal), el);
+  URL.revokeObjectURL(el.src);
+  ctrl.abort();
+  await assert.rejects(load(video, {}, ctrl.signal), { name: 'AbortError' });
+});
+
+test('CC only retimes cues when the offset changes and duration is known', () => {
+  const style = playerFunction('applySubtitleStyleToEl');
+  const track = { track: { cues: [{}] } };
+  const art = { template: { $track: track }, duration: 0 };
+  style(art, { delay: 1 });
+  assert.equal(art.subtitleOffset, undefined);
+  art.duration = 90;
+  style(art, { delay: 0 });
+  assert.equal(art.subtitleOffset, undefined);
+  style(art, { delay: 1 });
+  assert.equal(art.subtitleOffset, 1);
+  track.offset = 1;
+  style(art, { delay: 0 });
+  assert.equal(art.subtitleOffset, 0);
 });

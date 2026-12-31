@@ -231,7 +231,7 @@ const sendStreams = (label, load) => async (req, res) => {
     res.status(502).json({ error: 'This server is unavailable right now. Please try another server.' });
   }
 };
-router.get('/api/media/watch', sendStreams('Media watch', req => catalog.getMediaStreams(req.query)));
+router.get('/api/media/watch', sendStreams('Media watch', req => catalog.getMediaStreams({ ...req.query, webCaptions: true })));
 
 // Anime stream sources: Consumet (Server 1), P-Stream (Server 2), & Anivexa-API (Servers 3-12)
 router.get('/api/anime/watch/:anilistId/:ep', sendStreams('Anime watch', req => catalog.getAnimeStreams(req.params.anilistId, req.params.ep, req.query)));

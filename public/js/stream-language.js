@@ -1,0 +1,151 @@
+// What language is a stream in, and does it play? One set of rules for the player (window.cbStreams) and for the
+// server (services/kari-client.js requires this file).
+(root => {
+  const CODES = 'ar bg bn ca cs da de el en es et fa fi fr gu he hi hr hu id it ja kn ko lt lv ml mr ms nl no pa pl pt ro ru sk sl sr sv ta te th tr uk ur vi zh'.split(' ');
+  const BY_NAME = new Map([['mandarin', 'zh'], ['cantonese', 'zh'], ['cn', 'zh'], ['bengali', 'bn'], ['farsi', 'fa']]);
+  let languageName = code => code.toUpperCase();
+  try {
+    const names = new Intl.DisplayNames(['en'], { type: 'language' });
+    CODES.forEach(c => BY_NAME.set(names.of(c).toLowerCase(), c));
+    languageName = code => names.of(code);
+  } catch {}
+
+  // "Hindi", "hi", "hin" and "hi-IN" are all "hi". Anything that is no language ("Default", "Original") is "".
+  function languageCode(text) {
+    const word = String(text || '').toLowerCase().replace(/\(.*?\)/g, '').trim();
+    if (BY_NAME.has(word)) return BY_NAME.get(word);
+    if (!/^[a-z]{2,3}([-_][a-z0-9]+)*$/.test(word)) return '';
+    let code = '';
+    try { code = Intl.getCanonicalLocales(word.split(/[-_]/)[0])[0]; } catch {}
+    return CODES.includes(code) ? code : '';
+  }
+
+  // Kari marks languages in several ways, and most streams not at all. `marks` has its fields: preferredAudio (with
+  // several languages, the one it starts in), language ("hi"), audioLabel ("French · Korean"), audio.languages.
+  const wordsOf = marks => [
+    ...(Array.isArray(marks?.audio?.languages) ? marks.audio.languages : []),
+    marks?.language,
+    ...String(marks?.audioLabel || '').split(/[·,/|+&]/)
+  ];
+  // Every language it has, the one it starts in first
+  const languagesOf = marks => [...new Set([marks?.preferredAudio, ...wordsOf(marks)].map(languageCode).filter(Boolean))];
+  // "Original" is the title's own language or English: these files are tagged as English inside, whatever the title
+  const isOriginal = marks => wordsOf(marks).some(word => /^\s*original\s*$/i.test(word || ''));
+
+  // 0: surely the title's own language, 1: English, 2: nobody knows, 3: another language
+  function languageRank(marks, ownLanguage) {
+    const starts = languageCode(marks?.preferredAudio);
+    const list = starts ? [starts] : languagesOf(marks);
+    if (!list.length) return isOriginal(marks) ? 1 : 2;
+    const own = languageCode(ownLanguage);
+    if (list.every(c => c === own)) return 0;
+    if (list.every(c => c === 'en')) return 1;
+    if (!ownLanguage) return 2; // it may well be the right one
+    return list.some(c => c === own || c === 'en') ? 2 : 3;
+  }
+
+  // Numeric handles let Kari race the registry and return a verified startup snapshot.
+  function quickQuery({ mode, tmdbId, season, episode }) {
+    return new URLSearchParams({ id: tmdbId, mediaId: tmdbId, tmdbId, provider: 'vidrift', mode, startup: 'quick', ...(mode === 'tv' && { season, episode }) }).toString();
+  }
+
+  // The language of the first sound track in a piece of video (an MPEG transport stream): that is the one that is heard
+  function soundLanguage(bytes) {
+    let table = -1; // the packets with the list of tracks
+    for (let at = 0; at + 188 <= bytes.length && bytes[at] === 0x47; at += 188) {
+      const pid = (bytes[at + 1] & 31) << 8 | bytes[at + 2];
+      if (!(bytes[at + 1] & 64) || (pid !== 0 && pid !== table)) continue;
+      let i = at + 4 + (bytes[at + 3] & 32 ? 1 + bytes[at + 4] : 0);
+      i += 1 + bytes[i];
+      if (pid === 0) { table = (bytes[i + 10] & 31) << 8 | bytes[i + 11]; continue; }
+      const end = Math.min(at + 188, i + 3 + ((bytes[i + 1] & 15) << 8 | bytes[i + 2]) - 4);
+      for (let track = i + 12 + ((bytes[i + 10] & 15) << 8 | bytes[i + 11]); track < end;) {
+        const size = (bytes[track + 3] & 15) << 8 | bytes[track + 4];
+        if ([3, 4, 15, 17, 129, 135].includes(bytes[track])) {
+          for (let d = track + 5; d < track + 5 + size; d += 2 + bytes[d + 1]) {
+            if (bytes[d] === 10) return languageCode(String.fromCharCode(bytes[d + 2], bytes[d + 3], bytes[d + 4]));
+          }
+          return '';
+        }
+        track += 5 + size;
+      }
+      return '';
+    }
+    return '';
+  }
+
+  // Does this piece start with video (MPEG transport stream or MP4)? A few streams hide behind the first bytes of a
+  // picture. They seem to play, but some of their pieces can't be read, and then the film stops.
+  const isVideo = bytes => (bytes[0] === 0x47 && bytes[188] === 0x47)
+    || /^(ftyp|styp|moov|moof|sidx|emsg|prft|free)$/.test(String.fromCharCode(...bytes.subarray(4, 8)));
+
+  // The usual size a picture comes nearest to, by its height or by its width: 1920x800 and 2538x1080 are 1080p, 858x364 is 480p
+  const usualHeight = (width, height) => [height, width * 9 / 16]
+    .flatMap(lines => [2160, 1440, 1080, 720, 480, 360, 240].map(h => [Math.abs(lines - h) / h, h]))
+    .filter(([off]) => off <= 0.03).sort((a, b) => a[0] - b[0])[0]?.[1] || height;
+
+  // Is all that this playlist has shorter than two minutes?
+  const isClip = text => /^#EXT-X-ENDLIST/m.test(text) && /^#EXTINF:[\d.]/m.test(text)
+    && [...text.matchAll(/^#EXTINF:([\d.]+)/gm)].reduce((sum, m) => sum + Number(m[1]), 0) < 120;
+
+  // Looks at the start of a stream. Its playlists open more often than the video they lead to.
+  // allowed: where the server may go. A playlist can name any address, and any address can send it on to another.
+  // headers: what some hosts want to see. Only the server can send them. height: the biggest size its playlist names.
+  async function look(url, signal, allowed, headers) {
+    const no = { plays: false, language: '', height: 0 };
+    let encrypted = false, height = 0;
+    try {
+      for (let step = 0; step < 6; step++) {
+        if (allowed && !allowed(url)) return no;
+        const res = await fetch(url, { signal, redirect: allowed ? 'manual' : 'follow', ...(headers && { headers }) });
+        if (allowed && res.status >= 300 && res.status < 400) {
+          res.body?.cancel().catch(() => {});
+          const next = res.headers.get('location');
+          if (!next) return no;
+          url = new URL(next, url).href;
+          continue;
+        }
+        if (!res.ok) { res.body?.cancel().catch(() => {}); return no; }
+
+        // Of a playlist only the beginning is needed, up to the first address in it; of the video a small piece. But a
+        // short playlist is read to its end: a few hosts have a clip of one minute standing in for a film.
+        const reader = res.body.getReader();
+        let bytes = new Uint8Array(0), text = '', next = '', done = false;
+        while (!done && !(next && bytes.length > 80000) && bytes.length < (text ? 1000000 : 50000)) {
+          const part = await reader.read();
+          done = part.done;
+          if (!done) {
+            const both = new Uint8Array(bytes.length + part.value.length);
+            both.set(bytes);
+            both.set(part.value, bytes.length);
+            bytes = both;
+          }
+          if (String.fromCharCode(...bytes.subarray(0, 7)) !== '#EXTM3U') continue;
+          text = new TextDecoder().decode(bytes);
+          const lines = text.split('\n');
+          if (!done) lines.pop(); // perhaps only half of it is here
+          next = lines.map(line => line.trim()).find(line => line && !line.startsWith('#')) || '';
+        }
+        reader.cancel().catch(() => {});
+
+        if (!text) return bytes.length && (encrypted || isVideo(bytes)) ? { plays: true, language: soundLanguage(bytes), height } : no;
+        if (!next) return no;
+        if (done && isClip(text)) return { ...no, clip: true };
+        encrypted = /#EXT-X-KEY:(?!METHOD=NONE)/.test(text);
+        height = Math.max(height, ...[...text.matchAll(/^#EXT-X-STREAM-INF:.*RESOLUTION=(\d+)x(\d+)/gm)].map(m => usualHeight(+m[1], +m[2])));
+        url = new URL(next, res.url || url).href;
+      }
+    } catch {}
+    return no;
+  }
+
+  // Stable tie-break across browser-direct and server-side Kari responses.
+  function providerTier(s) {
+    return /\bvidora\b/i.test([s?.resolver, s?.resolverDisplayName, s?.providerName, s?.label].join(' ')) ? 1 : 0;
+  }
+  const providerOrder = (a, b) => providerTier(a) - providerTier(b);
+
+  const api = { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.cbStreams = api;
+})(this);

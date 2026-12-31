@@ -290,6 +290,12 @@ const asStreamError = e => {
   throw Object.assign(e, { source: 'streams' });
 };
 
+router.get('/subtitles', requireApiProfile, h(async (req, res) => {
+  const result = await require('../services/kari-tv').subtitles(req.query).catch(asStreamError);
+  res.set('Cache-Control', 'private, no-store');
+  res.json(result);
+}));
+
 router.get('/streams/media', requireApiProfile, h(async (req, res) => {
   const data = await catalog.getMediaStreams(req.query).catch(asStreamError);
   res.set('Cache-Control', 'private, max-age=300');

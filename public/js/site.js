@@ -2005,10 +2005,156 @@
       return m ? Number(m[1]) : 0;
     }
 
+
+    const { languageCode, providerOrder, providerTier } = window.cbStreams;
+    function srtToVtt(text) {
+      const normalized = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      if (/^WEBVTT(?:[\t \n]|$)/.test(normalized)) return normalized;
+      const converted = normalized.replace(
+        /^(\s*(?:\d{1,2}:)?\d{2}:\d{2}),(\d{3})(\s*-->\s*(?:\d{1,2}:)?\d{2}:\d{2}),(\d{3}.*)$/gm,
+        '$1.$2$3.$4'
+      );
+      return `WEBVTT\n\n${converted.trimStart()}`;
+    }
+
+    function guardCueLists(subtitle) {
+      if (!subtitle || !Object.isExtensible(subtitle)) return;
+      const proto = Object.getPrototypeOf(subtitle);
+      for (const name of ['cues', 'activeCues']) {
+        const get = proto && Object.getOwnPropertyDescriptor(proto, name)?.get;
+        if (!get || Object.hasOwn(subtitle, name)) continue;
+        Object.defineProperty(subtitle, name, {
+          configurable: true,
+          get() { return this.textTrack?.[name] == null ? [] : get.call(this); }
+        });
+      }
+    }
+
+    async function prepareCaption(video, track, signal) {
+      const response = await fetch(track.url, { signal });
+      if (!response.ok) throw Error('Caption request failed');
+      const raw = await response.text();
+      signal.throwIfAborted();
+      const vtt = track.type === 'ass' ? window.Artplayer.utils.assToVtt(raw) : srtToVtt(raw);
+      const el = document.createElement('track');
+      el.kind = 'metadata';
+      el.label = track.label;
+      el.src = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+      try {
+        await new Promise((resolve, reject) => {
+          el.onload = resolve;
+          el.onerror = reject;
+          signal.addEventListener('abort', reject, { once: true });
+          video.append(el);
+          el.track.mode = 'hidden';
+        });
+        signal.throwIfAborted();
+        if (!el.track.cues?.length) throw Error('No caption cues');
+        return el;
+      } catch (err) {
+        el.remove();
+        URL.revokeObjectURL(el.src);
+        throw err;
+      } finally {
+        el.onload = el.onerror = null;
+      }
+    }
+
+    function captionChoices(track, tracks) {
+      const code = languageCode(track.code || track.label);
+      if (!code || track.source === 'local') return [track];
+      const seen = new Set([track.url]);
+      const choices = [track];
+      for (const other of [...tracks].sort(providerOrder)) {
+        if (seen.has(other.url) || other.source === 'local' ||
+            languageCode(other.code || other.label) !== code) continue;
+        seen.add(other.url);
+        choices.push(other);
+        if (choices.length === 3) break;
+      }
+      return choices;
+    }
+
+    function attachCaptions(art, tracks, initial) {
+      if (!tracks.length) return;
+      guardCueLists(art.subtitle);
+      Object.defineProperty(art.subtitle, 'textTrack', {
+        configurable: true, get: () => art.template.$track?.track
+      });
+      const menu = document.createElement('select');
+      menu.setAttribute('aria-label', 'Subtitles');
+      menu.style.cssText = 'max-width:110px;background:#171717;color:white;border:0;font-size:13px';
+      menu.add(new Option('CC Off', ''));
+      for (const [i, t] of tracks.entries()) {
+        menu.add(new Option([t.label || t.lang || 'Subtitles', t.providerName].filter(Boolean).join(' · '), String(i)));
+      }
+      const bar = art.template.$player.querySelector('.art-controls-right');
+      if (bar) bar.prepend(menu);
+      let pending, active, loaded;
+      async function choose(track) {
+        pending?.abort();
+        pending = null;
+        menu.value = active ? String(tracks.indexOf(active)) : '';
+        if (!track) {
+          active = null;
+          art.subtitle.show = false;
+          menu.value = '';
+          return;
+        }
+        for (const item of captionChoices(track, tracks)) {
+          if (loaded !== item) {
+            const controller = new AbortController();
+            pending = controller;
+            const timeout = setTimeout(() => controller.abort(), 4000);
+            let el;
+            try {
+              el = await prepareCaption(art.video, { ...item, label: item.label || item.lang || 'Subtitles',
+                type: /\.ass(?:[?#]|$)/i.test(item.url) ? 'ass' : item.type }, controller.signal);
+            } catch {
+              if (pending !== controller || art.isDestroy) return;
+              continue;
+            } finally { clearTimeout(timeout); }
+            if (pending !== controller || art.isDestroy) {
+              el.remove();
+              URL.revokeObjectURL(el.src);
+              return;
+            }
+            const old = art.template.$track;
+            art.events.remove(art.subtitle.destroyEvent);
+            old.remove();
+            if (loaded) URL.revokeObjectURL(old.src);
+            art.template.$track = el;
+            art.subtitle.destroyEvent = art.proxy(el.track, 'cuechange', () => art.subtitle.update());
+            loaded = item;
+          }
+          active = item;
+          pending = null;
+          menu.value = String(tracks.indexOf(item));
+          art.subtitle.show = true;
+          art.subtitle.update();
+          return;
+        }
+        pending = null;
+        art.notice.show = 'Captions unavailable. Try another track.';
+      }
+      menu.onchange = () => choose(menu.value === '' ? null : tracks[Number(menu.value)]);
+      menu.onclick = e => e.stopPropagation();
+      menu.onkeydown = e => e.stopPropagation();
+      art.on('destroy', () => {
+        pending?.abort();
+        pending = null;
+        if (loaded) URL.revokeObjectURL(art.template.$track.src);
+        menu.remove();
+      });
+      choose(initial);
+    }
+
     function pickPreferredSource(sources) {
       if (!Array.isArray(sources) || !sources.length) return null;
       let saved = '';
       try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
+      const regular = sources.filter(s => !providerTier(s));
+      if (regular.length) sources = regular;
       const savedHeight = parseQualityHeight(saved);
       if (savedHeight > 0) {
         const exact = sources.find(s => parseQualityHeight(s.quality) === savedHeight);
@@ -2246,7 +2392,7 @@
       };
       if (defaultSub) {
         opts.subtitle = {
-          url: defaultSub.url,
+          url: '', escape: true,
           type: defaultSub.url.includes('.ass') ? 'ass' : (defaultSub.url.includes('.srt') ? 'srt' : 'vtt'),
           encoding: 'utf-8',
           style: { color: '#ffffff', fontSize: isCompact ? '15px' : '20px', textShadow: '0 2px 6px rgba(0,0,0,0.9)' }
@@ -2366,7 +2512,7 @@
         const primary = pickPreferredSource(sources);
         const candidateUrls = buildCandidateUrls(sources, primary);
         const startUrl = candidateUrls[0] || primary.url;
-        const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
+        const subtitles = Array.isArray(data.subtitles) ? data.subtitles.slice().sort(providerOrder) : [];
         const defaultSub = subtitles.find(s => s.default) || subtitles[0] || null;
         const resumeTime = resumeAt();
 
@@ -2384,6 +2530,7 @@
         });
 
         mediaArtInstance = new window.Artplayer(artOpts);
+        attachCaptions(mediaArtInstance, subtitles, defaultSub);
         attachArtCommonEvents(mediaArtInstance, resumeTime, {
           onError: () => {
             destroyMediaArtplayer();
@@ -2631,7 +2778,7 @@
 
         const sources = data.sources;
         const primary = pickPreferredSource(sources);
-        const subtitles = Array.isArray(data.subtitles) ? data.subtitles : [];
+        const subtitles = Array.isArray(data.subtitles) ? data.subtitles.slice().sort(providerOrder) : [];
         const defaultSub = subtitles.find(s => s.default) || subtitles[0] || null;
 
         if (typeof window.Artplayer === 'undefined') {
@@ -2659,33 +2806,8 @@
           extra: { autoSize: false, autoMini: false, screenshot: false }
         });
 
-        if (subtitles.length > 1) {
-          artOpts.settings = [
-            {
-              html: 'Subtitles',
-              tooltip: defaultSub ? defaultSub.lang : 'Off',
-              selector: [
-                { html: 'Off', url: '' },
-                ...subtitles.map(s => ({
-                  default: s === defaultSub,
-                  html: s.lang,
-                  url: s.url
-                }))
-              ],
-              onSelect(item) {
-                if (!item.url) {
-                  artInstance.subtitle.show = false;
-                } else {
-                  artInstance.subtitle.switch(item.url, { name: item.html });
-                  artInstance.subtitle.show = true;
-                }
-                return item.html;
-              }
-            }
-          ];
-        }
-
         artInstance = new window.Artplayer(artOpts);
+        attachCaptions(artInstance, subtitles, defaultSub);
         attachArtCommonEvents(artInstance, resumeTime, {
           onError: () => fallbackToVidy('Video playback error'),
           onReadyExtra: () => {

@@ -410,7 +410,9 @@ async function getMediaStreams(query = {}) {
   const type = query.type === 'Series' || query.type === 'tv' ? 'Series' : 'Movie';
   const season = parseInt(query.season, 10) || 1;
   const episode = parseInt(query.episode, 10) || 1;
-  return mediaStreams.getMediaStreams({ title, year: str(query.year), tmdbId: str(query.tmdbId), type, season, episode });
+  const params = { title, year: str(query.year), tmdbId: str(query.tmdbId), type, season, episode };
+  const kari = await require('./kari-tv').media(params, query).catch(() => null);
+  return kari || mediaStreams.getMediaStreams(params);
 }
 
 // Anime direct sources (Anivexa servers). Throws status 400 on bad input.

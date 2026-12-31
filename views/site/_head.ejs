@@ -27,9 +27,10 @@
   <link rel="preconnect" href="https://www.vidy.st" crossorigin>
   <link rel="preconnect" href="https://embed.pstream.cfd" crossorigin>
   <% } %>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" rel="stylesheet">
+  <%# Print-only until it is in (site.js): a slow or blocked Google holds up neither the first paint nor the scripts %>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" rel="stylesheet" media="print" data-font>
   <% if (path === '/' || path === '/anime') { %>
-  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@700&text=0123456789&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@700&text=0123456789&display=swap" rel="stylesheet" media="print" data-font>
   <% } %>
   <link rel="stylesheet" href="/css/site.css?v=<%= v %>">
   <link rel="stylesheet" href="/css/anime-loader.css?v=<%= v %>">

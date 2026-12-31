@@ -1,5 +1,12 @@
 // Public site behaviour. Wrapped in a function: a global `const top` would clash with window.top.
 (() => {
+  // Google's font sheets come as print-only (_head.ejs), so a slow answer (2.1s once on the player page) held up
+  // neither the first paint nor the player. They count for the screen once they are in; text swaps to Inter then.
+  for (const link of document.querySelectorAll('link[data-font]')) {
+    const use = () => { link.media = 'all'; };
+    if (link.sheet) use(); else link.addEventListener('load', use, { once: true });
+  }
+
   // Row arrows. Delegated, so rows that load later work too; arrows hide at either end.
   // An arrow at its end is also disabled, so the keyboard does not stop on a button that is not there.
   // Only rows near the screen are measured (rows further down are not even laid out: content-visibility in cinejoy.css).

@@ -1,15 +1,52 @@
 <%
-  const groups = q
-    ? [['Movies & shows', items, next], ['Anime', anime, null], ['Also in your library', local, null]]
-    : [['Trending Today', items, null]];
-  const shown = groups.filter(g => g[1].length);
+  // One ranked list of movies, shows and anime, with tabs to narrow it and people whose name matches
+  const kind = typeof type !== 'undefined' ? type : 'all';
+  const tabList = typeof tabs !== 'undefined' ? tabs : [];
+  // A server that has not been restarted since this view changed still sends three lists: show them all
+  if (typeof tabs === 'undefined' && q) items = [...items, ...(typeof anime !== 'undefined' ? anime : []), ...(typeof local !== 'undefined' ? local : [])];
+  const folks = typeof people !== 'undefined' ? people : [];
+  const fix = typeof corrected !== 'undefined' ? corrected : null;
+  const maybe = typeof didYouMean !== 'undefined' ? didYouMean : null;
+  const sq = s => `/search?${new URLSearchParams({ q: s })}`;
+  const initials = n => n.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
 %>
-<% if (!shown.length) { %>
-<p class="empty-s"><% if (q) { %>No results for &ldquo;<%= q %>&rdquo;. Check the spelling, or try a shorter title.<% } else { %>Start typing to search.<% } %></p>
-<% } %>
-<% shown.forEach(([name, list, more]) => { %>
+<% if (!q) { %>
+<% if (items.length) { %>
 <section class="search-group">
-  <div class="b-subrow"><h2 class="b-sub"><%= name %></h2><% if (name === 'Anime') { %><a href="/anime/browse?q=<%= encodeURIComponent(q) %>">See all</a><% } else if (!q && tmdbEnabled) { %><a class="pill" href="/surprise" data-no-prefetch><%- icon('shuffle', 15) %><span>Surprise me</span></a><% } %></div>
-  <div class="grid"><%- include('_grid_page', { items: list, next: more }) %></div>
+  <div class="b-subrow"><h2 class="b-sub">Trending Today</h2><% if (tmdbEnabled) { %><a class="pill" href="/surprise" data-no-prefetch><%- icon('shuffle', 15) %><span>Surprise me</span></a><% } %></div>
+  <div class="grid"><%- include('_grid_page', { items, next: null }) %></div>
 </section>
-<% }) %>
+<% } else { %><p class="empty-s">Start typing to search.</p><% } %>
+<% } else { %>
+<% if (fix) { %>
+<p class="s-note" role="status">No results for &ldquo;<%= fix.from %>&rdquo;. Showing results for <b><%= fix.to %></b>. <a href="<%= sq(fix.from) %>&amp;exact=1" data-search-link>Search for &ldquo;<%= fix.from %>&rdquo; instead</a></p>
+<% } else if (maybe) { %>
+<p class="s-note">Did you mean <a href="<%= sq(maybe) %>" data-search-link data-search-q="<%= maybe %>"><%= maybe %></a>?</p>
+<% } %>
+<% if (tabList.length > 1 || kind !== 'all') { %>
+<nav class="s-tabs" aria-label="Show results for">
+  <% tabList.forEach(t => { %><a class="pill<%= t.on ? ' on' : '' %>" href="<%= t.href %>" data-search-tab="<%= t.k %>"<% if (t.on) { %> aria-current="page"<% } %>><span><%= t.name %></span><% if (t.n && t.k !== 'all') { %><small><%= t.n %><%= t.more ? '+' : '' %></small><% } %></a><% }) %>
+</nav>
+<% } %>
+<% if (folks.length) { %>
+<section class="search-group s-people" aria-label="People">
+  <h2 class="b-sub">People</h2>
+  <div class="s-people-list">
+    <% folks.forEach(p => { %>
+    <a class="s-person" href="<%= p.href %>">
+      <span class="s-face"><% if (p.photo) { %><img src="<%= p.photo %>" alt="" loading="lazy" decoding="async"><% } else { %><%= initials(p.name) %><% } %></span>
+      <span class="s-who"><b><%= p.name %></b><small><%= [p.role, p.known && p.known.length ? p.known.join(', ') : ''].filter(Boolean).join(' · ') %></small></span>
+    </a>
+    <% }) %>
+  </div>
+</section>
+<% } %>
+<% if (items.length) { %>
+<section class="search-group">
+  <div class="b-subrow"><h2 class="b-sub"><%= kind === 'all' ? 'Top results' : (tabList.find(t => t.on) || { name: 'Results' }).name %></h2><% if (kind === 'anime') { %><a href="/anime/browse?q=<%= encodeURIComponent(typeof term !== 'undefined' ? term : q) %>">Filter anime</a><% } %></div>
+  <div class="grid"><%- include('_grid_page', { items, next }) %></div>
+</section>
+<% } else if (!folks.length) { %>
+<p class="empty-s">No <%= kind === 'all' ? 'results' : (tabList.find(t => t.on) || { name: 'results' }).name.toLowerCase() %> for &ldquo;<%= q %>&rdquo;. Check the spelling, or try a shorter title or a person&rsquo;s name.</p>
+<% } %>
+<% } %>

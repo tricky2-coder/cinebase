@@ -17,5 +17,5 @@
     <h2><a class="cj-row-link" href="<%= r.link %>"><%= r.name %><%- icon('right', 20) %></a></h2><a href="<%= r.link %>" class="cj-see-all" aria-label="See all: <%= r.name %>">See all</a>
     <% } else { %><h2><%= r.name %></h2><% } %>
   </div>
-  <%- include('_track', { items: r.items, bare: !r.text }) %>
+  <%- include('_track', { items: r.items, bare: !r.text, label: r.options ? `${r.prefix} ${r.label}` : r.name }) %>
 </section>

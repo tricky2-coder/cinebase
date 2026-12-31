@@ -1,9 +1,10 @@
 <%# cards: folder-style cards of lists. A card with `load` has not been put together yet; pages.js asks for it. %>
+<%# The two front posters of the first row of cards load at once (they are the largest pictures on screen, the LCP); the rest wait until near the screen %>
 <% const at = (p, w) => p.replace(/\/t\/p\/w\d+\//, `/t/p/w${w}/`);
-cards.forEach(c => { %>
+cards.forEach((c, i) => { %>
 <a class="l-card" href="<%= c.href %>" data-id="<%= c.id %>"<% if (c.load) { %> data-load<% } %>>
   <span class="l-stack" aria-hidden="true">
-    <% for (let n = 3; n >= 0; n--) { %><span class="l-p l-p<%= n %>"><% if (c.posters[n]) { %><img src="<%= at(c.posters[n], 342) %>"<% if (c.posters[n].includes('/t/p/')) { %> srcset="<%= at(c.posters[n], 185) %> 185w, <%= at(c.posters[n], 342) %> 342w" sizes="(min-resolution: 2.5dppx) 61px, 110px"<% } %> alt="" loading="lazy" decoding="async"><% } %></span><% } %>
+    <% for (let n = 3; n >= 0; n--) { %><span class="l-p l-p<%= n %>"><% if (c.posters[n]) { %><img src="<%= at(c.posters[n], 342) %>"<% if (c.posters[n].includes('/t/p/')) { %> srcset="<%= at(c.posters[n], 185) %> 185w, <%= at(c.posters[n], 342) %> 342w" sizes="(min-resolution: 2.5dppx) 61px, 110px"<% } %> alt="" loading="<%= i < 5 && n <= 1 ? 'eager' : 'lazy' %>"<% if (i === 0 && n === 0) { %> fetchpriority="high"<% } %> decoding="async"><% } %></span><% } %>
     <% if (c.count != null) { %><span class="l-count"><%= c.count %></span><% } %>
   </span>
   <b><%= c.name %></b>

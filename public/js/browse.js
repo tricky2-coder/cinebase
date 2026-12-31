@@ -137,12 +137,54 @@
       browse.querySelector('.at-dock[hidden]')?.classList.remove('at-dock');
     });
 
+    // ---------- The last filters, per profile ----------
+    // Saved whenever filters change. Coming back to the page without any (the menu link) offers them again
+    // instead of switching them on unasked. "Clear all" forgets them.
+    const SAVED = `cb_browse_filters.${browse.dataset.profile || 0}.${browse.dataset.base}`;
+    const filterQuery = () => { const p = new URLSearchParams(location.search); p.delete('page'); p.delete('partial'); return p; };
+    const rememberFilters = () => {
+      const p = filterQuery();
+      if (![...p.keys()].length) return;
+      const sort = p.get('sort') && browse.querySelector('.b-title .drop-btn u')?.textContent.trim();
+      const labels = [sort, ...[...browse.querySelectorAll('.active-chips .chip-x')].map(c => c.textContent.trim())].filter(Boolean);
+      store.set(SAVED, JSON.stringify({ qs: p.toString(), labels }));
+    };
+    const offerFilters = () => {
+      browse.querySelector('.b-restore')?.remove();
+      if ([...filterQuery().keys()].length) return;
+      let saved = null;
+      try { saved = JSON.parse(store.get(SAVED) || 'null'); } catch {}
+      if (!saved?.qs || !saved.labels?.length) return;
+      const bar = document.createElement('div');
+      bar.className = 'b-restore';
+      bar.setAttribute('role', 'region');
+      bar.setAttribute('aria-label', 'Your last filters');
+      const text = document.createElement('span');
+      text.textContent = 'Your last filters: ';
+      const b = document.createElement('b');
+      b.textContent = saved.labels.join(' · ');
+      text.append(b);
+      const use = document.createElement('a');
+      use.className = 'pill on';
+      use.href = `${browse.dataset.base}?${saved.qs}`;
+      use.dataset.browse = '';
+      use.textContent = 'Use them again';
+      const x = document.createElement('button');
+      x.type = 'button';
+      x.className = 'pill';
+      x.textContent = 'Forget';
+      x.addEventListener('click', () => { store.set(SAVED, ''); bar.remove(); });
+      bar.append(text, use, x);
+      (browse.querySelector('.b-sub') || browse.firstElementChild)?.before(bar);
+    };
+
     const ready = () => {
       browse.querySelectorAll('[data-browse-form]').forEach(paintRange);
       watchRows(browse); watchMore(browse);
       dockWatch.disconnect();
       dockWatch.observe(browse.querySelector('.pills'));
       syncDock();
+      rememberFilters();
     };
 
     const go = async (url, push = true) => {
@@ -164,6 +206,7 @@
     };
     browse.addEventListener('click', e => {
       const a = e.target.closest('a[data-browse], a.theme-tile');
+      if (a?.matches('[data-clear-filters]')) store.set(SAVED, ''); // asked for no filters: don't offer them back
       if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(a.getAttribute('href')); return; }
       const decade = e.target.closest('[data-years]');
       if (decade) {
@@ -202,6 +245,7 @@
     });
     addEventListener('popstate', () => go(location.pathname + location.search, false));
     ready();
+    offerFilters(); // on arrival only: after that the page shows what was just picked
     requestAnimationFrame(() => requestAnimationFrame(() => tabs.classList.add('is-live')));
     addEventListener('resize', syncDock);
   }
@@ -211,7 +255,10 @@
   if (input) {
     const form = document.getElementById('search-form'), out = document.getElementById('search-results');
     const clear = document.getElementById('search-clear'), recents = document.getElementById('search-recents');
-    const KEY = 'cb_recent_searches';
+    // Each profile has its own recent searches (they used to be shared by everyone on this browser)
+    const KEY = `cb_recent_searches.${recents.dataset.profile || 0}`;
+    const typeBox = document.getElementById('search-type');
+    let kind = new URLSearchParams(location.search).get('type') || 'all';
     const read = () => { try { return JSON.parse(store.get(KEY) || '[]').filter(x => typeof x === 'string'); } catch { return []; } };
     const drawRecents = () => {
       const list = read();
@@ -238,19 +285,28 @@
       store.set(KEY, JSON.stringify([q, ...read().filter(r => r.toLowerCase() !== q.toLowerCase())].slice(0, 6)));
       drawRecents();
     };
-    let shown = input.value.trim(), timer = null;
-    const search = (delay = 260) => {
-      const q = input.value.trim();
+    // What is on screen: the words and the tab (All, Movies, Shows, Anime, People)
+    let shown = `${input.value.trim()}|${kind}`, timer = null;
+    const urlFor = (q, extra) => {
+      const p = new URLSearchParams();
+      if (q) p.set('q', q);
+      if (q && kind !== 'all') p.set('type', kind);
+      if (extra) for (const [k, v] of Object.entries(extra)) p.set(k, v);
+      const s = p.toString();
+      return `/search${s ? `?${s}` : ''}`;
+    };
+    const search = (delay = 260, extra = null) => {
+      const q = input.value.trim(), key = `${q}|${kind}`;
       clear.hidden = !input.value;
       clearTimeout(timer);
-      if (q === shown) { latest.get('search')?.abort(); out.classList.remove('is-loading'); return; }
+      if (key === shown && !extra) { latest.get('search')?.abort(); out.classList.remove('is-loading'); return; }
       if (q.length === 1) return;
       timer = setTimeout(async () => {
-        const url = q ? `/search?${new URLSearchParams({ q })}` : '/search';
+        const url = urlFor(q, extra);
         out.classList.add('is-loading');
         try {
           out.innerHTML = await load('search', withParam(url, 'partial', '1'));
-          shown = q;
+          shown = key;
           history.replaceState(null, '', url);
           document.title = `${q ? `Search: ${q}` : 'Search'} · CineBase`;
           watchMore(out);
@@ -262,12 +318,106 @@
         }
       }, delay);
     };
-    input.addEventListener('input', () => search());
-    form.addEventListener('submit', e => { e.preventDefault(); remember(); search(0); if (matchMedia('(hover: none)').matches) input.blur(); });
-    clear.addEventListener('click', () => { input.value = ''; search(0); input.focus(); });
-    out.addEventListener('click', e => { if (e.target.closest('.card-p')) remember(); }); // you found it: worth remembering
+
+    // ---------- Suggestions while typing ----------
+    // A short list under the box (titles, then people); arrows move through it, Enter opens one, Escape closes it.
+    const box = document.getElementById('search-suggest');
+    const KIND = { movie: 'Movie', tv: 'Show', anime: 'Anime' };
+    let options = [], active = -1, sgTimer = null;
+    const closeSuggest = () => {
+      clearTimeout(sgTimer);
+      latest.get('suggest')?.abort();
+      box.hidden = true;
+      input.setAttribute('aria-expanded', 'false');
+      input.removeAttribute('aria-activedescendant');
+      active = -1;
+    };
+    const choose = i => {
+      active = i;
+      options.forEach((o, k) => o.setAttribute('aria-selected', String(k === i)));
+      if (i < 0) return input.removeAttribute('aria-activedescendant');
+      input.setAttribute('aria-activedescendant', options[i].id);
+      options[i].scrollIntoView({ block: 'nearest' });
+    };
+    const option = (i, href, pic, title, meta, round) => {
+      const a = document.createElement('a');
+      Object.assign(a, { id: `s-opt-${i}`, className: 's-opt', href, tabIndex: -1 });
+      a.setAttribute('role', 'option');
+      a.setAttribute('aria-selected', 'false');
+      const p = document.createElement('span');
+      p.className = `s-opt-pic${round ? ' is-round' : ''}`;
+      if (pic) { const img = document.createElement('img'); Object.assign(img, { src: pic, alt: '', loading: 'lazy', decoding: 'async' }); p.append(img); }
+      else p.textContent = title.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+      const t = document.createElement('span'), b = document.createElement('b'), s = document.createElement('small');
+      t.className = 's-opt-text';
+      b.textContent = title;
+      s.textContent = meta;
+      t.append(b, s);
+      a.append(p, t);
+      return a;
+    };
+    const suggest = () => {
+      const q = input.value.trim();
+      clearTimeout(sgTimer);
+      if (q.length < 2) return closeSuggest();
+      sgTimer = setTimeout(async () => {
+        let data;
+        try { data = JSON.parse(await load('suggest', `/search/suggest?${new URLSearchParams({ q })}`)); } catch { return; } // the results below still come
+        if (input.value.trim() !== q || document.activeElement !== input) return;
+        let i = 0;
+        options = [
+          ...data.titles.map(t => option(i++, t.href, t.poster, t.title, [KIND[t.kind], t.year].filter(Boolean).join(' · '))),
+          ...data.people.map(p => option(i++, p.href, p.photo, p.name, p.role || 'Person', true))
+        ];
+        box.replaceChildren(...options);
+        active = -1;
+        box.hidden = !options.length;
+        input.setAttribute('aria-expanded', String(!box.hidden));
+      }, 120);
+    };
+    input.addEventListener('keydown', e => {
+      if (box.hidden || !options.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const n = options.length;
+        choose(e.key === 'ArrowDown' ? (active + 1) % n : active <= 0 ? n - 1 : active - 1);
+      } else if (e.key === 'Enter' && active >= 0) {
+        e.preventDefault();
+        remember();
+        location.href = options[active].href;
+      } else if (e.key === 'Escape') {
+        e.preventDefault(); // closes the list, keeps the words
+        closeSuggest();
+      }
+    });
+    input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) closeSuggest(); }, 150));
+    box.addEventListener('mousedown', e => e.preventDefault()); // the box keeps focus, so the click opens the link
+    box.addEventListener('click', e => { if (e.target.closest('.s-opt')) remember(); });
+
+    input.addEventListener('input', () => { search(); suggest(); });
+    form.addEventListener('submit', e => { e.preventDefault(); closeSuggest(); remember(); search(0); if (matchMedia('(hover: none)').matches) input.blur(); });
+    clear.addEventListener('click', () => { input.value = ''; kind = 'all'; if (typeBox) typeBox.value = 'all'; closeSuggest(); search(0); input.focus(); });
+    out.addEventListener('click', e => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      const tab = e.target.closest('[data-search-tab]');
+      if (tab) {
+        e.preventDefault();
+        kind = tab.dataset.searchTab;
+        if (typeBox) typeBox.value = kind;
+        return search(0);
+      }
+      const fix = e.target.closest('[data-search-link]');
+      if (fix) {
+        // "Did you mean …" / "Search for … instead": the box shows what is searched for
+        e.preventDefault();
+        const u = new URL(fix.href, location.href);
+        input.value = u.searchParams.get('q') || '';
+        return search(0, u.searchParams.get('exact') ? { exact: 1 } : null);
+      }
+      if (e.target.closest('.card-p, .s-person')) remember(); // you found it: worth remembering
+    });
     drawRecents();
-    if (shown) input.setSelectionRange(input.value.length, input.value.length);
+    if (input.value.trim()) input.setSelectionRange(input.value.length, input.value.length);
   }
 
   // ---------- Calendar ----------

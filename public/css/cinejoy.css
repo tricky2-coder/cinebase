@@ -142,12 +142,24 @@ html[data-cj-motion="reduce"]::view-transition-group(*), html[data-cj-motion="re
 }
 
 /* Loading placeholders */
+/* The same boxes as the row that replaces them (poster, title line, facts line), so nothing jumps when it arrives.
+   One soft light passes over the row; it is a transform, so it costs no repainting, and it stops for reduced motion. */
 .sk { display: block; border-radius: 12px; background: rgb(255 255 255 / .07); }
 .sk-h { width: 190px; height: 22px; border-radius: 7px; }
-.sk-track { display: flex; gap: var(--gap-card); padding: 16px var(--pad) 58px; overflow: hidden; }
-.sk-p { flex: 0 0 var(--card-w); aspect-ratio: 2 / 3; }
-.sk-wide .sk-track { padding-bottom: 16px; }
-.sk-wide .sk-p { flex-basis: 232px; aspect-ratio: 16 / 9; }
+.sk-track { position: relative; display: flex; gap: var(--gap-card); padding: 16px var(--pad) 12px; overflow: hidden; }
+.sk-track::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .045) 50%, transparent 70%); transform: translateX(-100%); animation: skSweep 1.8s ease-in-out infinite; pointer-events: none; }
+@keyframes skSweep { to { transform: translateX(100%); } }
+html[data-cj-motion="reduce"] .sk-track::after, html[data-cj-lite] .sk-track::after { animation: none; display: none; }
+.sk-c { flex: 0 0 var(--card-w); display: flex; flex-direction: column; }
+.sk-p { aspect-ratio: 2 / 3; }
+.sk-t { width: 78%; height: 14px; margin: calc(var(--gap-text) + 3px) 2px 0; border-radius: 5px; }
+.sk-s { width: 46%; height: 12px; margin: 10px 2px 3px; border-radius: 5px; background: rgb(255 255 255 / .05); }
+.sk-wide .sk-track { padding-block: 12px 16px; }
+.sk-wide .sk-c { flex-basis: 232px; }
+.sk-wide .sk-p { aspect-ratio: 16 / 9; }
+.sk-wide :is(.sk-t, .sk-s) { display: none; }
+.row-retry { padding: 24px var(--pad); }
+.row-retry .pill { margin-left: 8px; }
 
 /* ---------- 3. Header & phone menu ----------
    The glass sits on ::before: a blurred parent would stop the menus inside it from blurring the page. */
@@ -169,9 +181,14 @@ html[data-cj-motion="reduce"]::view-transition-group(*), html[data-cj-motion="re
 .cj-hdr {
   position: fixed; inset: 0 0 auto; z-index: 60;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 20px calc(var(--pad) * .8); pointer-events: none; transition: padding .38s var(--move);
+  padding: calc(20px + env(safe-area-inset-top, 0px)) max(calc(var(--pad) * .8), env(safe-area-inset-right, 0px)) 20px max(calc(var(--pad) * .8), env(safe-area-inset-left, 0px));
+  pointer-events: none; transition: padding .38s var(--move);
 }
-.cj-hdr.solid { padding-block: 9px; }
+.cj-hdr.solid { padding-block: calc(9px + env(safe-area-inset-top, 0px)) 9px; }
+/* Over artwork, a soft shade along the top keeps the logo and menu readable on the brightest pictures */
+.cj-hdr::before { content: ''; position: absolute; inset: 0 0 auto; z-index: -1; height: calc(100% + 64px); pointer-events: none; opacity: 0; background: linear-gradient(rgb(0 0 0 / .5), rgb(0 0 0 / .22) 52%, transparent); transition: opacity .38s ease; }
+body:has(#hero, .t-hero) .cj-hdr::before { opacity: 1; }
+.cj-hdr.solid::before, body:has(#hero, .t-hero) .cj-hdr.solid::before { opacity: .6; } /* once scrolled, on every page: text passing under the logo */
 .cj-hdr > * { pointer-events: auto; }
 .cj-hdr-left, .cj-hdr-right { position: relative; display: flex; align-items: center; gap: 14px; }
 .cj-hdr .cb-mark { filter: drop-shadow(0 1px 6px rgb(0 0 0 / .45)); transform-origin: left center; transition: transform .38s var(--move); }
@@ -307,7 +324,8 @@ html[data-cj-motion="reduce"]::view-transition-group(*), html[data-cj-motion="re
 .theme-dot[aria-pressed="true"] { box-shadow: 0 0 0 2px rgb(20 20 24), 0 0 0 4px var(--cj-accent); }
 
 /* ---------- 5. Hero ---------- */
-.hero { position: relative; height: 68vh; height: 68svh; min-height: 560px; overflow: visible; background: none; isolation: isolate; }
+/* About three quarters of the window on computers and tablets; phones keep a shorter one (section 14) */
+.hero { position: relative; height: 74vh; height: 74svh; min-height: 560px; overflow: visible; background: none; isolation: isolate; }
 .slide { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 1.2s ease, visibility 0s 1.2s; }
 .slide.on { opacity: 1; visibility: visible; transition: opacity 1.2s ease; }
 .is-changing .slide { mix-blend-mode: plus-lighter; } /* the two pictures add up to full strength, so the fade never dips */
@@ -315,8 +333,9 @@ html[data-cj-motion="reduce"]::view-transition-group(*), html[data-cj-motion="re
 .slide-bg { position: absolute; inset: 0 0 auto; height: min(100% + 20vh, max(100%, 56.25vw)); }
 .slide-bg { -webkit-mask-image: linear-gradient(#000 40%, transparent 98%); mask-image: linear-gradient(#000 40%, transparent 98%); }
 .slide-bg.fb { background: radial-gradient(ellipse at 70% 30%, hsl(var(--h) 45% 26%), transparent 70%); }
-.slide-bg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center top; display: block; }
-.slide-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(0 0 0 / .42), rgb(0 0 0 / .22) 32%, transparent 58%); }
+.slide-bg img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--focal, center top); display: block; }
+/* Shade behind the text, so white type stays readable on bright artwork */
+.slide-bg::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, rgb(0 0 0 / .54), rgb(0 0 0 / .3) 34%, transparent 62%); }
 .slide-body { position: absolute; z-index: 2; left: var(--pad); right: var(--pad); bottom: 96px; max-width: 672px; display: flex; flex-direction: column; align-items: flex-start; gap: 22px; }
 .slide-body > * { opacity: 0; translate: 0 22px; transition: opacity .3s ease, translate .5s ease; }
 .slide.on .slide-body > * { opacity: 1; translate: none; transition: opacity .8s ease var(--d, .3s), translate 1s var(--ease) var(--d, .3s); }
@@ -337,14 +356,26 @@ html[data-cj-motion="reduce"]::view-transition-group(*), html[data-cj-motion="re
 .slide-body .sbtn-play:active { transform: scale(.95); }
 
 .dots { position: absolute; z-index: 3; right: var(--pad); left: auto; bottom: 122px; display: flex; align-items: center; gap: 2px; }
-.dots button, .dots button.on { position: relative; width: auto; height: 24px; padding: 0 3px; background: none; border: 0; border-radius: 6px; cursor: pointer; }
-.dots button::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 99px; background: rgb(255 255 255 / .42); transition: width .45s var(--ease), background .2s ease; }
-.dots button:hover::before { background: rgb(255 255 255 / .7); }
-.dots button.on::before { width: 32px; background: rgb(255 255 255 / .32); }
+.dots [data-i], .dots [data-i].on { position: relative; width: auto; height: 24px; padding: 0 3px; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.dots [data-i]::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 99px; background: rgb(255 255 255 / .5); box-shadow: 0 0 0 1px rgb(0 0 0 / .14); transition: width .45s var(--ease), background .2s ease; }
+.dots [data-i]:hover::before { background: rgb(255 255 255 / .78); }
+.dots [data-i].on::before { width: 32px; background: rgb(255 255 255 / .34); }
 /* The bar filling up is the slideshow's clock: cards.js moves on when it ends */
-.dots button.on::after { content: ''; position: absolute; left: 3px; top: 8px; width: 32px; height: 8px; border-radius: 99px; background: var(--cj-cta-bg); transform-origin: left; animation: dotFill 8s linear forwards; }
-.is-paused .dots button.on::after, .hero:has(.slide-body :hover, .dots:hover, :focus-visible) .dots button.on::after { animation-play-state: paused; }
+.dots [data-i].on::after { content: ''; position: absolute; left: 3px; top: 8px; width: 32px; height: 8px; border-radius: 99px; background: var(--cj-cta-bg); transform-origin: left; animation: dotFill 8s linear forwards; }
+/* Held by the pause button, while off screen, in a background tab, or while you point at or tab through it */
+:is(.is-paused, .is-held, .is-away) .dots [data-i].on::after, .hero:has(.slide-body :hover, .dots:hover, :focus-visible) .dots [data-i].on::after { animation-play-state: paused; }
 @keyframes dotFill { from { transform: scaleX(0); } } /* a transform, so phones do no work for it */
+.hero-pause { position: relative; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 6px; padding: 0; border: 0; border-radius: 99px; background: rgb(0 0 0 / .32); color: #fff; cursor: pointer; opacity: .8; transition: opacity .2s ease, background .2s ease; }
+.hero-pause:hover, .hero-pause:focus-visible { opacity: 1; background: rgb(0 0 0 / .5); }
+.hero-pause svg { display: block; }
+.hero-pause .i-play, .is-held .hero-pause .i-pause { display: none; }
+.is-held .hero-pause .i-play { display: block; }
+html[data-cj-motion="reduce"] .hero-pause { display: none; } /* nothing moves on by itself then */
+@media (prefers-reduced-motion: reduce) { .hero-pause { display: none; } }
+/* Slower devices (boot.js marks them): a shorter, plain cross-fade */
+html[data-cj-lite] .slide { transition: opacity .6s ease, visibility 0s .6s; }
+html[data-cj-lite] .slide.on { transition: opacity .6s ease; }
+html[data-cj-lite] .is-changing .slide { mix-blend-mode: normal; }
 
 /* ---------- 6. Rows & cards ---------- */
 .rows { position: relative; z-index: 2; margin-top: 0; padding: 48px 0 24px; }
@@ -380,6 +411,9 @@ html[data-cj-theme]:not([data-cj-theme="default"]) .row-head .drop-btn { color: 
 }
 .track::-webkit-scrollbar { display: none; }
 .track.is-loading { opacity: .45; transition: opacity .15s ease; }
+/* Rails of title cards far from the screen are not laid out or painted until you get near them. They stay in the
+   page for find-in-page, the keyboard and screen readers; the height is kept, so nothing jumps (E15). */
+.track.cv { content-visibility: auto; contain-intrinsic-block-size: auto calc(var(--card-w) * 1.5 + 54px); }
 .arrow {
   position: absolute; z-index: 6; top: 50%; bottom: auto; width: 44px; min-width: 0; height: 44px; margin-top: -22px; padding: 0;
   display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--glass-line); color: #fff; cursor: pointer;
@@ -392,7 +426,7 @@ html[data-cj-theme]:not([data-cj-theme="default"]) .row-head .drop-btn { color: 
 .arrow.r { right: max(0px, var(--pad) / 2 - 18px); } /* never past the edge: a page wider than the screen loses its page animation */
 .arrow:hover { filter: brightness(1.35); transform: scale(1.08); }
 .row-body:hover .arrow, .arrow:focus-visible { opacity: 1; }
-.at-start > .arrow.l, .at-end > .arrow.r { opacity: 0 !important; pointer-events: none; }
+.at-start > .arrow.l, .at-end > .arrow.r, .arrow:disabled { opacity: 0 !important; pointer-events: none; } /* site.js also disables them, so Tab skips them */
 @media (hover: none) { .arrow { display: none; } }
 
 .card-p { position: relative; display: block; min-width: 0; scroll-snap-align: start; }
@@ -412,6 +446,16 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .p-meta small { display: flex; align-items: center; gap: 9px; min-height: 18px; color: var(--cj-muted); font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; }
 .p-score { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: #fff; }
 .p-score .ic { color: var(--cj-star); }
+/* The star and play marks of cards are drawn here instead of an inline SVG in every card */
+.p-star::before { content: ''; flex: none; width: 13px; height: 13px; background: var(--cj-star); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m12 2.5 2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m12 2.5 2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.p-hover .p-star::before { width: 12px; height: 12px; }
+.p-play::before { content: ''; width: 25px; height: 25px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5.14v14l11-7-11-7z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5.14v14l11-7-11-7z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.p-play:has(.ic)::before { content: none; }
+@media (forced-colors: active) { .p-star::before, .p-play::before { background: CanvasText; } }
+/* A picture that could not load (cinejoy.js): the title on a coloured tile, in the same box */
+.poster.is-broken > img, .cw-link.is-broken > img { display: none; }
+.cw-link > .poster-fb { position: absolute; inset: 0; }
+.poster-fb span { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Pointing at a poster: it grows and darkens, and play, name, year and rating rise into the middle */
 .p-hover { display: none; }
@@ -429,6 +473,10 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
   .card-p:is(:hover, :focus-visible) .poster { will-change: transform; transform: scale(1.05); box-shadow: 0 16px 34px rgb(0 0 0 / .42); }
   .card-p:is(:hover, :focus-visible) .p-hover { opacity: 1; }
   .card-p:is(:hover, :focus-visible) .p-hover > * { translate: none; }
+  /* The page is scrolling under a still mouse (cinejoy.js): nothing grows or lights up on the way past */
+  html.cb-scrolling .card-p:hover:not(:focus-visible) .poster { transform: none; box-shadow: 0 10px 24px rgb(0 0 0 / .32); }
+  html.cb-scrolling .card-p:hover:not(:focus-visible) .p-hover { opacity: 0; }
+  html[data-cj-lite] .poster, html[data-cj-lite] .p-hover, html[data-cj-lite] .p-hover > * { transition: none; }
 }
 .card-p:focus-visible .poster { box-shadow: 0 0 0 3px var(--cj-accent); }
 /* Continue Watching has its own pop-up */
@@ -439,9 +487,18 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .cj-providers-track { grid-auto-columns: 96px; gap: 12px; }
 .cj-prov-tile { display: flex; flex-direction: column; align-items: center; gap: 10px; scroll-snap-align: start; }
 .cj-prov-icon { width: 78px; height: 78px; border-radius: 18px; object-fit: cover; background: rgb(255 255 255 / .06); box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 8px 20px rgb(0 0 0 / .28); transition: transform .3s var(--ease), box-shadow .3s ease; }
-.cj-prov-tile:hover .cj-prov-icon { transform: scale(1.07); box-shadow: 0 0 0 1px rgb(255 255 255 / .35), 0 14px 28px rgb(0 0 0 / .4); }
+.cj-prov-tile:is(:hover, :focus-visible) .cj-prov-icon { transform: scale(1.07); box-shadow: 0 0 0 1px rgb(255 255 255 / .35), 0 14px 28px rgb(0 0 0 / .4); }
 .cj-prov-name { max-width: 100%; font-size: 13px; line-height: 17px; font-weight: 500; text-align: center; text-wrap: balance; color: var(--cj-muted); transition: color .2s ease; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.cj-prov-tile:hover .cj-prov-name { color: #fff; }
+.cj-prov-tile:is(:hover, :focus-visible) .cj-prov-name { color: #fff; }
+/* The ring goes round the logo, not the whole tile; a press sinks it a little */
+body.site .cj-prov-tile:focus-visible { outline: none; }
+.cj-prov-tile:focus-visible .cj-prov-icon { box-shadow: 0 0 0 3px var(--cj-accent), 0 14px 28px rgb(0 0 0 / .4); }
+.cj-prov-tile:active .cj-prov-icon { transform: scale(.96); transition-duration: .1s; }
+/* A logo that did not load: the platform's initials in the same rounded square */
+.cj-prov-tile.is-broken .cj-prov-icon { display: none; }
+.cj-prov-fb { display: grid; place-items: center; width: 78px; height: 78px; border-radius: 18px; background: linear-gradient(150deg, rgb(255 255 255 / .14), rgb(255 255 255 / .04)); box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 8px 20px rgb(0 0 0 / .28); font: 700 22px/1 'Inter', system-ui, sans-serif; letter-spacing: -.02em; color: rgb(255 255 255 / .82); }
+.theme-tile.is-broken img { visibility: hidden; }
+.theme-tile:focus-visible { outline: 3px solid var(--cj-accent); outline-offset: 2px; }
 
 /* Themes */
 .theme-track { grid-auto-columns: 232px; padding-block: 12px 16px; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent); }
@@ -460,10 +517,15 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .t10-num { align-self: end; height: var(--num-h); width: calc(var(--num-h) * var(--r)); margin: 0 calc(var(--card-w) * -.13) -2px 0; overflow: visible; }
 .t10-num text {
   font: 700 164px/1 'Oswald', 'Arial Narrow', Impact, sans-serif; letter-spacing: -.045em;
-  fill: rgb(255 255 255 / .04); stroke: rgb(255 255 255 / .5); stroke-width: 2.5px; stroke-linejoin: round; transition: stroke .3s ease;
+  fill: url(#t10-fill) rgb(255 255 255 / .04); stroke: rgb(255 255 255 / .5); stroke-width: 2.5px; stroke-linejoin: round; transition: stroke .3s ease;
 }
 .t10 .p-meta { grid-column: 2; }
 .t10:is(:hover, :focus-visible) .t10-num text { stroke: var(--cj-cta-bg); }
+/* Layered: the numeral is lit from above and fades into the page, and the poster casts a shadow over it */
+.t10-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.t10 .poster { box-shadow: -16px 0 26px -12px rgb(0 0 0 / .85), 0 10px 24px rgb(0 0 0 / .32); }
+.t10-num { transition: translate .3s var(--ease); }
+@media (hover: hover) { .t10:hover .t10-num { translate: 4px 0; } }
 
 /* ---------- 8. Continue Watching pop-up (frosted artwork-tinted glass on reusable node) ---------- */
 .pv { position: fixed; z-index: 70; opacity: 0; transform: scale(.92); transform-origin: center center; will-change: transform, opacity; pointer-events: none; transition: opacity .15s cubic-bezier(.2, 0, 0, 1), transform .22s var(--ease); }
@@ -489,6 +551,49 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .pv-cta .sbtn-glass:hover { background: rgb(255 255 255 / .2); border-color: rgb(255 255 255 / .36); }
 .pv-cta .pv-add-btn { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 999px; }
 .pv-cta .pv-add-btn.is-saved { color: var(--cj-accent); border-color: var(--cj-accent); }
+
+/* Title card pop-up (cards.js): the same glass, tinted by the card's own colour when it has one, no blurred copy of the picture */
+.pv-title .pv-inner { background: linear-gradient(180deg, color-mix(in srgb, var(--pv-art, var(--art)) 16%, rgb(var(--glass))) 0%, color-mix(in srgb, var(--cj-accent) 6%, rgb(var(--glass))) 100%); }
+.pv-title .pv-media { display: block; background: rgb(255 255 255 / .05); }
+.pv-title .pv-media .pv-bg-fill { opacity: .9; }
+.pv-title .pv-body { gap: 8px; padding-top: 6px; }
+.pv-name { display: block; font: 700 16px/1.25 'Inter', system-ui, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
+.pv-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pv-facts { display: flex; align-items: center; gap: 8px; min-height: 18px; margin: 0; font-size: 13px; line-height: 18px; color: rgb(255 255 255 / .78); white-space: nowrap; overflow: hidden; }
+.pv-facts .pv-meta, .pv-facts .cb-sheet-meta { overflow: hidden; text-overflow: ellipsis; }
+.pv-facts .p-score[hidden] { display: none; }
+.pv-title .pv-cta .sbtn-play[hidden] { display: none; }
+.pv-title .pv-cta .pv-info-btn { flex: none; width: 36px; padding: 0; }
+.pv-title .pv-cta .sbtn-play:only-of-type { flex: 1; }
+.pv-title :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+html[data-cj-lite] .pv-title .sbtn-glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(255 255 255 / .16); }
+html[data-cj-lite] .pv-title, html[data-cj-lite] .pv-title.is-glide { transition: opacity .1s ease; transform: none; }
+
+/* Touch: the same choices as a sheet at the bottom, within reach of a thumb (cards.js, long press) */
+html.cb-sheet-open { overflow: hidden; }
+.cb-sheet {
+  position: fixed; inset: auto 0 0; width: min(100%, 520px); max-width: none; max-height: 85vh; margin: 0 auto; padding: 0; border: 0;
+  border-radius: 24px 24px 0 0; background: color-mix(in srgb, var(--tint) 12%, rgb(18 18 22 / .97)); color: #fff;
+  box-shadow: 0 -20px 60px rgb(0 0 0 / .55), inset 0 1px 0 rgb(255 255 255 / .12); overscroll-behavior: contain;
+}
+.cb-sheet[open] { animation: sheetIn .26s var(--ease); }
+.cb-sheet::backdrop { background: rgb(0 0 0 / .55); }
+.cb-sheet-in { padding: 10px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
+.cb-sheet-in::before { content: ''; display: block; width: 40px; height: 4px; margin: 0 auto 14px; border-radius: 9px; background: rgb(255 255 255 / .28); } /* the grab bar look */
+.cb-sheet-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.cb-sheet-poster { flex: none; width: 64px; aspect-ratio: 2 / 3; border-radius: 9px; object-fit: cover; background: rgb(255 255 255 / .06); }
+.cb-sheet-text { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.cb-sheet-text b { font: 700 18px/1.25 'Inter', system-ui, sans-serif; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cb-sheet-x { flex: none; align-self: flex-start; display: grid; place-items: center; width: 44px; height: 44px; margin: -6px -8px 0 0; padding: 0; border: 0; border-radius: 999px; background: rgb(255 255 255 / .08); color: #fff; cursor: pointer; }
+.cb-sheet-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cb-sheet-acts .sbtn { height: 50px; padding: 0 16px; }
+.cb-sheet-acts .sbtn-play { grid-column: 1 / -1; }
+.cb-sheet-acts .sbtn-play[hidden] { display: none; }
+.cb-sheet-acts .sbtn-play[hidden] ~ .sbtn:last-child { grid-column: auto; }
+.cb-sheet-list.is-saved { color: var(--cj-accent); border-color: var(--cj-accent); }
+.cb-sheet-list[hidden] { display: none; }
+.cb-sheet-list[hidden] + .cb-sheet-info { grid-column: 1 / -1; }
+@media (min-width: 861px) { .cb-sheet { inset: 0; margin: auto; border-radius: 24px; } } /* a tablet or touch laptop: centred */
 
 /* ---------- 9. Movies / Shows / Search / lists ---------- */
 .b-page, .s-page, .person-page { padding: 128px var(--pad) 64px; min-height: 82vh; }
@@ -749,7 +854,7 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 @media (max-width: 860px) {
   :root { --above-nav: calc(84px + env(safe-area-inset-bottom, 0px)); } /* clears the menu bar at the bottom */
   .cj-ambient div { inset-inline: -75%; } /* on a tall screen the squeezed picture would show as stripes */
-  .cj-hdr, .cj-hdr.solid { padding: 14px max(16px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px)); }
+  .cj-hdr, .cj-hdr.solid { padding: calc(14px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 14px max(16px, env(safe-area-inset-left, 0px)); }
   .cj-hdr.solid .cb-mark { transform: none; }
   .cj-hdr .cj-nav-pill { display: none; }
   .cj-hdr-right { gap: 10px; }
@@ -790,9 +895,9 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
   :root { --card-w: 140px; --gap-row: 34px; --gap-card: 14px; --gap-text: 10px; }
   .cb-mark { font-size: 1.7rem; }
 
-  .hero { min-height: 520px; }
+  .hero { height: 68vh; height: 68svh; min-height: 520px; }
   .slide-bg { height: 100%; -webkit-mask-image: linear-gradient(#000 52%, transparent); mask-image: linear-gradient(#000 52%, transparent); }
-  .slide-bg::after { background: linear-gradient(transparent 40%, rgb(0 0 0 / .34) 78%); }
+  .slide-bg::after { background: linear-gradient(transparent 30%, rgb(0 0 0 / .34) 47%, rgb(0 0 0 / .5) 70%, rgb(0 0 0 / .56)); } /* the text sits on the lower half */
   .slide-body { bottom: 104px; align-items: center; text-align: center; gap: 14px; }
   .slide-body h2 { font-size: 1.95rem; -webkit-line-clamp: 3; }
   .slide-body h2.cj-hero-logo img { max-height: 112px; object-position: center bottom; }
@@ -809,6 +914,8 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
   .theme-track { grid-auto-columns: 168px; }
   .theme-tile span { font-size: 14px; }
   .t10-track { gap: 14px; }
+  .cj-prov-fb { width: 64px; height: 64px; border-radius: 15px; font-size: 18px; }
+  .sk-wide .sk-c { flex-basis: 168px; }
   .b-page, .s-page, .person-page { padding-top: 88px; }
   .b-page.has-hero { padding-top: 0; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -834,7 +941,7 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 /* A phone on its side has little height: the menu moves up into the header and the slideshow gets compact */
 @media (max-height: 500px) and (orientation: landscape) {
   :root { --above-nav: calc(14px + env(safe-area-inset-bottom, 0px)); --card-w: 128px; }
-  .cj-hdr, .cj-hdr.solid { padding-block: 8px; }
+  .cj-hdr, .cj-hdr.solid { padding-block: calc(8px + env(safe-area-inset-top, 0px)) 8px; }
   .hero { height: 100vh; height: 100svh; min-height: 0; }
   .slide-bg { height: max(100%, 56.25vw); -webkit-mask-image: linear-gradient(#000 40%, transparent 98%); mask-image: linear-gradient(#000 40%, transparent 98%); }
   .slide-bg::after { background: linear-gradient(90deg, rgb(0 0 0 / .5), rgb(0 0 0 / .26) 40%, transparent 66%); }
@@ -862,7 +969,12 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
   body.site :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) { font-size: 16px; }
   .cj-brand, .cj-row-link, .cj-see-all, .drop-btn, .l-up, #t-more, .t-genres a, .row-head > a, .b-subrow > a { position: relative; }
   :is(.cj-brand, .cj-row-link, .cj-see-all, .drop-btn, .l-up, #t-more, .t-genres a, .row-head > a, .b-subrow > a)::after { content: ''; position: absolute; inset: -9px -5px; }
+  /* A long press on a card opens the CineBase sheet (cards.js), not text selection or the picture's own menu */
+  .card-p { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .row-retry .pill, .row-empty a { min-height: 44px; display: inline-flex; align-items: center; }
   .dots { margin-bottom: -10px; }
-  .dots button, .dots button.on { height: 44px; padding: 0 5px; }
-  .dots button.on::after { left: 5px; top: 18px; }
+  .dots [data-i], .dots [data-i].on { height: 44px; padding: 0 5px; }
+  .dots [data-i].on::after { left: 5px; top: 18px; }
+  .hero-pause { width: 30px; height: 30px; margin-right: 4px; }
+  .hero-pause::after { content: ''; position: absolute; inset: -7px; } /* a 44px target for a finger */
 }

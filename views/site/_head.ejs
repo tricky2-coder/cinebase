@@ -12,6 +12,16 @@
   <link rel="preconnect" href="https://image.tmdb.org">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <%# The first slideshow picture is the biggest thing on the page: ask for it before the stylesheets.
+      Same src, srcset and sizes as its <img> in _hero.ejs, so the browser fetches it only once. %>
+  <%
+    const leadSlides = typeof hero !== 'undefined' && Array.isArray(hero) ? hero
+      : (path === '/anime' && typeof hub !== 'undefined' && hub && Array.isArray(hub.hero) ? hub.hero : []);
+    const leadArt = leadSlides[0] && leadSlides[0].backdrop_url;
+    const leadSet = leadArt && leadArt.includes('/t/p/w1280/')
+      ? [['w780', 780], ['w1280', 1280], ['w1920_and_h1080_multi_faces', 1920]].map(([s, w]) => `${leadArt.replace('/w1280/', `/${s}/`)} ${w}w`).join(', ') : '';
+  %>
+  <% if (leadArt) { %><link rel="preload" as="image" href="<%= leadArt %>"<% if (leadSet) { %> imagesrcset="<%= leadSet %>" imagesizes="(orientation: portrait) and (max-resolution: 2.49dppx) 75vh, 100vw"<% } %> fetchpriority="high"><% } %>
   <% if (typeof player !== 'undefined' && player) { %>
   <link rel="preconnect" href="https://www.vidy.st" crossorigin>
   <link rel="preconnect" href="https://embed.pstream.cfd" crossorigin>

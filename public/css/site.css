@@ -157,6 +157,65 @@ select { color-scheme: dark; accent-color: var(--gold); }
 .filterbar select:focus { outline: 2px solid var(--gold); }
 .clear { color: var(--dim); font-size: .9rem; margin-left: .3rem; }
 .clear:hover { color: var(--gold); }
+/* The last filters, offered again on arrival; notes about what the library can filter */
+.b-restore { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: -8px 0 24px; padding: 10px 12px 10px 16px; border: 1px solid var(--glass-line); border-radius: 16px; background: var(--glass-bg); font-size: 14px; color: var(--cj-muted); }
+.b-restore > span { flex: 1 1 220px; min-width: 0; }
+.b-restore b { color: #fff; font-weight: 600; }
+.b-restore .pill { height: 34px; padding: 0 14px; font-size: 13px; }
+.b-note { margin: -12px 0 22px; font-size: 13px; line-height: 1.5; color: var(--cj-dim); max-width: 72ch; }
+.svc-note, .all-hint { margin: 10px 2px 0; font-size: 12px; line-height: 1.4; color: var(--cj-dim); }
+.all-hint { margin-top: 8px; }
+.b-moods { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px 0 28px; }
+.b-moods-label { margin-right: 4px; font-size: 13px; font-weight: 600; color: var(--cj-muted); }
+.b-mood { height: 34px; padding: 0 14px; font-size: 13px; }
+
+/* ---------- Search ---------- */
+/* Suggestions under the box */
+.s-suggest {
+  position: absolute; top: calc(100% + 8px); left: 0; right: 0; z-index: 45; display: flex; flex-direction: column; gap: 2px; padding: 7px;
+  max-height: min(440px, 62vh); overflow-y: auto; text-align: left;
+  background: var(--menu-bg); border: 1px solid var(--glass-line); border-radius: 22px;
+  -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), 0 22px 54px rgb(0 0 0 / .45);
+  animation: dropIn .2s var(--ease);
+}
+.s-suggest[hidden] { display: none; }
+.s-opt { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 10px; border-radius: 14px; color: rgb(255 255 255 / .88); }
+.s-opt:hover, .s-opt[aria-selected="true"] { background: var(--fill-2); color: #fff; }
+.s-opt-pic { flex: none; display: grid; place-items: center; width: 30px; height: 44px; border-radius: 6px; overflow: hidden; background: var(--fill); color: var(--cj-muted); font: 700 11px/1 'Inter', system-ui, sans-serif; }
+.s-opt-pic.is-round { width: 40px; height: 40px; border-radius: 50%; }
+.s-opt-pic img { width: 100%; height: 100%; object-fit: cover; }
+.s-opt-text { display: flex; flex-direction: column; min-width: 0; }
+.s-opt-text b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-opt-text small { font-size: 12px; color: var(--cj-muted); }
+/* "Showing results for …" and the tabs over the results */
+.s-note { margin: -28px 0 22px; text-align: center; font-size: 15px; color: var(--cj-muted); }
+.s-note b { color: #fff; }
+.s-note a { color: var(--cj-accent); text-decoration: underline; text-underline-offset: 3px; }
+.s-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: -24px 0 34px; }
+.s-note + .s-tabs { margin-top: 0; }
+.s-tabs .pill { gap: 7px; }
+.s-tabs small { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: rgb(255 255 255 / .12); font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+.s-tabs .pill.on small { background: rgb(0 0 0 / .14); }
+/* People whose name matches */
+.s-people-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.s-person { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 10px 14px 10px 10px; border: 1px solid var(--glass-line); border-radius: 18px; background: var(--fill); transition: background .18s ease, border-color .18s ease; }
+.s-person:hover, .s-person:focus-visible { background: var(--fill-2); border-color: rgb(255 255 255 / .26); }
+.s-face { flex: none; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; overflow: hidden; background: rgb(255 255 255 / .08); color: var(--cj-muted); font: 700 17px/1 'Inter', system-ui, sans-serif; }
+.s-face img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+.s-who { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.s-who b { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-who small { font-size: 12.5px; line-height: 1.35; color: var(--cj-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+@media (max-width: 640px) {
+  .s-note { margin-top: -18px; }
+  .s-tabs { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -16px -16px 26px; padding: 0 16px; }
+  .s-tabs::-webkit-scrollbar { display: none; }
+  .s-tabs .pill { flex: none; }
+  .s-people-list { grid-template-columns: 1fr; }
+  .b-moods { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -16px; margin-right: -16px; padding: 0 16px; }
+  .b-moods::-webkit-scrollbar { display: none; }
+  .b-moods > * { flex: none; }
+}
 
 .player-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem 1rem; min-width: 0; }
 .now-playing { color: var(--gold); font-weight: 600; font-size: .92rem; }

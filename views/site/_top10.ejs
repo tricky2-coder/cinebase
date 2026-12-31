@@ -2,17 +2,25 @@
 <section class="row">
   <div class="row-head"><h2><%= name %></h2><% if (link) { %><a href="<%= link %>" class="cj-see-all">See all</a><% } %></div>
   <div class="row-body">
-    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
-    <div class="track t10-track">
+    <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left" disabled><%- icon('left', 26) %></button>
+    <svg class="t10-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><linearGradient id="t10-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".7" stop-color="#fff" stop-opacity=".03"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs></svg>
+    <div class="track t10-track" role="group" aria-label="<%= name %>">
       <% items.slice(0, 10).forEach((c, i) => {
         const n = i + 1;
         const w = n === 10 ? 158 : n === 1 ? 72 : 92; // every rank is drawn at the same height; only the width differs
         const kind = c.format_label || c.type;
       %>
-      <a class="t10 card-p" href="<%= c.href || `/t/${c.id}` %>" aria-label="Number <%= n %>: <%= c.title_en || c.title %>"<% if (c.backdrop_url || c.poster_url) { %> data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %><% if (c.art_color) { %> data-art="<%= c.art_color %>"<% } %>>
+      <%
+        const href = c.href || `/t/${c.id}`;
+        const watch = c.watch_href || (typeof watchHref === 'function' && /^\/(m|tv|a|t)\/\d+$/.test(href) ? watchHref(href) : '');
+        const media = c.anilist_id || href.startsWith('/a/') ? 'anime' : (c.type === 'Series' ? 'series' : 'movie');
+        const mediaId = media === 'anime' ? (c.anilist_id || c.id) : (href.startsWith('/t/') ? c.id : (c.tmdb_id || c.id));
+        const pvMeta = [c.release_year, c.genre, kind].filter(Boolean).join(' · ');
+      %>
+      <a class="t10 card-p" href="<%= href %>" aria-label="Number <%= n %>: <%= c.title_en || c.title %>" data-pv-title="<%= c.title_en || c.title %>" data-pv-meta="<%= pvMeta %>"<% if (c.rating) { %> data-pv-rating="<%= c.rating %>"<% } %><% if (c.backdrop_url || c.poster_url) { %> data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %><% if (c.art_color) { %> data-art="<%= c.art_color %>"<% } %><% if (watch) { %> data-watch="<%= watch %>"<% } %><% if (mediaId) { %> data-pv-kind="<%= media %>" data-pv-id="<%= mediaId %>"<% } %>>
         <svg class="t10-num" viewBox="0 0 <%= w %> 142" style="--r:<%= (w / 142).toFixed(4) %>" aria-hidden="true"><text x="<%= w / 2 %>" y="138" text-anchor="middle"><%= n %></text></svg>
         <%- include('_poster', { c }) %>
-        <div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title_en || c.title %></b><small><% if (c.rating) { %><span class="p-score"><%- icon('star', 13) %><%= c.rating %></span><% } %><% if (c.release_year) { %><span><%= c.release_year %></span><% } %><% if (kind) { %><span><%= kind %></span><% } %></small></div>
+        <div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title_en || c.title %></b><small><% if (c.rating) { %><span class="p-score p-star"><%= c.rating %></span><% } %><% if (c.release_year) { %><span><%= c.release_year %></span><% } %><% if (kind) { %><span><%= kind %></span><% } %></small></div>
       </a>
       <% }) %>
     </div>

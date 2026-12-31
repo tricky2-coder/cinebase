@@ -31,3 +31,16 @@ test('TV skips Kari when there is no TMDB ID and accepts a sole Vidora source', 
   })}));
   assert.equal((await kari.media({tmdbId:'123'}, {})).sources[0].resolver,'vidora');
 });
+
+test('apps get the Kari address only while Kari needs no key', () => {
+  const saved = process.env.KARI_API_KEY;
+  try {
+    delete process.env.KARI_API_KEY;
+    assert.match(kari.appUrl(), /^https?:\/\/[^/]+/);
+    assert.ok(!kari.appUrl().endsWith('/'));
+    process.env.KARI_API_KEY = 'a-key';
+    assert.equal(kari.appUrl(), null);
+  } finally {
+    if (saved === undefined) delete process.env.KARI_API_KEY; else process.env.KARI_API_KEY = saved;
+  }
+});

@@ -335,6 +335,11 @@ private val KARI_DROPPED_HEADERS = setOf(
 private val HEADER_NAME = Regex("""^[!#$%&'*+.^_`|~0-9A-Za-z-]+$""")
 private val MP4_URL = Regex("""\.mp4(?:[?#]|$)""", RegexOption.IGNORE_CASE)
 private val ENGLISH = Regex("eng", RegexOption.IGNORE_CASE)
+private val VIDORA = Regex("""\bvidora\b""", RegexOption.IGNORE_CASE)
+
+/** Vidora goes last, as in the website's `providerOrder` (public/js/stream-language.js) and services/kari-tv.js. */
+private fun KariSource.providerTier(): Int =
+    if (VIDORA.containsMatchIn(listOfNotNull(resolver, resolverDisplayName).joinToString(" "))) 1 else 0
 
 /**
  * Kari's headers for a stream's own host, as (headers, User-Agent): the User-Agent goes apart (else
@@ -378,9 +383,10 @@ internal fun kariSubtitles(subs: List<KariSubtitle>): List<SubtitleTrack> {
 }
 
 /**
- * A Kari `/api/stream` answer as ExoPlayer candidates, in Kari's order. Per source: the stream at its
- * own host with the headers Kari names, then the same stream through Kari's proxy. DASH is skipped, and
- * so is anything neither HLS nor MP4 (the website's player doesn't play those either). Anime carry no
+ * A Kari `/api/stream` answer as ExoPlayer candidates, in Kari's order with Vidora last. Per source:
+ * through Kari's proxy first, as the website and the CineBase server do (some links only work from
+ * Kari's own address), then at its own host with the headers Kari names. DASH is skipped, and so is
+ * anything neither HLS nor MP4 (the website's player doesn't play those either). Anime carry no
  * language marks: sub / dub is their choice, as on the website.
  */
 internal fun kariCandidates(answer: KariStreamResponse, userAgent: String, anime: Boolean): List<ResolvedStream> {
@@ -395,7 +401,7 @@ internal fun kariCandidates(answer: KariStreamResponse, userAgent: String, anime
         val isMp4 = type == "mp4" || MP4_URL.containsMatchIn(url.orEmpty())
         if (!isHls && !isMp4) return@mapNotNull null
         Kept(s, url, proxy, isHls)
-    }
+    }.sortedBy { it.source.providerTier() } // stable: Kari's order otherwise
     val subtitles = kariSubtitles(answer.subtitles + kept.flatMap { it.source.subtitles })
     val result = mutableListOf<ResolvedStream>()
     for (k in kept) {
@@ -417,11 +423,11 @@ internal fun kariCandidates(answer: KariStreamResponse, userAgent: String, anime
                 provider = s.resolverDisplayName ?: s.resolver,
             )
         }
+        k.proxy?.let { add(it, emptyMap(), userAgent) }
         k.url?.let { url ->
             val (headers, ua) = kariHeaders(s.headers, userAgent)
             add(url, headers, ua)
         }
-        k.proxy?.let { add(it, emptyMap(), userAgent) }
     }
     return result
 }

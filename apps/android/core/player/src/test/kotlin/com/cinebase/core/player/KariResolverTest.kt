@@ -86,9 +86,9 @@ class KariResolverTest {
         assertTrue(cineSeen.isEmpty())
         assertNoTokenToKari()
 
-        // Its own host with Kari's headers first, then through Kari's proxy
+        // Through Kari's proxy first, then its own host with Kari's headers
         assertEquals(2, streams.size)
-        val direct = streams[0]
+        val direct = streams[1]
         assertEquals("https://cdn.example/master.m3u8", direct.url)
         assertTrue(direct.isHls)
         assertEquals("KariUA/1.0", direct.userAgent)
@@ -96,7 +96,7 @@ class KariResolverTest {
         assertEquals("1080p", direct.quality)
         assertEquals("Vidrift", direct.provider)
         assertEquals("en", direct.language)
-        val proxied = streams[1]
+        val proxied = streams[0]
         assertEquals(kari.url("/api/proxy?u=1").toString(), proxied.url)
         assertTrue(proxied.headers.isEmpty())
         assertEquals("AppUA", proxied.userAgent)
@@ -265,6 +265,20 @@ class KariResolverTest {
     }
 
     // ------------------------------------------------------------ mapping
+
+    @Test
+    fun `Vidora goes last and each source is tried through Kari's proxy first`() {
+        val answer = KariStreamResponse(
+            sources = listOf(
+                KariSource(url = "https://v.example/v.m3u8", proxyUrl = "https://kari.example/p?v", type = "hls", resolver = "vidora"),
+                KariSource(url = "https://o.example/o.m3u8", proxyUrl = "https://kari.example/p?o", type = "hls", resolver = "other"),
+            ),
+        )
+        assertEquals(
+            listOf("https://kari.example/p?o", "https://o.example/o.m3u8", "https://kari.example/p?v", "https://v.example/v.m3u8"),
+            kariCandidates(answer, "AppUA", anime = false).map { it.url },
+        )
+    }
 
     @Test
     fun `Kari sources become candidates the website's way`() {

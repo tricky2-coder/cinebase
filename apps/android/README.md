@@ -74,15 +74,17 @@ Pressing Play (or an episode) opens the player with the user's default server fi
 - **Direct (Auto) asks Kari first**, the way the website's player does (`KariApi`, `DirectStreamResolver`):
   a quick answer for the TMDB id (`/api/stream?startup=quick`; **Search All Sources** asks
   `startup=full&all=1`), else Kari's search → episodes → stream, trying up to 3 results that match the
-  TMDB / AniList id (a different title or a missing episode never plays). Each Kari stream is tried at
-  its own host with the headers Kari names, then through Kari's proxy. Kari's address comes from
-  `-Pcinebase.kariUrl=https://…` or, when that is empty, from the CineBase server's
-  `GET /api/v1/kari` (its `KARI_API_URL`; nothing when `KARI_API_KEY` is set, since that key must stay
-  on the server). The CineBase token is never sent to Kari. Kari is woken while a title page is open
+  TMDB / AniList id (a different title or a missing episode never plays). Each Kari stream is tried
+  through Kari's proxy first (as the website and the server do), then at its own host with the headers
+  Kari names; Vidora sources go last. Kari's address comes from `-Pcinebase.kariUrl=https://…` or,
+  when that is empty, from the CineBase server's `GET /api/v1/kari`: the Kari `services/kari-tv.js`
+  uses (`KARI_API_URL`, else its built-in address), or nothing when `KARI_API_KEY` is set, since that
+  key must stay on the server. The CineBase token is never sent to Kari. Kari is woken while a title page is open
   (it sleeps on a free host), gets up to 75 s (45 s for anime), and when it is unreachable it is skipped
   for 2 minutes.
-- **Direct without Kari** (not configured, down, or nothing found): `/api/v1/streams/media` or
-  `/api/v1/streams/anime/:id/:ep` (Sub and Dub for anime).
+- **Direct without Kari** (not configured, down, or nothing found): `/api/v1/streams/media` (which
+  itself asks Kari for a quick answer before its other sources) or `/api/v1/streams/anime/:id/:ep`
+  (Sub and Dub for anime).
   Streams that need a Referer, or whose playlist is encrypted, go through
   `/api/v1/streams/proxy` with the Bearer token; others are fetched straight from the host.
   The token is only ever sent to the CineBase server, never to stream hosts.

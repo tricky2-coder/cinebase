@@ -149,8 +149,8 @@ Known limits: an access token keeps working for up to 15 minutes after its devic
 - **Not verified:** a real Fire TV (glass cost on a Stick Lite, PixelCopy on its video path), the signed-in app against a live server, and live Vidy / Server 1 sniffing.
 - **Open:**
   - **Kari side** (handed to the Kari owner, not changed here):
-    - The app calls `GET /api/v1/subtitles`, which `routes/api-v1.js` doesn't have, so "Find Online Subtitles" gets 404 against this server.
-    - The app sends `all`, `quality`, `audioLang` and `subLang` to `/api/v1/streams/*`, which `catalog.js` ignores.
+    - ~~The app calls `GET /api/v1/subtitles`, which `routes/api-v1.js` doesn't have.~~ Added in `01e6483`.
+    - The app sends `all`, `quality`, `audioLang` and `subLang` to `/api/v1/streams/*`. Since `01e6483` they reach Kari for movies and shows; the other sources still ignore them.
     - The app reads stream fields that `media-streams.js` / `anivexa.js` never send: `withHeaders`, `marks`, `label`, `language`, `audioLabel`, `preferredAudio`, and subtitle `code` / `label`.
   - **Server:** in `services/tokens.js`, a failed compare-and-swap during refresh returns 401, which the app must treat as "revoked". Re-read the row and apply the grace rule, or return a retryable 503.
   - **Not built:** seek-bar thumbnails, Baseline Profiles, display frame-rate matching, a release signing config.
@@ -159,11 +159,11 @@ Known limits: an access token keeps working for up to 15 minutes after its devic
 - **Server button:** the player has its own Server button (rack icon) between Audio and Playback. Its menu lists every server with a tick ("Kari" beside Direct (Auto) when Kari found the stream) and **Search All Sources** (Kari's full search, from the same point). Server is no longer under Playback.
 - **Direct (Auto) asks Kari first**, like the website's player:
   - The order is a quick answer for the TMDB id, then search → episodes → stream with the same id-matching rules as `kariMatches`. If that finds nothing, it falls back to `/api/v1/streams/*` as before.
-  - Each stream plays from its own host with Kari's headers. Kari's proxy is only a last resort.
+  - Each stream is tried through Kari's proxy first, as the website and `services/kari-tv.js` do, then from its own host with Kari's headers. Vidora goes last.
   - The CineBase token is never sent to Kari.
   - Code: `core/network/.../KariApi.kt` and `core/player/.../Streams.kt` (`DirectStreamResolver`).
-  - The app learns Kari's address from `-Pcinebase.kariUrl` or from the new **`GET /api/v1/kari`** (`routes/api-v1.js`). That route returns `KARI_API_URL`, or null when it is unset or `KARI_API_KEY` is set.
-  - **To switch it on, set `KARI_API_URL` on the deployed server.** Without it, Direct behaves exactly as before.
+  - The app learns Kari's address from `-Pcinebase.kariUrl` or from the new **`GET /api/v1/kari`** (`routes/api-v1.js`). That route returns the Kari that `services/kari-tv.js` uses (`KARI_API_URL`, else its built-in address), or null when `KARI_API_KEY` is set.
+  - This sits on top of Absam8's commit `01e6483`, where `/api/v1/streams/media` itself asks Kari (quick answer, proxy tickets only) and `/api/v1/subtitles` exists. The app asking Kari directly adds anime, a minute's patience for a sleeping Kari, and the search fallback for titles Kari can't find by id.
 - **Quality** offers only **4K, 1080p and 720p** (`core/data/.../QualityTier.kt`):
   - Each option is a ceiling: adaptive streams still drop lower on a slow connection.
   - Sizes are judged by the frame, so a 1920×872 film is 1080p.
@@ -176,6 +176,7 @@ Known limits: an access token keeps working for up to 15 minutes after its devic
 - **Not verified:** a live Kari: no real Kari host or production server was called.
 - **Open:**
   - Kari proxy data isn't counted the way the website's `kari-data.js` counts it.
+  - When Kari has nothing, the server's `/api/v1/streams/media` asks Kari once more (6.5 s) before its other sources.
   - With `KARI_API_KEY` set, the apps can't use Kari until the server forwards stream requests to Kari itself.
 
 1. **Native TV App — Phase 2 (IN PROGRESS, 2026-11-30):** `apps/android/` written: `:core:model`, `:core:network`, `:core:data`, `:core:ui`, `:feature:auth|home|search|detail|settings`, `:app-tv` (pairing + QR, password login, Who's Watching + PIN pad, nav rail, home with debounced hero, Movies/Series/Anime grids, My List, search + voice, detail with seasons/episodes/cast, settings). See `apps/android/README.md`. **Verified:** all modules compile with kotlinc against the real libraries (see the Phase 3 note). **Update 2026-12-31:** the Gradle build and an emulator run are now done; a real Fire TV is still untested. See "Android TV app — Gradle build, tvOS-style player, Fire TV review" above. `minSdk` is 26 (Fire OS 7+) — kept on purpose (decided 2026-11-30); Fire OS 6 devices (API 25: Fire TV Stick 2nd gen, 2018 Fire TV Stick 4K) won't install it, and Vega OS devices (Fire TV Stick 4K Select) can't run Android apps at all.

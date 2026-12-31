@@ -79,4 +79,11 @@ async function subtitles(params) {
   return { configured: data.configured !== false, lang, subtitles: tracks([...(data.subtitle ? [data.subtitle] : []), ...(data.subtitles || [])], lang) };
 }
 
-module.exports = { media, subtitles };
+// Where the apps may ask Kari themselves, as the website's browser does: the address this server uses,
+// or null when Kari needs a key (the key stays on the server).
+function appUrl() {
+  if (String(process.env.KARI_API_KEY || '').trim()) return null;
+  return base.href.replace(/\/+$/, '');
+}
+
+module.exports = { media, subtitles, appUrl };

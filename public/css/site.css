@@ -501,7 +501,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
 }
 @media (hover: hover) and (pointer: fine) {
   .art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):not(.art-control-cb-vol-slider):hover {
-    background: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.08);
   }
 }
 .art-video-player.cb-art-enhanced .art-control-cb-vol-slider:hover,
@@ -510,7 +510,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
   transform: none !important;
 }
 .art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):not(.art-control-cb-vol-slider):active {
-  background: rgba(255, 255, 255, 0.16);
+  background-color: rgba(255, 255, 255, 0.16);
   transform: scale(0.94);
 }
 .cb-bar-seek-btn {
@@ -906,17 +906,8 @@ select { color-scheme: dark; accent-color: var(--gold); }
 }
 .art-video-player.cb-art-enhanced .art-control-cb-sub.cb-sub-active {
   color: #f5b301;
-}
-.art-video-player.cb-art-enhanced .art-control-cb-sub.cb-sub-active::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 4px;
-  width: 14px;
-  height: 2px;
-  border-radius: 999px;
-  background: #f5b301;
-  transform: translateX(-50%);
+  /* The line under CC is a background: ::after is the tooltip (hint.css), and styling it put a gold blob over the icon */
+  background: linear-gradient(#f5b301, #f5b301) 50% calc(100% - 4px) / 14px 2px no-repeat;
 }
 /* Subtitles follow Netflix's web player: a bold monospaced sans (Consolas first, as Netflix lists it),
    normal line spacing with no gap between lines, and a soft black glow. Size is set in player.js. */

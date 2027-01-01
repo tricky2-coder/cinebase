@@ -493,6 +493,7 @@ html[data-lg-grad="blend"] .lg-num text {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  padding-bottom: .1em; margin-bottom: -.1em; /* room for g, p and y: the tight line height cut them off */
 }
 
 @media (min-width: 961px) {

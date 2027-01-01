@@ -189,6 +189,14 @@ html[data-cj-motion="reduce"] .sk-track::after, html[data-cj-lite] .sk-track::af
 .cj-hdr::before { content: ''; position: absolute; inset: 0 0 auto; z-index: -1; height: calc(100% + 64px); pointer-events: none; opacity: 0; background: linear-gradient(rgb(0 0 0 / .5), rgb(0 0 0 / .22) 52%, transparent); transition: opacity .38s ease; }
 body:has(#hero, .t-hero) .cj-hdr::before { opacity: 1; }
 .cj-hdr.solid::before, body:has(#hero, .t-hero) .cj-hdr.solid::before { opacity: .6; } /* once scrolled, on every page: text passing under the logo */
+/* ...and it blurs and darkens away there, so titles and posters never read through the logo and the back arrow */
+.cj-hdr::after {
+  content: ''; position: absolute; inset: 0 0 auto; z-index: -1; height: calc(100% + 30px); pointer-events: none; opacity: 0; transition: opacity .38s ease;
+  background: linear-gradient(color-mix(in srgb, var(--cj-bg) 62%, transparent), color-mix(in srgb, var(--cj-bg) 44%, transparent) 60%, transparent);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent);
+}
+.cj-hdr.solid::after { opacity: 1; }
 .cj-hdr > * { pointer-events: auto; }
 .cj-hdr-left, .cj-hdr-right { position: relative; display: flex; align-items: center; gap: 14px; }
 .cj-hdr .cb-mark { filter: drop-shadow(0 1px 6px rgb(0 0 0 / .45)); transform-origin: left center; transition: transform .38s var(--move); }

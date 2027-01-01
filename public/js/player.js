@@ -2890,8 +2890,8 @@
             return c;
           };
 
-          const ICO_HD = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4v6h1.6v-2.4h2.2V15h1.6V9h-1.6v2.2H8.6V9H7zm6.8 0v6h2.2a2.6 2.6 0 0 0 2.6-2.6v-.8A2.6 2.6 0 0 0 16 9h-2.2zm1.6 1.4h.6a1.2 1.2 0 0 1 1.2 1.2v.8a1.2 1.2 0 0 1-1.2 1.2h-.6v-3.2z" fill-rule="evenodd"/></svg>';
-          const ICO_SRV = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6zM4 13h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6z" fill-rule="evenodd"/></svg>';
+          const ICO_HD = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4v6h1.6v-2.4h2.2V15h1.6V9h-1.6v2.2H8.6V9H7zm6.8 0v6h2.2a2.6 2.6 0 0 0 2.6-2.6v-.8A2.6 2.6 0 0 0 16 9h-2.2zm1.6 1.4h.6a1.2 1.2 0 0 1 1.2 1.2v.8a1.2 1.2 0 0 1-1.2 1.2h-.6v-3.2z" fill-rule="evenodd"/></svg>';
+          const ICO_SRV = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6zM4 13h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6z" fill-rule="evenodd"/></svg>';
           const ICO_CC_MINI = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2.5 9.5h3v-1.2h-1.8v-2.6h1.8V9.5h-3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1zm6 0h3v-1.2h-1.8v-2.6h1.8V9.5h-3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1z" fill-rule="evenodd"/></svg>';
           const ICO_AUDIO = '<svg viewBox="0 0 24 24"><path d="M14 4v10.2a3.5 3.5 0 1 1-1.8-3.06V6h5.8V4H14z"/></svg>';
 

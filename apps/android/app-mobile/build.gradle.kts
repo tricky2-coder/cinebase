@@ -7,14 +7,12 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 val baseUrl = (project.findProperty("cinebase.baseUrl") as String?) ?: "http://10.0.2.2:3000"
-// Kari, the stream finder Direct (Auto) asks first: `cinebase.kariUrl`, or empty to ask the server (/api/v1/kari)
-val kariUrl = ((project.findProperty("cinebase.kariUrl") as String?) ?: "").trim()
 
-// Release signing. The key and its passwords live outside git: keystore.properties next to
-// settings.gradle.kts (ignored by git) names the key file. Without it, release builds stay unsigned.
+// Release signing, as in app-tv: keystore.properties next to settings.gradle.kts, not in git
 val signing = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
@@ -27,10 +25,9 @@ android {
         applicationId = "com.cinebase.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
-        buildConfigField("String", "KARI_API_URL", "\"$kariUrl\"")
     }
 
     signingConfigs {
@@ -49,10 +46,10 @@ android {
             manifestPlaceholders["cleartext"] = "true"
         }
         release {
-            signingConfig = signingConfigs.findByName("release")
             manifestPlaceholders["cleartext"] = "false"
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "../app-tv/proguard-rules.pro")
         }
     }
@@ -78,17 +75,24 @@ kotlin {
 dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:presentation"))
+    implementation(project(":core:player"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.media3.session)
     implementation(libs.coil.compose)
     implementation(libs.coil.svg)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

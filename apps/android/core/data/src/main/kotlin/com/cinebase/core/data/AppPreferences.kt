@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** Playback server the player tries first (Phase 3 uses this). Matches the web's priority order. */
+/** Playback server the player tries first. Matches the web's priority order. */
 enum class PreferredServer(val label: String, val key: String) {
     VIDY("Vidy", "www.vidy.st"),
     SERVER_1("Server 1", "embed.pstream.cfd"),
@@ -15,21 +15,18 @@ enum class PreferredServer(val label: String, val key: String) {
 
     companion object {
         fun fromStored(value: String?): PreferredServer? {
-            val trimmed = value?.trim().orEmpty()
-            if (trimmed.isEmpty()) return null
-            return when (trimmed) {
-                "VIDY", "www.vidy.st", "vidy.st" -> VIDY
-                "SERVER_1", "embed.pstream.cfd", "pstream" -> SERVER_1
-                "DIRECT", "direct" -> DIRECT
-                else -> entries.firstOrNull {
-                    it.key.equals(trimmed, ignoreCase = true) || it.name.equals(trimmed, ignoreCase = true)
-                }
+            val key = value?.trim().orEmpty().lowercase()
+            return when {
+                key.isEmpty() -> null
+                key == "vidy.st" || key.endsWith(".vidy.st") -> VIDY
+                key == "pstream" -> SERVER_1
+                else -> entries.firstOrNull { it.key == key || it.name.equals(key, ignoreCase = true) }
             }
         }
 
-        fun normalizeKey(value: String?): String {
+        fun normalizeKey(value: String?, default: PreferredServer = VIDY): String {
             val trimmed = value?.trim().orEmpty()
-            if (trimmed.isEmpty()) return VIDY.key
+            if (trimmed.isEmpty()) return default.key
             return fromStored(trimmed)?.key ?: trimmed
         }
 
@@ -39,17 +36,22 @@ enum class PreferredServer(val label: String, val key: String) {
 }
 
 /** Non-secret app settings. */
-class AppPreferences(context: Context) {
+/** [defaultServer] = tried first until the user picks another (the phone starts with Direct). */
+class AppPreferences(context: Context, private val defaultServer: PreferredServer = PreferredServer.VIDY) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("cinebase_prefs", Context.MODE_PRIVATE)
 
-    private val initialServerKey = PreferredServer.normalizeKey(prefs.getString(KEY_SERVER, null))
+    private fun readPreferredServerKey(): String {
+        // Older phone versions kept the exact server here
+        val stored = prefs.getString(KEY_SERVER_KEY, null)?.takeIf { it.isNotBlank() } ?: prefs.getString(KEY_SERVER, null)
+        return PreferredServer.normalizeKey(stored, defaultServer)
+    }
 
-    private val _preferredServerKey = MutableStateFlow(initialServerKey)
+    private val _preferredServerKey = MutableStateFlow(readPreferredServerKey())
     val preferredServerKey: StateFlow<String> = _preferredServerKey.asStateFlow()
 
     private val _preferredServer = MutableStateFlow(
-        PreferredServer.fromStored(initialServerKey) ?: PreferredServer.VIDY
+        PreferredServer.fromStored(_preferredServerKey.value) ?: defaultServer
     )
     val preferredServer: StateFlow<PreferredServer> = _preferredServer.asStateFlow()
 
@@ -57,10 +59,10 @@ class AppPreferences(context: Context) {
     val autoNext: StateFlow<Boolean> = _autoNext.asStateFlow()
 
     fun setPreferredServerKey(key: String) {
-        val normalized = PreferredServer.normalizeKey(key)
-        prefs.edit { putString(KEY_SERVER, normalized) }
+        val normalized = PreferredServer.normalizeKey(key, defaultServer)
+        prefs.edit { putString(KEY_SERVER, normalized); remove(KEY_SERVER_KEY) }
         _preferredServerKey.value = normalized
-        _preferredServer.value = PreferredServer.fromStored(normalized) ?: PreferredServer.VIDY
+        _preferredServer.value = PreferredServer.fromStored(normalized) ?: defaultServer
     }
 
     fun setPreferredServer(server: PreferredServer) {
@@ -99,6 +101,7 @@ class AppPreferences(context: Context) {
 
     private companion object {
         const val KEY_SERVER = "preferred_server"
+        const val KEY_SERVER_KEY = "preferred_server_key"
         const val KEY_AUTO_NEXT = "auto_next"
         const val KEY_QUALITY = "default_quality"
     }

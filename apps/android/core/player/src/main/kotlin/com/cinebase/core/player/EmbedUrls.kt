@@ -8,7 +8,7 @@ object EmbedUrls {
 
     /**
      * Query flags that make an embed jump to the next episode by itself. In the WebView fallback
-     * the TV app runs auto-next (and records progress per episode), so the embed must not.
+     * the app runs auto-next (and records progress per episode), so the embed must not.
      */
     private val VIDY_DISABLE_AUTO_NEXT = listOf(
         "autoplayNextEpisode" to "false",
@@ -44,6 +44,7 @@ object EmbedUrls {
         val builder = url.newBuilder()
         val isVidy = PlaybackSources.isVidyHost(url.host)
         val isPstream = url.host.equals(PlaybackSources.SERVER_1, ignoreCase = true)
+        if (url.host.equals("vidy.st", ignoreCase = true)) builder.host(PlaybackSources.VIDY) // saves a redirect
         // Vidy's anime player takes the same `progress` parameter as its movie/TV player
         val startParam = option.startParam ?: if (isVidy) "progress" else null
         if (startParam != null && startSeconds > 0) builder.setQueryParameter(startParam, startSeconds.toString())

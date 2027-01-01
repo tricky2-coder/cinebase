@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The CB logo in two parts, so the letters can take the theme's colour while the play button stays white -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="107.7dp" android:height="64dp" android:viewportWidth="107.7" android:viewportHeight="64">
+    <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineJoin="round" android:pathData="M26.7,20.5L46.7,32L26.7,43.5Z" />
+</vector>

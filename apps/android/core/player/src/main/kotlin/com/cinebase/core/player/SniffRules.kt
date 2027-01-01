@@ -41,7 +41,10 @@ object SniffRules {
     // Pre-roll / ad playlists that some embeds load before the film
     private val AD_PATH = Regex("""/(ads?|vast|vmap|preroll|promo)/""", RegexOption.IGNORE_CASE)
     // Seek-preview sprite/thumbnail WebVTT tracks must never be shown as captions
-    private val PREVIEW_TRACK = Regex("""[/_.-](thumb(nail)?s?|sprites?|storyboards?|previews?)[/_.-]""", RegexOption.IGNORE_CASE)
+    private val PREVIEW_TRACK = Regex(
+        """(?:^|[/_.-])(thumb(nail)?s?|sprites?|storyboards?|previews?|trickplay|scrubbing)(?:[/_.-]|\d|$)""",
+        RegexOption.IGNORE_CASE,
+    )
     private val PREVIEW_LABEL = Regex("""\b(thumb(nail)?s?|sprites?|storyboards?|previews?)\b""", RegexOption.IGNORE_CASE)
 
     fun isMedia(url: String): Boolean {
@@ -52,7 +55,8 @@ object SniffRules {
 
     fun isHls(url: String): Boolean = url.toHttpUrlOrNull()?.let { HLS.containsMatchIn(it.encodedPath) } ?: false
 
-    fun isSubtitle(url: String): Boolean = url.toHttpUrlOrNull()?.let { SUBTITLE.containsMatchIn(it.encodedPath) } ?: false
+    fun isSubtitle(url: String): Boolean =
+        url.toHttpUrlOrNull()?.let { SUBTITLE.containsMatchIn(it.encodedPath) && !isPreviewSubtitle(url) } ?: false
 
     /** True for seek-preview sprite/thumbnail WebVTT tracks that must not be shown as captions. */
     fun isPreviewSubtitle(url: String, label: String = ""): Boolean {

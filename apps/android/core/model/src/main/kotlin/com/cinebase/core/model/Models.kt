@@ -109,9 +109,21 @@ data class CatalogItem(
     val genre: String? = null,
     @Serializable(LenientString::class) val synopsis: String? = null,
     @Serializable(LenientInt::class) val season: Int? = null,
-    @Serializable(LenientInt::class) val episode: Int? = null,
+    /** A number in history and the anime schedule, "S2 E6" on the calendar. */
+    @SerialName("episode") @Serializable(LenientString::class) val episodeText: String? = null,
     @SerialName("progress_seconds") @Serializable(LenientDouble::class) val progressSeconds: Double? = null,
     @SerialName("duration_seconds") @Serializable(LenientDouble::class) val durationSeconds: Double? = null,
+    @SerialName("title_en") @Serializable(LenientString::class) val titleEn: String? = null,
+    @SerialName("title_jp") @Serializable(LenientString::class) val titleJp: String? = null,
+    @SerialName("logo_url") @Serializable(LenientString::class) val logoUrl: String? = null,
+    /** The poster without lettering, for behind the logo. */
+    @SerialName("clean_poster_url") @Serializable(LenientString::class) val cleanPosterUrl: String? = null,
+    @SerialName("poster_large") @Serializable(LenientString::class) val posterLarge: String? = null,
+    @SerialName("art_color") @Serializable(LenientString::class) val artColor: String? = null,
+    @Serializable(LenientDouble::class) val airingAt: Double? = null,
+    /** Its place in somebody's own list. */
+    @SerialName("item_id") @Serializable(LenientInt::class) val listEntryId: Int? = null,
+    @Serializable(LenientString::class) val network: String? = null,
     /** Person pages: the character / job in this credit. */
     @Serializable(LenientString::class) val role: String? = null,
     /** Person pages: not released yet. */
@@ -126,6 +138,11 @@ data class CatalogItem(
         get() = TitleRef.fromHref(href)
             ?: TitleSource.fromPath(mediaType)?.let { s -> id?.let { TitleRef(s, it) } }
             ?: id?.let { TitleRef(TitleSource.LOCAL, it) }
+
+    val episode: Int? get() = episodeText?.toIntOrNull()
+
+    /** Schedule entries only carry the English / Japanese names. */
+    val name: String get() = title.ifBlank { titleEn ?: titleJp ?: "" }
 
     /** Stable key for lists and focus restoration. */
     val key: String get() = ref?.key ?: "${type}:${id}:${title}"
@@ -354,17 +371,27 @@ data class ProgressResponse(val progress: Progress? = null)
 
 // ---------------------------------------------------------------- DIRECT STREAMS
 
+/** Optional direct stream URL with custom HTTP headers so ExoPlayer can bypass the server proxy. */
 @Serializable
 data class StreamWithHeaders(
     val url: String = "",
     val headers: Map<String, String> = emptyMap(),
 )
 
+/** Audio language metadata optionally reported for a [StreamSource]. */
+@Serializable
+data class StreamAudioInfo(
+    val languages: List<String> = emptyList(),
+    @Serializable(LenientString::class) val track: String? = null,
+)
+
+/** Extra audio/language tags optionally attached to a [StreamSource]. */
 @Serializable
 data class StreamMarks(
     @Serializable(LenientString::class) val preferredAudio: String? = null,
     @Serializable(LenientString::class) val language: String? = null,
     @Serializable(LenientString::class) val audioLabel: String? = null,
+    @Serializable(LenientString::class) val audio: String? = null,
 )
 
 /**
@@ -375,6 +402,7 @@ data class StreamMarks(
  */
 @Serializable
 data class StreamSource(
+    // One entry without an address must not cost the others
     val url: String = "",
     val directUrl: String? = null,
     val withHeaders: StreamWithHeaders? = null,
@@ -387,21 +415,22 @@ data class StreamSource(
     @Serializable(LenientString::class) val preferredAudio: String? = null,
     @Serializable(LenientString::class) val audio: String? = null,
     val marks: StreamMarks? = null,
+    val audioInfo: StreamAudioInfo? = null,
 )
 
 @Serializable
 data class StreamSubtitle(
     val url: String = "",
     val lang: String? = null,
-    val code: String? = null,
-    val label: String? = null,
+    @Serializable(LenientString::class) val code: String? = null,
+    @Serializable(LenientString::class) val label: String? = null,
     val default: Boolean = false,
-    val providerName: String? = null,
+    @Serializable(LenientString::class) val providerName: String? = null,
 )
 
 @Serializable
 data class SubtitlesResponse(
-    val configured: Boolean = false,
+    @Serializable(LenientBoolean::class) val configured: Boolean = false,
     val lang: String = "en",
     val subtitles: List<StreamSubtitle> = emptyList(),
 )

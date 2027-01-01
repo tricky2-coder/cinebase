@@ -36,8 +36,8 @@ object PlaybackSources {
     const val DIRECT = "direct"
 
     /** Matches `vidy.st` and any subdomain such as `www.vidy.st`. */
-    fun isVidyHost(host: String): Boolean {
-        val h = host.trim().trimEnd('.').lowercase()
+    fun isVidyHost(host: String?): Boolean {
+        val h = host?.trim()?.trimEnd('.')?.lowercase() ?: return false
         return h == "vidy.st" || h.endsWith(".vidy.st")
     }
 
@@ -67,15 +67,21 @@ object PlaybackSources {
                 }
             }
         }
-        val key = PreferredServer.normalizeKey(preferredKey)
-        val first = when {
-            key.equals(DIRECT, ignoreCase = true) -> ordered.firstOrNull { it is PlaybackSource.Direct }
-            isVidyHost(key) -> ordered.firstOrNull { it is PlaybackSource.Embed && isVidyHost(it.option.key) }
-            else -> ordered.firstOrNull { it is PlaybackSource.Embed && it.option.key.equals(key, ignoreCase = true) }
-        } ?: return ordered
+        val first = findPreferred(ordered, preferredKey) ?: return ordered
         return listOf(first) + ordered.filter { it != first }
     }
 
     fun forTitle(detail: TitleDetail, preferred: PreferredServer): List<PlaybackSource> =
         forTitle(detail, preferred.key)
+
+    private fun findPreferred(ordered: List<PlaybackSource>, rawKey: String): PlaybackSource? {
+        val key = PreferredServer.normalizeKey(rawKey).lowercase()
+        return when {
+            key.equals(DIRECT, ignoreCase = true) -> ordered.firstOrNull { it is PlaybackSource.Direct }
+            isVidyHost(key) -> ordered.firstOrNull { it is PlaybackSource.Embed && isVidyHost(it.option.key) }
+            else -> ordered.firstOrNull {
+                it is PlaybackSource.Embed && it.option.key.lowercase().removePrefix("www.") == key.removePrefix("www.")
+            }
+        }
+    }
 }

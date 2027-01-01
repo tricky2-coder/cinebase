@@ -26,7 +26,7 @@ or run on an emulator / TV (see "What has and hasn't been verified" below).
 | `:feature:player` | Player screen in the style of the Apple TV (tvOS) player: thin progress bar, round glass buttons (Subtitles, Audio, Server, Playback, Next), frosted popover menus, Info / Episodes tabs, skip and scrub, "Up Next" card; glass menu for the WebView player. See "TV player controls". |
 | `:feature:person` | Person / voice-actor pages (bio, Known For, filmography), Follow + release-alert toggle, Notifications list. |
 | `:app-tv` | Application, manual dependency wiring, navigation, left navigation rail (with unread count), launcher banner, Watch Next publisher, `cinebase://title/...` deep links. |
-| `:app-mobile` | **Phone / tablet app** (Material 3, touch): sign-in, Who's Watching + PIN, Home, Search, My List, title page, full-screen landscape player with Media3's touch controls, Settings. Uses `:core:*` and `:core:presentation` only, no TV UI. |
+| `:app-mobile` | **Phone / tablet app** (Material 3, touch): the website's pages in five tabs, its own player for the server's direct streams, and everything behind the profile picture. Uses `:core:*` only, no TV UI. See [Phone app](#phone-app). |
 
 The `:core:*` modules have no TV UI in them; `:app-mobile` reuses them as-is.
 
@@ -45,7 +45,10 @@ Requirements: Android Studio (Ladybug or newer) or JDK 17 + Android SDK 35.
 3. Run on an **Android TV (API 33/34) emulator** or a real device with ADB debugging on.
 4. Unit tests: `./gradlew :core:model:test :core:network:test :core:player:test :feature:person:test :app-tv:testDebugUnitTest`
 
-**Phone app:** `./gradlew :app-mobile:installDebug -Pcinebase.baseUrl=http://YOUR-PC-IP:3000` on a phone with USB debugging (or a phone emulator, where the default `http://10.0.2.2:3000` works). It signs in with username/password (`platform: android-phone`).
+**Phone app:** `./gradlew :app-mobile:installRelease` on a phone with USB debugging (`installDebug` works too, but scrolls less smoothly). It talks to the site in
+`cinebase.baseUrl` (gradle.properties, the same as the TV app); for a server on this computer add
+`-Pcinebase.baseUrl=http://10.0.2.2:3000` (emulator) or `http://YOUR-PC-IP:3000` (phone).
+Tests: `./gradlew :core:model:test :app-mobile:testDebugUnitTest`. What was built, decided and tested is in [LOG.md](LOG.md).
 
 ## Sign-in flow
 
@@ -200,20 +203,22 @@ generate), the phone app and the iOS app (plan.md Phase 4 step 3).
   **Fire TV doesn't have this row** for third-party apps (its launcher integration needs an Amazon
   partnership), so there the publisher does nothing.
 
-## Phone app (Phase 4, step 3)
+## Phone app
 
-`:app-mobile` is the same CineBase account, profiles, Continue Watching and My List on a phone:
+`:app-mobile` is the website for a touchscreen. It needs a server with the website's newest `/api/v1` (`feed`, `browse`, `calendar`, `party` …).
 
-- **Sign in** with username/password, then Who's Watching (PIN prompt for locked profiles and for
-  leaving Kids, same server rules as everywhere).
-- **Home** (Continue Watching and My Watchlist first), **Search** as you type, **My List**,
-  **title page** (Play/Resume, My List, seasons and episodes, cast, related, more like this).
-- **Player**: full screen and landscape while open. Same engine and server order as the TV
-  (Vidy → Server 1 → Direct → mirrors, sniffed into ExoPlayer or shown in the shielded WebView),
-  with Media3's touch controls (seek bar, ±10 s, subtitles, audio, speed) plus Back, Server and
-  Next buttons. Progress syncs the same way, so you can start on the phone and resume on the TV.
-- **Not on the phone yet:** person pages, notifications, TV pairing approval (use the website's
-  `/pair` page), tablet-specific layouts.
+| Package | What it holds |
+| --- | --- |
+| `mobile` | App start, session, navigation and the bottom bar. `Navigator` turns the website's addresses (`/m/603`) into pages, also for `cinebase://` links. `AppEnv` is what every page can reach: navigation, short messages, My List, the long-press menu. |
+| `mobile.ui` | Colours of the website's themes, sizes per screen width, cards, rows, buttons. |
+| `mobile.home` | Home: slideshow and rows, opened from the last saved copy. |
+| `mobile.browse` | Movies, Shows, Anime, catalogue pages with filters, Search, the anime schedule. |
+| `mobile.title` | Title and person pages. |
+| `mobile.player` | The player, picture-in-picture, watch parties. |
+| `mobile.account` | Sign-in, profiles and PINs, My List, lists, Continue Watching, calendar, notifications, settings. |
+
+**Playback:** Direct first (`/api/v1/streams/…`), then the same servers as the website and the TV app (Settings → Default server).
+
 
 ## Releasing
 
@@ -223,5 +228,6 @@ are not in git. Every update has to be signed with the same key, or TVs refuse i
 
 1. Raise `versionCode` and `versionName` in `app-tv/build.gradle.kts`.
 2. `./gradlew :app-tv:assembleRelease`
-3. Make a GitHub Release `tv-v<version>` and attach the APK as **`cinebase-tv.apk`**. The website's `/download` page
+3. For the phone, the same in `app-mobile` with `:app-mobile:assembleRelease`.
+4. Make a GitHub Release `tv-v<version>` and attach the APK as **`cinebase-tv.apk`**. The website's `/download` page
    always links to the newest release, so the name has to stay the same.

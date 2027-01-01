@@ -404,4 +404,84 @@ class PlayerLogicTest {
         val remaining = StreamOptions.remainingCandidates(all, sHi1080, audioCode = "hi")
         assertEquals(listOf(sHi4k, sEn1080, sEn720), remaining.toList())
     }
+
+    // ------------------------------------------------------------ parity upgrades
+
+    @Test
+    fun `vidy apex is normalized and p-stream anime accepts audio parameter`() {
+        val apexVidy = PlayerOption(
+            key = "vidy.st", label = "Vidy", kind = "embed", id = "16498",
+            urlTemplate = "https://vidy.st/anime/16498/{e}?autoplay=true&autoplayNextEpisode=true&progress=0",
+            startParam = null,
+        )
+        val builtVidy = EmbedUrls.build(apexVidy, season = 1, episode = 3, startSeconds = 120, forWebView = true, audio = "en")!!.toHttpUrl()
+        assertEquals("www.vidy.st", builtVidy.host)
+        assertEquals("120", builtVidy.queryParameter("progress"))
+        assertEquals("false", builtVidy.queryParameter("autoplayNextEpisode"))
+        assertNull(builtVidy.queryParameter("audio"))
+
+        val pstreamAnime = PlayerOption(
+            key = "embed.pstream.cfd", label = "Server 1", kind = "embed", id = "16498",
+            urlTemplate = "https://embed.pstream.cfd/anime/16498/{e}?autoplay=1&autonext=1",
+            startParam = "t",
+        )
+        val dubUrl = EmbedUrls.build(pstreamAnime, season = 1, episode = 5, startSeconds = 45, forWebView = true, audio = "en")!!.toHttpUrl()
+        assertEquals("en", dubUrl.queryParameter("audio"))
+        assertEquals("0", dubUrl.queryParameter("autonext"))
+        assertEquals("45", dubUrl.queryParameter("t"))
+        val subUrl = EmbedUrls.build(pstreamAnime, season = 1, episode = 5, startSeconds = 0, forWebView = false, audio = "ja")!!.toHttpUrl()
+        assertEquals("ja", subUrl.queryParameter("audio"))
+    }
+
+    @Test
+    fun `imdb-only titles keep direct and all mirrors remain selectable via preferredServerKey`() {
+        val imdbOnly = detail(
+            """{"item":{"id":1,"imdb_id":"tt0133093","title":"The Matrix","type":"Movie"},
+                "playerOptions":[
+                  {"key":"www.vidy.st","label":"Vidy","kind":"embed","id":"tt0133093","urlTemplate":"https://www.vidy.st/movie/603"},
+                  {"key":"embed.pstream.cfd","label":"Server 1","kind":"embed","id":"tt0133093","urlTemplate":"https://embed.pstream.cfd/movie/603"},
+                  {"key":"direct","label":"Direct (Auto)","kind":"direct","id":"tt0133093"},
+                  {"key":"vidrock.net","label":"Server 2","kind":"embed","id":"603","urlTemplate":"https://vidrock.net/movie/603"},
+                  {"key":"vidsrc.me","label":"Server 3","kind":"embed","id":"603","urlTemplate":"https://vidsrc.me/embed/movie?tmdb=603"},
+                  {"key":"vidlink.pro","label":"Server 4","kind":"embed","id":"603","urlTemplate":"https://vidlink.pro/movie/603"},
+                  {"key":"vidfast.pro","label":"Server 5","kind":"embed","id":"603","urlTemplate":"https://vidfast.pro/movie/603"},
+                  {"key":"vidnest.fun","label":"Server 6","kind":"embed","id":"603","urlTemplate":"https://vidnest.fun/movie/603"},
+                  {"key":"vidsrc.pm","label":"Server 7","kind":"embed","id":"tt0133093","urlTemplate":"https://vidsrc.pm/embed/movie/tt0133093"},
+                  {"key":"vidsrc.cc","label":"Server 8","kind":"embed","id":"tt0133093","urlTemplate":"https://vidsrc.cc/v2/embed/movie/tt0133093"},
+                  {"key":"www.2embed.cc","label":"Server 9","kind":"embed","id":"603","urlTemplate":"https://www.2embed.cc/embed/603"}
+                ]}"""
+        )
+        val all = PlaybackSources.forTitle(imdbOnly, "direct")
+        assertEquals(11, all.size)
+        assertEquals("direct:sub", all.first().id)
+        assertEquals("embed:vidrock.net", PlaybackSources.forTitle(imdbOnly, "vidrock.net").first().id)
+        assertEquals("embed:www.2embed.cc", PlaybackSources.forTitle(imdbOnly, "2embed.cc").first().id)
+        assertEquals("embed:www.vidy.st", PlaybackSources.forTitle(imdbOnly, "vidy.st").first().id)
+        assertEquals("embed:embed.pstream.cfd", PlaybackSources.forTitle(imdbOnly, "SERVER_1").first().id)
+    }
+
+    @Test
+    fun `isVidyHost handles apex, www, subdomains, and rejects lookalikes`() {
+        assertTrue(PlaybackSources.isVidyHost("www.vidy.st"))
+        assertTrue(PlaybackSources.isVidyHost("vidy.st"))
+        assertTrue(PlaybackSources.isVidyHost("WWW.VIDY.ST."))
+        assertTrue(PlaybackSources.isVidyHost("cdn.vidy.st"))
+        assertFalse(PlaybackSources.isVidyHost("notvidy.st"))
+        assertFalse(PlaybackSources.isVidyHost("vidy.st.evil.example"))
+        assertFalse(PlaybackSources.isVidyHost(null))
+    }
+
+    @Test
+    fun `preview subtitles are detected and skipped by isSubtitle`() {
+        assertTrue(SniffRules.isPreviewSubtitle("https://cdn.example/vtt/thumbs.vtt"))
+        assertTrue(SniffRules.isPreviewSubtitle("https://cdn.example/thumbnails-0.vtt"))
+        assertTrue(SniffRules.isPreviewSubtitle("https://cdn.example/sprites/sheet.vtt"))
+        assertTrue(SniffRules.isPreviewSubtitle("https://cdn.example/storyboard.vtt"))
+        assertTrue(SniffRules.isPreviewSubtitle("https://cdn.example/preview.vtt"))
+        assertTrue(SniffRules.isPreviewSubtitle("/trickplay/1.vtt"))
+        assertFalse(SniffRules.isSubtitle("https://cdn.example/vtt/thumbs.vtt"))
+        assertFalse(SniffRules.isPreviewSubtitle("https://cdn.example/subs/en.vtt"))
+        assertTrue(SniffRules.isSubtitle("https://cdn.example/subs/en.vtt"))
+        assertTrue(SniffRules.isSubtitle("https://cdn.example/subs/english.srt"))
+    }
 }

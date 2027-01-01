@@ -99,6 +99,7 @@ class MediaSniffer(context: Context) {
     private val userAgent: String = UserAgents.browser(view.settings.userAgentString)
     /** Set when low memory killed the renderer: the view may then only be destroyed. */
     private var rendererGone = false
+    private var destroyed = false
 
     init {
         view.applyPlayerSettings(userAgent, loadImages = false)
@@ -160,7 +161,7 @@ class MediaSniffer(context: Context) {
         } catch (e: IllegalStateException) {
             null // renderer gone: nothing was found
         } finally {
-            if (!rendererGone) {
+            if (!rendererGone && !destroyed) {
                 view.stopLoading()
                 view.loadUrl("about:blank")
             }
@@ -177,6 +178,7 @@ class MediaSniffer(context: Context) {
     )
 
     fun destroy() {
+        destroyed = true
         if (!rendererGone) view.stopLoading()
         view.destroy()
     }

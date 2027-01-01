@@ -10,6 +10,7 @@ import com.cinebase.core.data.AppPreferences
 import com.cinebase.core.data.CatalogRepository
 import com.cinebase.core.data.LibraryRepository
 import com.cinebase.core.data.PeopleRepository
+import com.cinebase.core.data.PreferredServer
 import com.cinebase.core.data.ProgressSync
 import com.cinebase.core.data.SecureTokenStore
 import com.cinebase.core.data.SessionRepository
@@ -17,25 +18,26 @@ import com.cinebase.core.data.SessionState
 import com.cinebase.core.data.cache.CacheDatabase
 import com.cinebase.core.network.ApiClient
 import com.cinebase.core.network.CineApi
-import com.cinebase.core.network.KariApi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** Same wiring as the TV app's AppContainer, minus the TV launcher integration. */
 class MobileContainer(app: Application) {
     val baseUrl: String = BuildConfig.BASE_URL
-    val prefs = AppPreferences(app)
+    val prefs = AppPreferences(app, defaultServer = PreferredServer.DIRECT)
+    val mobile = MobilePrefs(app)
+    /** A cinebase:// link that opened the app, as a website address. MainScreen takes it. */
+    val pendingLink = MutableStateFlow<String?>(null)
     private val tokens = SecureTokenStore(app)
+    val cache get() = db.snapshots()
     private val db = CacheDatabase.create(app)
 
     private var sessionRef: SessionRepository? = null
     val apiClient = ApiClient(baseUrl, tokens, onSessionExpired = { sessionRef?.onSessionExpired() })
     val api = CineApi(apiClient)
-
-    /** Kari, which Direct (Auto) asks first. Never gets our token; its address is BuildConfig's or the server's. */
-    val kari = KariApi(apiClient, configuredUrl = BuildConfig.KARI_API_URL)
 
     /** Outlives screens, so "save progress on exit" finishes after the player closes. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -44,8 +46,16 @@ class MobileContainer(app: Application) {
     val catalog = CatalogRepository(api, db.snapshots())
     val progress = ProgressSync(api, db.pendingProgress(), appScope)
     val people = PeopleRepository(api)
-    val session = SessionRepository(api, tokens, db.snapshots(), prefs, library, progress, people, platform = "android-phone")
+    val session = SessionRepository(api, tokens, db.snapshots(), prefs, library, progress, people, platform = "android-phone", opensOffline = true, scope = appScope)
         .also { sessionRef = it }
+
+    private var restored = false
+    /** [resume] = Android had closed the app in the background and now brings it back as it was. */
+    fun restoreOnce(resume: Boolean) {
+        if (restored) return
+        restored = true
+        appScope.launch { session.restore(resume) }
+    }
 
     fun resolve(pathOrUrl: String?): String? = apiClient.resolve(pathOrUrl)
 

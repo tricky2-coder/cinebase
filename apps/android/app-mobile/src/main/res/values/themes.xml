@@ -3,8 +3,8 @@
     <!-- Compose draws everything; this only colours the window before the first frame -->
     <style name="Theme.CineBase" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/cine_background</item>
-        <item name="android:statusBarColor">@color/cine_background</item>
-        <item name="android:navigationBarColor">@color/cine_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <color name="cine_background">#FF0B0B0E</color>
+    <color name="cine_background">#FF050505</color>
 </resources>

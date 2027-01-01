@@ -9,6 +9,7 @@ import com.cinebase.core.model.Profile
 import com.cinebase.core.model.SignInResponse
 import com.cinebase.core.model.User
 import com.cinebase.core.network.CineApi
+import com.cinebase.core.network.ApiException
 import com.cinebase.core.network.DeviceInfo
 import com.cinebase.core.network.LoginRequest
 import com.cinebase.core.network.TokenStorage
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 sealed interface SessionState {
     /** Checking stored tokens on launch. */
@@ -36,6 +38,10 @@ sealed interface SessionState {
         val profiles: List<Profile>,
         val lastProfileId: Int?,
         val offline: Boolean = false,
+        /** Open with the pencils showing, to edit profiles instead of choosing one. */
+        val manage: Boolean = false,
+        /** Who was watching when Who's Watching was opened, so "back" can return there. */
+        val back: Ready? = null,
     ) : SessionState
 
     /** A profile is active; the main UI is showing. */
@@ -57,6 +63,8 @@ class SessionRepository(
     private val progress: ProgressSync,
     private val people: PeopleRepository,
     private val platform: String = "android-tv",
+    /** Without a connection, the profile used last opens with what was saved (the phone app). */
+    private val opensOffline: Boolean = false,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val _state = MutableStateFlow<SessionState>(SessionState.Starting)
@@ -81,16 +89,18 @@ class SessionRepository(
     }
 
     /**
-     * On launch: always open on Who's Watching (like the web after sign-in), using the cache if offline.
+     * On launch: open on Who's Watching (like the web after sign-in), using the cache if offline.
      * Only acts while [SessionState.Starting]: an activity re-created later (rotation, warm relaunch
      * from the launcher) must not throw an active profile back to Who's Watching.
+     * [resume] = the system had closed the app in the background: whoever was watching goes on without
+     * being asked, unless their profile has a PIN.
      */
-    suspend fun restore() {
+    suspend fun restore(resume: Boolean = false) {
         if (_state.value != SessionState.Starting) return
-        loadProfiles()
+        loadProfiles(resume)
     }
 
-    private suspend fun loadProfiles() {
+    private suspend fun loadProfiles(resume: Boolean = false) {
         if (tokens.refreshToken == null) {
             _state.value = SessionState.SignedOut
             return
@@ -105,6 +115,14 @@ class SessionRepository(
         if (fresh != null) {
             val (boot, raw) = fresh
             cache.put(Snapshot(BOOTSTRAP_KEY, raw, System.currentTimeMillis()))
+            keepActive(boot.activeProfile?.id)
+            val active = boot.activeProfile?.takeIf { resume && !it.hasPin }
+            if (active != null) {
+                show(boot)
+                _state.value = SessionState.Ready(boot.user, active, boot.profiles)
+                progress.flushInBackground(active.id)
+                return
+            }
             _state.value = SessionState.ChooseProfile(boot.user, boot.profiles, boot.activeProfile?.id)
             return
         }
@@ -120,6 +138,7 @@ class SessionRepository(
             // Signed in but nothing cached and no network: let the profile screen show a retry
             SessionState.ChooseProfile(User(id = 0), emptyList(), null, offline = true)
         }
+        if (resume) cached?.activeProfile?.let { openOffline(it) }
     }
 
     // ---------------------------------------------------------------- sign-in
@@ -177,10 +196,16 @@ class SessionRepository(
                 // Offline: the rows stay queued for that profile's next pick
             }
         }
-        val r = api.switchProfile(profile.id, pin, authProfileId)
+        val r = try {
+            api.switchProfile(profile.id, pin, authProfileId)
+        } catch (e: IOException) {
+            if (e is ApiException || !openOffline(profile)) throw e
+            return
+        }
         // The server has switched: finish here too, even if the calling screen is closing now
         withContext(NonCancellable) {
             r.accessToken?.let { token -> withContext(Dispatchers.IO) { tokens.save(token, null) } }
+            keepActive(r.profile.id)
             // Nothing of the previous profile (My List marks, unread badge, Continue Watching) may
             // show under the new one while its bootstrap loads
             _bootstrap.value = null
@@ -195,11 +220,73 @@ class SessionRepository(
         }
     }
 
+    /**
+     * Without a connection only the profile this device is already on can be opened, and only when it has no PIN:
+     * nothing but the server can check one. True when it is open now, with what was saved last time.
+     */
+    private suspend fun openOffline(profile: Profile): Boolean {
+        val s = _state.value as? SessionState.ChooseProfile ?: return false
+        if (!opensOffline || profile.hasPin || cache.get(ACTIVE_KEY)?.json != profile.id.toString()) return false
+        val saved = cache.get(BOOTSTRAP_KEY)?.let { runCatching { CineJson.decodeFromString(Bootstrap.serializer(), it.json) }.getOrNull() }
+        if (saved != null && saved.activeProfile?.id == profile.id) show(saved)
+        beforeSwitch = null
+        _state.value = SessionState.Ready(s.user, profile, s.profiles)
+        return true
+    }
+
+    private fun show(boot: Bootstrap) {
+        _bootstrap.value = boot
+        library.seed(boot.watchlistIds)
+        people.seedUnread(boot.unreadNotificationCount)
+    }
+
+    /** Remembers which profile the server has this device on. */
+    private suspend fun keepActive(id: Int?) = cache.put(Snapshot(ACTIVE_KEY, id.toString(), System.currentTimeMillis()))
+
     /** Back to Who's Watching (from Settings). */
-    fun showProfilePicker() {
+    fun showProfilePicker(manage: Boolean = false) {
         val s = _state.value as? SessionState.Ready ?: return
         beforeSwitch = s
-        _state.value = SessionState.ChooseProfile(s.user, s.profiles, s.profile.id)
+        _state.value = SessionState.ChooseProfile(s.user, s.profiles, s.profile.id, manage = manage, back = s)
+    }
+
+    /** Leaves Who's Watching without choosing. A locked profile needs its PIN again, so it can't be returned to like this. */
+    fun closeProfilePicker(): Boolean {
+        val back = (_state.value as? SessionState.ChooseProfile)?.back?.takeIf { !it.profile.hasPin } ?: return false
+        beforeSwitch = null
+        _state.value = back
+        return true
+    }
+
+    /**
+     * Makes [profile] this device's profile but stays on Who's Watching: the server only lets an adult
+     * profile edit profiles, and a PIN only be changed by the profile it belongs to. Throws like [switchProfile].
+     */
+    suspend fun manageAs(profile: Profile, pin: String?, authProfileId: Int? = null) {
+        (_state.value as? SessionState.ChooseProfile)?.lastProfileId?.let { runCatching { progress.flush(it) } }
+        val r = api.switchProfile(profile.id, pin, authProfileId)
+        withContext(NonCancellable) {
+            r.accessToken?.let { token -> withContext(Dispatchers.IO) { tokens.save(token, null) } }
+            keepActive(r.profile.id)
+        }
+        beforeSwitch = null // the token is another profile's now
+        val s = _state.value as? SessionState.ChooseProfile ?: return
+        _state.value = s.copy(lastProfileId = r.profile.id, manage = true, back = null)
+    }
+
+    /** After a profile was created, changed or deleted. */
+    suspend fun refreshProfiles() {
+        val list = api.profiles().profiles
+        when (val s = _state.value) {
+            is SessionState.ChooseProfile -> _state.value = s.copy(
+                profiles = list, offline = false,
+                lastProfileId = s.lastProfileId?.takeIf { id -> list.any { it.id == id } },
+                back = s.back?.let { b -> list.firstOrNull { it.id == b.profile.id }?.let { b.copy(profile = it, profiles = list) } },
+            )
+            is SessionState.Ready -> _state.value = list.firstOrNull { it.id == s.profile.id }?.let { s.copy(profile = it, profiles = list) }
+                ?: SessionState.ChooseProfile(s.user, list, null)
+            else -> Unit
+        }
     }
 
     /**
@@ -229,9 +316,7 @@ class SessionRepository(
         val active = (_state.value as? SessionState.Ready)?.profile?.id ?: return
         val answeredFor = boot.activeProfile?.id
         if (answeredFor != null && answeredFor != active) return
-        _bootstrap.value = boot
-        library.seed(boot.watchlistIds)
-        people.seedUnread(boot.unreadNotificationCount)
+        show(boot)
         cache.put(Snapshot(BOOTSTRAP_KEY, raw, System.currentTimeMillis()))
     }
 
@@ -261,5 +346,6 @@ class SessionRepository(
 
     private companion object {
         const val BOOTSTRAP_KEY = "bootstrap"
+        const val ACTIVE_KEY = "active_profile"
     }
 }

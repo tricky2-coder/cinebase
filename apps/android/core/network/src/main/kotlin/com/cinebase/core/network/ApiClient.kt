@@ -175,8 +175,8 @@ class ApiClient(
     suspend inline fun <reified B, reified T> patch(path: String, body: B): T =
         send(Request.Builder().url(url(path)).patch(encode(body, serializer())).build(), serializer(), auth = true)
 
-    suspend inline fun <reified T> delete(path: String): T =
-        send(Request.Builder().url(url(path)).delete().build(), serializer(), auth = true)
+    suspend inline fun <reified T> delete(path: String, query: Map<String, String?> = emptyMap()): T =
+        send(Request.Builder().url(url(path, query)).delete().build(), serializer(), auth = true)
 
     // ------------------------------------------------------------ internals (public for inline use)
 

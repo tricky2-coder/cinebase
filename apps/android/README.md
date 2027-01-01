@@ -175,7 +175,8 @@ Unix-socket pipe can't use a TEMP path with an 8.3 short name. Set
 | Gradle build of `:app-tv` (debug) and `:app-mobile` (Kotlin), 35 unit tests | Gradle 9.5.1, JDK 17, Android SDK 35 (2026-12-31) |
 | TV player controls | Debug playground on an Android TV 13 emulator (1920×1080, xhdpi): controls, menus and sub-pages, Info / Episodes panels and playing an episode, skip, scrub, Up Next, glass over live video |
 
-A release build (`:app-tv:assembleRelease`, R8 on) builds; the APK is unsigned (no `signingConfig`),
+A release build (`:app-tv:assembleRelease`, R8 on) builds; the APK is signed when
+`keystore.properties` is there (see Releasing below), otherwise unsigned,
 so sign it before installing on a device.
 
 **Not verified yet:** the release APK running, the signed-in app against a live server, a real Fire TV
@@ -214,3 +215,14 @@ generate), the phone app and the iOS app (plan.md Phase 4 step 3).
   Next buttons. Progress syncs the same way, so you can start on the phone and resume on the TV.
 - **Not on the phone yet:** person pages, notifications, TV pairing approval (use the website's
   `/pair` page), tablet-specific layouts.
+
+## Releasing
+
+Release builds talk to `cinebase.baseUrl` in `gradle.properties` (the live website) and are signed with the key named
+in `apps/android/keystore.properties`: `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. That file and the key
+are not in git. Every update has to be signed with the same key, or TVs refuse it, so keep a backup of both.
+
+1. Raise `versionCode` and `versionName` in `app-tv/build.gradle.kts`.
+2. `./gradlew :app-tv:assembleRelease`
+3. Make a GitHub Release `tv-v<version>` and attach the APK as **`cinebase-tv.apk`**. The website's `/download` page
+   always links to the newest release, so the name has to stay the same.

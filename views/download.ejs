@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Get the TV app · CineBase</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; padding: clamp(1.5rem, 5vw, 4rem) 1.25rem; background: radial-gradient(circle at 50% 0%, #1c2415 0%, #050506 60%) no-repeat #050506; color: #f3f3f6; font: 400 1rem/1.6 'Inter', system-ui, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; }
+    .top { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; align-items: center; margin-bottom: 3rem; }
+    .top img { width: 100%; height: auto; border-radius: 16px; border: 1px solid rgb(255 255 255 / .1); display: block; }
+    h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); line-height: 1.1; letter-spacing: -.035em; margin: 0 0 .7rem; text-wrap: balance; }
+    h2 { font-size: 1.25rem; letter-spacing: -.02em; margin: 0 0 .9rem; }
+    p { margin: 0 0 1rem; color: #b4b4c0; }
+    .btn { display: inline-block; padding: .8rem 1.7rem; border-radius: 999px; background: #95ff50; color: #071400; font-weight: 700; text-decoration: none; }
+    .btn:hover { background: #adff78; }
+    .btn:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+    section { padding: 1.8rem 0; border-top: 1px solid rgb(255 255 255 / .12); }
+    ol { margin: 0; padding-left: 1.3rem; color: #d6d6de; }
+    li { margin-bottom: .7rem; padding-left: .3rem; }
+    li::marker { color: #95ff50; font-weight: 700; }
+    b { color: #fff; }
+    .type { display: block; margin: .5rem 0; padding: .7rem 1rem; border-radius: 10px; background: #16161c; color: #fff; font-weight: 700; font-size: 1.15rem; overflow-wrap: anywhere; }
+    details { margin-top: .5rem; } summary { cursor: pointer; color: #fff; font-weight: 600; }
+    details p { margin: .4rem 0 0; }
+    .phone { display: grid; grid-template-columns: 1fr 150px; gap: 2rem; align-items: start; }
+    .phone img { width: 150px; height: auto; padding: 8px; background: #fff; border-radius: 12px; }
+    @media (max-width: 620px) { .top, .phone { grid-template-columns: 1fr; gap: 1.5rem; } .phone img { display: none; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>CineBase on your TV</h1>
+      <p>For Android TV, Google TV, Nvidia Shield and Fire TV. It doesn't run on Samsung or LG TVs.</p>
+      <a class="btn" href="<%= apk %>">Download the TV app</a>
+    </div>
+    <img src="/images/download/tv.png" width="640" height="360" alt="The CineBase tile on a TV home screen">
+  </div>
+
+  <section>
+    <h2>On the TV itself</h2>
+    <ol>
+      <li>Install <b>Downloader by AFTVnews</b> from the TV's app store.</li>
+      <li>Let Downloader install apps.
+        <details><summary>Android TV and Google TV</summary><p>Settings → Apps → Security &amp; restrictions → Unknown sources → Downloader. On some TVs it is under Apps → Special app access → Install unknown apps.</p></details>
+        <details><summary>Fire TV</summary><p>Settings → My Fire TV → About, then click the device name 7 times. Go back to Developer Options → Install unknown apps → Downloader → On.</p></details>
+      </li>
+      <li>Open Downloader and type this:
+        <span class="type"><%= code || `${host}/download/tv` %></span>
+      </li>
+      <li>Choose <b>Install</b>. If the TV warns about an unrecognised app, choose <b>More details</b>, then <b>Install anyway</b>.</li>
+      <li>Open CineBase and scan the code on the screen with your phone to sign in.</li>
+    </ol>
+  </section>
+
+  <section class="phone">
+    <div>
+      <h2>From an Android phone, without typing on the TV</h2>
+      <ol>
+        <li>Open this page on your phone and download the TV app.</li>
+        <li>Install <b>Send Files to TV</b> on the phone and the TV. Both need the same Wi-Fi.</li>
+        <li>Send <b>cinebase-tv.apk</b> to the TV, open it there and choose <b>Install</b>.</li>
+      </ol>
+    </div>
+    <img src="/images/download/qr.svg" width="150" height="150" alt="QR code for this page">
+  </section>
+
+  <section>
+    <h2>"App not installed"?</h2>
+    <p>If an older test version of CineBase is on the TV, uninstall it first, then install this one. You only have to do that once.</p>
+  </section>
+</main>
+</body>
+</html>

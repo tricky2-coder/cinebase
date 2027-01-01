@@ -161,6 +161,7 @@ app.use('/', require('./routes/auth'));
 // JSON API for the iPhone, iPad and Apple TV apps. Must come before the routers that redirect anonymous visitors to /login.
 app.use('/api/v1', require('./routes/api-v1'));
 app.use('/', require('./routes/pair')); // approves an Apple TV's sign-in code
+app.use('/', require('./routes/download')); // the TV app's download page
 app.use('/dashboard', requireAdmin, require('./routes/dashboard'));
 app.use('/titles', requireAdmin, require('./routes/titles'));
 app.use('/users', requireAdmin, require('./routes/users'));

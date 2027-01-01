@@ -393,8 +393,6 @@
           const hls = new window.Hls({
             enableWorker: true,
             lowLatencyMode: false,
-            // Fetch and demux long VOD segments incrementally where supported.
-            progressive: true,
             backBufferLength: 45,
             autoStartLoad: false,
             abrEwmaDefaultEstimate: 10000000, // Start HD (10 Mbps estimate) instead of low-bitrate 360p

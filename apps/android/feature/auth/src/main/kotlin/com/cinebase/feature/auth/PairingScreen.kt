@@ -61,7 +61,7 @@ fun PairingScreen(session: SessionRepository, onUsePassword: () -> Unit) {
                     Text(code.userCode, fontSize = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = 5.sp)
                 }
                 state.error?.let { err ->
-                    Text(if ((err as? com.cinebase.core.network.ApiException)?.status == 401) "The server requires access before pairing." else err.userMessage(), color = Color(0xffff9198), maxLines = 2)
+                    Text(if ((err as? com.cinebase.core.network.ApiException)?.status == 401) "The server requires access before pairing." else err.userMessage(), color = CineColors.Error, maxLines = 2)
                     Button(onClick = vm::refresh) { Text("Get a new code") }
                 }
                 OutlinedButton(onClick = onUsePassword, modifier = Modifier.focusRequester(password)) {

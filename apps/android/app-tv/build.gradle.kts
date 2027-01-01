@@ -25,8 +25,8 @@ android {
         applicationId = "com.cinebase.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.3.0"
+        versionCode = 3
+        versionName = "0.3.1"
         buildConfigField("String", "BASE_URL", "\"$baseUrl\"")
         buildConfigField("String", "KARI_API_URL", "\"$kariUrl\"")
     }

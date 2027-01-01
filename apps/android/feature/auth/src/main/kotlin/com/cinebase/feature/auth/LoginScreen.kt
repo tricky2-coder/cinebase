@@ -86,7 +86,7 @@ fun LoginScreen(session: SessionRepository, onBack: () -> Unit) {
             Text("Sign in with your Cinebase account.", fontSize = 15.sp, color = Color.LightGray)
             TvTextField("Username", username, { username = it }, Modifier.focusRequester(first))
             TvTextField("Password", password, { password = it }, isPassword = true, onDone = ::submit)
-            error?.let { Text(it, color = Color(0xffff9198), maxLines = 2) }
+            error?.let { Text(it, color = CineColors.Error, maxLines = 2) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = ::submit, enabled = !busy) { Text(if (busy) "Signing in…" else "Sign in") }
                 OutlinedButton(onClick = onBack) { Text("Use QR code") }

@@ -7,5 +7,5 @@
         <item name="android:navigationBarColor">@color/cine_background</item>
     </style>
     <color name="cine_background">#FF0B0B0E</color>
-    <color name="cine_accent">#FFE50914</color>
+    <color name="cine_accent">#FF95FF50</color>
 </resources>

@@ -108,7 +108,7 @@ fun ProfilesScreen(
         when {
             target != null -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(pinTitle, style = MaterialTheme.typography.headlineSmall)
-                message?.let { Text(it, color = CineColors.Accent) }
+                message?.let { Text(it, color = CineColors.Error) }
                 PinPad(pin = pin, onPinChange = { pin = it }, onComplete = { choose(target, it) })
                 OutlinedButton(onClick = ::closePin) { Text("Back") }
             }
@@ -121,7 +121,7 @@ fun ProfilesScreen(
             else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
                 AccountHeading("Who’s watching?")
                 if (state.offline) Text("Offline — showing saved profiles", color = CineColors.Muted)
-                message?.let { Text(it, color = CineColors.Accent) }
+                message?.let { Text(it, color = CineColors.Error) }
                 val initial = remember { FocusRequester() }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                     val focusIndex = state.profiles.indexOfFirst { it.id == state.lastProfileId }.coerceAtLeast(0)

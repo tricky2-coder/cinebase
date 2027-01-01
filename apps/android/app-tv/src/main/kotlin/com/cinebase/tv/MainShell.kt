@@ -257,10 +257,10 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                                     Icon(item.icon, item.label, Modifier.size(22.dp).graphicsLayer {
                                         scaleX = 1f + focus * .09f; scaleY = scaleX
                                     }, tint = ink)
-                                    if (tab == item) Box(Modifier.align(Alignment.BottomCenter)
+                                    if (tab == item && !focused) Box(Modifier.align(Alignment.BottomCenter)
                                         .width(21.dp).height(3.dp).background(CineColors.Accent))
                                     if (item == Tab.NOTIFICATIONS && unread > 0) Box(Modifier.align(Alignment.TopEnd)
-                                        .padding(5.dp).size(7.dp).background(CineColors.Accent, CircleShape))
+                                        .padding(5.dp).size(7.dp).background(if (focused) Color.Black else CineColors.Accent, CircleShape))
                                 }
                                 Text(if (item == Tab.NOTIFICATIONS && unread > 0) "Notifications ($unread)" else item.label,
                                     color = ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1,

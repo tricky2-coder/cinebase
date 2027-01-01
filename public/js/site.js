@@ -633,6 +633,7 @@
           settingsName.textContent = data.profile.name;
         }
 
+        queueHomeFireworks();
         setTimeout(() => {
           window.location.href = afterProfile();
         }, 500);
@@ -668,6 +669,10 @@
   // Home, except for somebody who signed in to follow an invitation to a watch party
   function afterProfile() {
     return /[?&]party=\w/.test(location.search) ? location.pathname + location.search.replace(/[?&]whosWatching=1/, '') : '/';
+  }
+
+  function queueHomeFireworks() {
+    try { sessionStorage.setItem('cb_ny_fireworks', '1'); } catch {}
   }
 
   function resetProfileSelectionAnimations() {
@@ -772,6 +777,7 @@
         }
 
         if (!isAlreadyActive || window.location.pathname !== '/') {
+          queueHomeFireworks();
           setTimeout(() => {
             window.location.href = afterProfile();
           }, 500);
@@ -785,6 +791,7 @@
               document.body.classList.remove('ww-active');
               isSwitchingProfile = false;
               resetProfileSelectionAnimations();
+              window.dispatchEvent(new Event('cb:fireworks'));
             }, 300);
           }, 350);
         }
@@ -1428,6 +1435,7 @@
 
             await switchPromise;
 
+            queueHomeFireworks();
             setTimeout(() => {
               window.location.href = afterProfile();
             }, 500);

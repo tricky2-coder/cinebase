@@ -1,14 +1,14 @@
-/* New Year login fireworks overlay — sits above Who's Watching (99999) without blocking input. */
+/* Grand New Year homepage fireworks overlay — non-blocking, transparent, zero dimming. */
 .ny-fireworks {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
   height: 100dvh;
-  z-index: 100000;
+  z-index: 95;
   pointer-events: none;
   opacity: 1;
-  transition: opacity 0.7s ease-out;
+  transition: opacity 0.85s ease-out;
 }
 
 .ny-fireworks.is-fading {
@@ -17,32 +17,32 @@
 
 .ny-banner {
   position: fixed;
-  top: max(22px, env(safe-area-inset-top, 0px));
+  top: max(76px, calc(env(safe-area-inset-top, 0px) + 64px));
   left: 50%;
-  z-index: 100001;
+  z-index: 96;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 18px;
+  gap: 10px;
+  padding: 10px 22px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 217, 125, 0.38);
-  background: rgba(12, 12, 16, 0.62);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255, 222, 138, 0.5);
+  background: rgba(10, 10, 14, 0.66);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
   box-shadow:
-    0 10px 32px rgba(0, 0, 0, 0.45),
-    0 0 24px rgba(255, 200, 95, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  color: #fff6dc;
+    0 12px 38px rgba(0, 0, 0, 0.5),
+    0 0 34px rgba(255, 200, 90, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  color: #fff8e2;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   white-space: nowrap;
   pointer-events: none;
   opacity: 0;
-  transform: translate3d(-50%, -12px, 0) scale(0.96);
-  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(-50%, -14px, 0) scale(0.95);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ny-banner.is-visible {
@@ -53,23 +53,23 @@
 .ny-banner.is-fading {
   opacity: 0;
   transform: translate3d(-50%, -8px, 0) scale(0.98);
-  transition: opacity 0.65s ease-out, transform 0.65s ease-out;
+  transition: opacity 0.75s ease-out, transform 0.75s ease-out;
 }
 
 .ny-banner-star {
   color: #ffd97d;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1;
-  text-shadow: 0 0 10px rgba(255, 217, 125, 0.85);
+  text-shadow: 0 0 12px rgba(255, 217, 125, 0.95);
 }
 
 .ny-banner-text {
-  background: linear-gradient(90deg, #fff6dc 0%, #ffd97d 42%, #ffffff 55%, #ffbe5c 100%);
-  background-size: 220% 100%;
+  background: linear-gradient(90deg, #fff8e2 0%, #ffd97d 36%, #ffffff 52%, #ffae42 78%, #fff8e2 100%);
+  background-size: 240% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: ny-shimmer 2.8s ease-in-out infinite;
+  animation: ny-shimmer 2.4s ease-in-out infinite;
 }
 
 @keyframes ny-shimmer {
@@ -78,15 +78,15 @@
   100% { background-position: 0% 50%; }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .ny-banner {
-    top: max(14px, env(safe-area-inset-top, 0px));
-    padding: 7px 14px;
-    font-size: 12px;
+    top: max(18px, calc(env(safe-area-inset-top, 0px) + 12px));
+    padding: 8px 16px;
+    font-size: 12.5px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .ny-fireworks { display: none; }
-  .ny-banner-text { animation: none; background: none; color: #fff6dc; }
+  .ny-banner-text { animation: none; background: none; color: #fff8e2; }
 }

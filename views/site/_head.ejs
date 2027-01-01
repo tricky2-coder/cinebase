@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-cj-theme="default"<% if (christmas) { %> data-xmas-allowed<% } %><% if (typeof showWhosWatching !== 'undefined' && showWhosWatching) { %> data-ww-open="1"<% } %><% if (typeof showFireworks !== 'undefined' && showFireworks) { %> data-ny-fireworks="1"<% } %>>
+<html lang="en" data-cj-theme="default"<% if (christmas) { %> data-xmas-allowed<% } %><% if (typeof showWhosWatching !== 'undefined' && showWhosWatching) { %> data-ww-open="1"<% } %>>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -41,7 +41,7 @@
   <link rel="stylesheet" href="/css/pages.css?v=<%= v %>">
   <% if (typeof bodyClass !== 'undefined' && bodyClass === 'is-watch') { %><link rel="stylesheet" href="/css/player-skins.css?v=<%= v %>"><% } %>
   <% if (christmas) { %><link rel="stylesheet" href="/css/christmas.css?v=<%= v %>"><% } %>
-  <link rel="stylesheet" href="/css/fireworks.css?v=<%= v %>">
+  <% if (path === '/') { %><link rel="stylesheet" href="/css/fireworks.css?v=<%= v %>"><% } %>
 </head>
 <body class="site <%= typeof bodyClass !== 'undefined' ? bodyClass : '' %> <%= (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'ww-active' : '' %>" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'data-show-whos-watching="true"' : '' %>>
 <div class="cj-ambient" id="cj-ambient" aria-hidden="true"></div>

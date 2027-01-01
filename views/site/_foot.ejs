@@ -41,6 +41,8 @@
 <% if (christmas) { %>
 <script src="/js/christmas.js?v=<%= v %>" defer></script>
 <% } %>
+<% if (path === '/') { %>
 <script src="/js/fireworks.js?v=<%= v %>" defer></script>
+<% } %>
 </body>
 </html>

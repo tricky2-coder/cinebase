@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -8,6 +10,12 @@ plugins {
 val baseUrl = (project.findProperty("cinebase.baseUrl") as String?) ?: "http://10.0.2.2:3000"
 // Kari, the stream finder Direct (Auto) asks first: `cinebase.kariUrl`, or empty to ask the server (/api/v1/kari)
 val kariUrl = ((project.findProperty("cinebase.kariUrl") as String?) ?: "").trim()
+
+// Release signing. The key and its passwords live outside git: keystore.properties next to
+// settings.gradle.kts (ignored by git) names the key file. Without it, release builds stay unsigned.
+val signing = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
 
 android {
     namespace = "com.cinebase.tv"
@@ -23,12 +31,24 @@ android {
         buildConfigField("String", "KARI_API_URL", "\"$kariUrl\"")
     }
 
+    signingConfigs {
+        if (signing.getProperty("storeFile") != null) {
+            create("release") {
+                storeFile = file(signing.getProperty("storeFile"))
+                storePassword = signing.getProperty("storePassword")
+                keyAlias = signing.getProperty("keyAlias")
+                keyPassword = signing.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             // Allow plain http to a dev server on the LAN / emulator host
             manifestPlaceholders["cleartext"] = "true"
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             manifestPlaceholders["cleartext"] = "false"
             isMinifyEnabled = true
             isShrinkResources = true

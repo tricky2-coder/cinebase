@@ -1,0 +1,92 @@
+/* New Year login fireworks overlay — sits above Who's Watching (99999) without blocking input. */
+.ny-fireworks {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 100000;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.7s ease-out;
+}
+
+.ny-fireworks.is-fading {
+  opacity: 0;
+}
+
+.ny-banner {
+  position: fixed;
+  top: max(22px, env(safe-area-inset-top, 0px));
+  left: 50%;
+  z-index: 100001;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 217, 125, 0.38);
+  background: rgba(12, 12, 16, 0.62);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  box-shadow:
+    0 10px 32px rgba(0, 0, 0, 0.45),
+    0 0 24px rgba(255, 200, 95, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: #fff6dc;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-50%, -12px, 0) scale(0.96);
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ny-banner.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+
+.ny-banner.is-fading {
+  opacity: 0;
+  transform: translate3d(-50%, -8px, 0) scale(0.98);
+  transition: opacity 0.65s ease-out, transform 0.65s ease-out;
+}
+
+.ny-banner-star {
+  color: #ffd97d;
+  font-size: 14px;
+  line-height: 1;
+  text-shadow: 0 0 10px rgba(255, 217, 125, 0.85);
+}
+
+.ny-banner-text {
+  background: linear-gradient(90deg, #fff6dc 0%, #ffd97d 42%, #ffffff 55%, #ffbe5c 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: ny-shimmer 2.8s ease-in-out infinite;
+}
+
+@keyframes ny-shimmer {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@media (max-width: 480px) {
+  .ny-banner {
+    top: max(14px, env(safe-area-inset-top, 0px));
+    padding: 7px 14px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ny-fireworks { display: none; }
+  .ny-banner-text { animation: none; background: none; color: #fff6dc; }
+}

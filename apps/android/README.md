@@ -175,11 +175,10 @@ Unix-socket pipe can't use a TEMP path with an 8.3 short name. Set
 | Gradle build of `:app-tv` (debug) and `:app-mobile` (Kotlin), 35 unit tests | Gradle 9.5.1, JDK 17, Android SDK 35 (2026-12-31) |
 | TV player controls | Debug playground on an Android TV 13 emulator (1920×1080, xhdpi): controls, menus and sub-pages, Info / Episodes panels and playing an episode, skip, scrub, Up Next, glass over live video |
 
-A release build (`:app-tv:assembleRelease`, R8 on) builds; the APK is signed when
-`keystore.properties` is there (see Releasing below), otherwise unsigned,
-so sign it before installing on a device.
+A release build (`:app-tv:assembleRelease`, R8 on) builds, is signed (see Releasing below), starts, and gets a
+sign-in code from the live website (phone emulator, 1 January 2027).
 
-**Not verified yet:** the release APK running, the signed-in app against a live server, a real Fire TV
+**Not verified yet:** the signed-in app against a live server, a real Fire TV
 (glass cost on a Stick Lite, PixelCopy on its video path), and real-world sniffing/WebView behaviour
 against the live Vidy / Server 1 pages.
 The sniffer depends on those sites' current code; when it finds nothing, the WebView fallback takes over.

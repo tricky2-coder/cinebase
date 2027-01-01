@@ -1,5 +1,7 @@
 # CineBase – Project & Engineering Handoff
 
+> **1 January 2027, TV app:** `tv-and-android-app` is merged into `main`. The website and server are `main`'s; the TV branch's own server copies were dropped. New: `GET /api/v1/kari` (where the Android apps ask Kari), a public `/download` page and `/download/tv` (redirects to the newest TV APK on GitHub Releases), the CB icon, and release signing for both Android apps (`apps/android/README.md`, Releasing).
+
 > **Status on 29 December 2026:** `all-ui-fixes` (**`9494c6d`**), `kari-api` `main` (**`4120a5c`**), `android-app` (**`a436fa4`**), `tv-and-android-app` (**`945103b`**), and `ios-ipad-and-apple-tv` (**`abf6506`**) all include the 1080p/4K ranking & height fixes, Kari `/api/subtitles` + Artplayer Subtitles UI, backend-driven audio language switching, and quality pickers. `main` and `redirect-fix` remain at `4a30d17` until release after previewing `https://cinebase-ui.vercel.app`.
 >
 > **Workflow:** Website changes go to `all-ui-fixes`. When the owner asks for a release, fast-forward/merge `all-ui-fixes` into `main` and `redirect-fix` and push all three.

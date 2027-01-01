@@ -1,24 +1,263 @@
-<%- include('partials/header') %>
-<section class="login-wrap">
-  <div class="login-art" aria-hidden="true">
-    <div class="film-strip"></div>
-    <h1 class="login-title">CINEBASE</h1>
-    <p>Movies &amp; series — anywhere, on any device.</p>
-  </div>
-  <form class="card login-card" method="POST" action="/login" autocomplete="on">
-    <h2>Sign in</h2>
-    <p class="muted">Sign in to watch. Accounts are created by the site admin.</p>
-    <% if (error) { %>
-      <div class="alert alert-error" role="alert"><%= error %></div>
+<!DOCTYPE html>
+<html lang="en" data-cj-theme="default" data-lg-layout="stack" data-lg-grad="blend"<% if (error || (flash && flash.type === 'error')) { %> data-lg-retry="1"<% } %>>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#050506" id="lg-theme-color">
+  <title><%= title %> · CineBase</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/js/boot.js?v=<%= v %>"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&family=Oswald:wght@700&text=0123456789&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/login.css?v=<%= v %>">
+</head>
+<%
+  const items = (typeof spotlight !== 'undefined' && Array.isArray(spotlight)) ? spotlight : [];
+  const alertMsg = error || (flash && flash.type === 'error' ? flash.msg : null);
+  const allBackdrops = items.length > 0 && items.every(i => Boolean(i.backdropUrl));
+  const anyBackdrop = items.some(i => Boolean(i.backdropUrl));
+  const cineQuote = (typeof quote !== 'undefined' && quote && quote.text) ? quote : { text: 'Film is a mosaic made up of time.', author: 'Andrei Tarkovsky' };
+%>
+<body class="<%= allBackdrops ? 'has-all-backdrops' : '' %><%= anyBackdrop ? ' has-backdrop' : '' %>">
+  <!-- Ambient layer: arc-ordered 5-zone aurora blend (default), random theme, or saved theme -->
+  <div class="lg-ambient" aria-hidden="true">
+    <% if (items.length) { %>
+    <div class="lg-amb-art">
+      <% items.forEach((item, idx) => { %>
+      <img
+        src="<%= item.backdropUrl || item.posterUrl %>"
+        alt=""
+        class="<%= idx === 0 ? 'is-on' : '' %>"
+        data-slide-idx="<%= idx %>"
+        loading="<%= idx === 0 ? 'eager' : 'lazy' %>"
+        decoding="async"
+        referrerpolicy="no-referrer">
+      <% }) %>
+    </div>
     <% } %>
-    <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
-    <label>Username
-      <input type="text" name="username" value="<%= username %>" required autofocus autocomplete="username">
-    </label>
-    <label>Password
-      <input type="password" name="password" required autocomplete="current-password">
-    </label>
-    <button class="btn btn-primary btn-block" type="submit">Sign in</button>
-  </form>
-</section>
-<%- include('partials/footer') %>
+  </div>
+
+  <!-- Widescreen backdrop: whisper texture in Cards mode, full-bleed hero in Backdrop mode -->
+  <% if (anyBackdrop) { %>
+  <div class="lg-hero-bg" aria-hidden="true">
+    <% items.forEach((item, idx) => { %>
+      <% if (item.backdropUrl) { %>
+      <img
+        src="<%= item.backdropUrl %>"
+        alt=""
+        class="<%= idx === 0 ? 'is-on' : '' %>"
+        data-slide-idx="<%= idx %>"
+        loading="<%= idx === 0 ? 'eager' : 'lazy' %>"
+        decoding="async"
+        referrerpolicy="no-referrer">
+      <% } %>
+    <% }) %>
+  </div>
+  <% } %>
+
+  <div class="lg-scrim" aria-hidden="true"></div>
+
+  <!-- Clean header: CB brand mark only (appearance lives in Settings) -->
+  <header class="lg-header">
+    <a href="/" class="cb-mark" aria-label="CineBase">CB</a>
+  </header>
+
+  <main class="lg-main">
+    <div class="lg-stage<%= items.length ? '' : ' is-solo' %>">
+      <% if (items.length) { %>
+      <!-- Editorial Showcase -->
+      <section class="lg-showcase" aria-label="Featured">
+        <div class="lg-visual-wrap">
+          <svg class="lg-num" viewBox="0 0 112 164" aria-hidden="true">
+            <text id="lg-num-text" x="110" text-anchor="end" y="142">1</text>
+          </svg>
+
+          <!-- Restored 99416c5 deck orientation with pick-up & drag/throw physics -->
+          <div class="lg-stack" id="lg-stack" role="region" aria-label="Featured posters">
+            <% items.forEach((item, idx) => { %>
+              <%
+                const art = item.posterUrl || item.backdropUrl;
+                const role = idx === 0 ? 'is-active' : (idx === 1 ? 'is-next' : (idx === 2 ? 'is-far' : 'is-hidden'));
+                const hue = (idx * 57 + 195) % 360;
+              %>
+              <div class="lg-poster-card <%= role %>" data-slide-idx="<%= idx %>" style="--h:<%= hue %>">
+                <img
+                  src="<%= art %>"
+                  alt="<%= item.title %>"
+                  draggable="false"
+                  loading="<%= idx < 3 ? 'eager' : 'lazy' %>"
+                  decoding="async"
+                  referrerpolicy="no-referrer">
+                <span class="lg-card-sheen" aria-hidden="true"></span>
+              </div>
+            <% }) %>
+          </div>
+        </div>
+
+        <div class="lg-copy" id="lg-copy">
+          <div class="lg-slides" id="lg-slides">
+            <% items.forEach((item, idx) => { %>
+            <article class="lg-slide <%= idx === 0 ? 'is-on' : '' %>" data-slide-idx="<%= idx %>" <%= idx === 0 ? '' : 'aria-hidden="true"' %>>
+              <h2 class="lg-spot-title"><%= item.title %></h2>
+              <div class="lg-spot-meta">
+                <% if (item.rating) { %>
+                <span class="lg-meta-item lg-meta-rating">
+                  <svg class="ic lg-star" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="m12 2.5 2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>
+                  <b><%= item.rating.toFixed(1) %></b>
+                </span>
+                <% } %>
+                <% if (item.year) { %>
+                <span class="lg-meta-item"><%= item.year %></span>
+                <% } %>
+                <span class="lg-meta-item"><%= item.type %></span>
+                <% if (item.genre) { %>
+                <span class="lg-meta-item"><%= item.genre %></span>
+                <% } %>
+                <% if (item.durationMin && item.type !== 'Series') { %>
+                <span class="lg-meta-item lg-meta-extra"><%= item.durationMin %> min</span>
+                <% } else if (item.seasons && item.type === 'Series') { %>
+                <span class="lg-meta-item lg-meta-extra"><%= item.seasons %> <%= item.seasons === 1 ? 'Season' : 'Seasons' %></span>
+                <% } %>
+              </div>
+              <% if (item.synopsis) { %>
+              <p class="lg-spot-syn"><%= item.synopsis %></p>
+              <% } %>
+            </article>
+            <% }) %>
+          </div>
+
+          <% if (items.length > 1) { %>
+          <div class="lg-dots" id="lg-dots" role="group" aria-label="Slides">
+            <% items.forEach((item, idx) => { %>
+            <button
+              type="button"
+              class="lg-dot-btn <%= idx === 0 ? 'is-on' : '' %>"
+              data-slide-idx="<%= idx %>"
+              aria-label="Show <%= item.title %>"
+              aria-pressed="<%= idx === 0 ? 'true' : 'false' %>">
+              <span class="lg-dot-track"><span class="lg-dot-fill"></span></span>
+            </button>
+            <% }) %>
+          </div>
+          <% } %>
+        </div>
+      </section>
+      <% } %>
+
+      <!-- Restored commanding 424px Liquid Glass sign-in monolith -->
+      <section class="lg-console" aria-label="Sign in">
+        <form class="lg-card <%= alertMsg ? 'has-error' : '' %>" id="login-form" method="POST" action="/login" autocomplete="on">
+          <% if (items.length) { %>
+          <div class="lg-card-tint" aria-hidden="true">
+            <% items.forEach((item, idx) => { %>
+            <img
+              src="<%= item.posterUrl || item.backdropUrl %>"
+              alt=""
+              class="<%= idx === 0 ? 'is-on' : '' %>"
+              data-slide-idx="<%= idx %>"
+              loading="<%= idx === 0 ? 'eager' : 'lazy' %>"
+              decoding="async"
+              referrerpolicy="no-referrer">
+            <% }) %>
+          </div>
+          <% } %>
+
+          <div class="lg-card-body">
+            <h1 class="lg-title">Sign in</h1>
+
+            <% if (alertMsg) { %>
+            <div class="lg-alert" id="login-error" role="alert">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="12" y1="8" x2="12" y2="12"></line>
+                <line x1="12" y1="16" x2="12.01" y2="16"></line>
+              </svg>
+              <span><%= alertMsg %></span>
+            </div>
+            <% } %>
+
+            <% if (next) { %><input type="hidden" name="next" value="<%= next %>"><% } %>
+
+            <div class="lg-form">
+              <div class="lg-field">
+                <label for="login-username">Username</label>
+                <div class="lg-input-wrap">
+                  <input
+                    id="login-username"
+                    class="lg-input"
+                    type="text"
+                    name="username"
+                    value="<%= username %>"
+                    placeholder="Enter your username"
+                    required
+                    <%= username ? '' : 'autofocus' %>
+                    <% if (alertMsg) { %>aria-invalid="true" aria-describedby="login-error"<% } %>
+                    autocomplete="username"
+                    autocapitalize="none"
+                    spellcheck="false">
+                </div>
+              </div>
+
+              <div class="lg-field">
+                <label for="login-password">Password</label>
+                <div class="lg-input-wrap">
+                  <input
+                    id="login-password"
+                    class="lg-input lg-input-pw"
+                    type="password"
+                    name="password"
+                    placeholder="Enter your password"
+                    required
+                    <%= username ? 'autofocus' : '' %>
+                    <% if (alertMsg) { %>aria-invalid="true" aria-describedby="login-error"<% } %>
+                    autocomplete="current-password">
+                  <button
+                    type="button"
+                    class="lg-pw-toggle"
+                    id="btn-toggle-pw"
+                    aria-label="Show password"
+                    aria-pressed="false">
+                    <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"></path>
+                      <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                    <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"></path>
+                      <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19"></path>
+                      <line x1="1" y1="1" x2="23" y2="23"></line>
+                    </svg>
+                  </button>
+                </div>
+                <span class="lg-caps" id="caps-hint" role="status" aria-live="polite" hidden>
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 12h5v5h6v-5h5L12 3z"/><path d="M6 21h12"/></svg>
+                  <span>Caps Lock is on</span>
+                </span>
+              </div>
+
+              <button class="lg-submit" id="btn-login-submit" type="submit">
+                <span class="lg-spinner" id="login-spinner" hidden aria-hidden="true"></span>
+                <span id="login-submit-text">Sign in</span>
+              </button>
+            </div>
+
+            <footer class="lg-card-foot">
+              <ul class="lg-foot-cats" aria-label="Library categories">
+                <li>Movies</li>
+                <li>TV Shows</li>
+                <li>Anime</li>
+              </ul>
+              <figure class="lg-foot-quote">
+                <blockquote>&ldquo;<%= cineQuote.text %>&rdquo;</blockquote>
+                <figcaption>&mdash; <%= cineQuote.author %></figcaption>
+              </figure>
+            </footer>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <script src="/js/login.js?v=<%= v %>" defer></script>
+</body>
+</html>

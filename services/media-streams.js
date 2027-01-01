@@ -1,5 +1,9 @@
-// Direct HLS/MP4 stream extraction for Movies & TV Series via external Stremio-compatible
-// stream addons (e.g., NuvioStreamsAddon, WebStreamr) configured via STREAM_API_URL.
+// Direct HLS/MP4 stream extraction for Movies & TV Series via Stremio-compatible
+// stream addons (STREAM_API_URL) + optional self-hosted Jellyfin (JELLYFIN_URL/JELLYFIN_API_KEY).
+// Uses parallel fan-out with a ~1s grace window + health circuit breaker + quality/language ranking.
+
+const jellyfin = require('./jellyfin');
+const { fanOutWithGrace, mergeRankedResults, rankSources } = require('./stream-ranker');
 
 const streamCache = new Map();
 const streamInflight = new Map();
@@ -7,6 +11,14 @@ const STREAM_TTL = 5 * 60 * 1000;
 
 function wrapProxy(url, referer = '') {
   return `/api/anime/proxy?url=${encodeURIComponent(url)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}`;
+}
+
+function addonId(baseUrl, idx) {
+  try {
+    return `stremio:${new URL(baseUrl).hostname}`;
+  } catch {
+    return `stremio:${idx}`;
+  }
 }
 
 async function tryStremioAddon(baseUrl, { tmdbId, isSeries, season, episode }, signal) {
@@ -41,44 +53,67 @@ async function tryStremioAddon(baseUrl, { tmdbId, isSeries, season, episode }, s
       directUrl: s.url,
       hasReferer: Boolean(referer),
       isM3U8: s.url.includes('.m3u8') || /hls|m3u8/i.test(titleText),
-      quality
+      quality,
+      label: s.name || s.title || quality,
+      audio: titleText
     });
   }
   if (!sources.length) throw new Error('Stremio addon: no playable streams');
   return {
     engine: 'stremio',
+    provider: addonId(base, 0),
     providerLabel: 'Stream Addon (Artplayer)',
     sources,
     subtitles: []
   };
 }
 
-async function getMediaStreams({ title, year = '', tmdbId = '', type = 'Movie', season = 1, episode = 1 }) {
+async function getMediaStreams({ title, year = '', tmdbId = '', type = 'Movie', season = 1, episode = 1, preferredQuality = '' }) {
   if (!title) throw new Error('Title is required');
   const isSeries = type === 'Series' || type === 'tv';
-  const ctx = { title, year, tmdbId, isSeries, season, episode };
+  const ctx = { title, year, tmdbId, type, isSeries, season, episode };
 
   const addonUrls = (process.env.STREAM_API_URL || '').split(',').map(s => s.trim()).filter(Boolean);
-  if (!addonUrls.length) {
-    throw new Error('Artplayer stream addon is not configured (set STREAM_API_URL).');
+  const hasJellyfin = jellyfin.enabled();
+  if (!addonUrls.length && !hasJellyfin) {
+    throw new Error('Artplayer stream addon is not configured (set STREAM_API_URL or JELLYFIN_URL).');
   }
 
-  const cacheKey = `${isSeries ? 'tv' : 'm'}:${tmdbId || title}:${season}:${episode}`;
+  const cacheKey = `${isSeries ? 'tv' : 'm'}:${tmdbId || title}:${season}:${episode}:${preferredQuality || 'default'}`;
   const hit = streamCache.get(cacheKey);
   if (hit && hit.exp > Date.now()) return hit.val;
   if (streamInflight.has(cacheKey)) return streamInflight.get(cacheKey);
 
-  const ac = new AbortController();
-  const p = Promise.any(addonUrls.map(addonUrl => tryStremioAddon(addonUrl, ctx, ac.signal)))
-    .then(result => {
-      ac.abort();
+  const tasks = addonUrls.map((addonUrl, i) => ({
+    id: addonId(addonUrl, i),
+    run: signal => tryStremioAddon(addonUrl, ctx, signal)
+  }));
+  if (hasJellyfin) {
+    tasks.push({
+      id: 'jellyfin',
+      run: signal => jellyfin.getMediaStreams(ctx, signal)
+    });
+  }
+
+  const p = fanOutWithGrace(tasks, { graceMs: 1000, overallTimeoutMs: 9500 })
+    .then(entries => {
+      const merged = mergeRankedResults(entries, {
+        preferredQuality,
+        isAnime: false,
+        audio: 'sub'
+      });
+      if (!merged || !merged.sources.length) {
+        throw new Error('No playable streams found');
+      }
+      // Guarantee sources are sorted best-first
+      merged.sources = rankSources(merged.sources, { preferredQuality, isAnime: false });
       streamCache.delete(cacheKey);
-      streamCache.set(cacheKey, { exp: Date.now() + STREAM_TTL, val: result });
+      streamCache.set(cacheKey, { exp: Date.now() + STREAM_TTL, val: merged });
       if (streamCache.size > 200) streamCache.delete(streamCache.keys().next().value);
-      return result;
+      return merged;
     })
-    .catch(aggErr => {
-      const errors = Array.isArray(aggErr?.errors) ? aggErr.errors.map(e => e.message) : [aggErr?.message || 'All stream addons failed'];
+    .catch(err => {
+      const errors = Array.isArray(err?.errors) ? err.errors : [err?.message || 'All stream addons failed'];
       console.error('Direct media streams failed:', errors);
       throw new Error('This server is unavailable right now.');
     })

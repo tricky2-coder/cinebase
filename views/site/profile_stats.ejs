@@ -1,0 +1,85 @@
+<%- include('_head') %>
+<%# Viewing statistics for the active profile (checklist D06–D09): services/profile-stats.js, routes/profiles.js %>
+<%
+  const s = stats;
+  const who = activeProfile ? activeProfile.name : 'This profile';
+  const n = x => Number(x || 0).toLocaleString('en');
+  const count = (c, one, many) => `${n(c)} ${c === 1 ? one : (many || one + 's')}`;
+  const top = s.genres && s.genres.top.length ? s.genres.top[0].count : 0;
+  const cs = s.completedSeries || { count: 0, determined: 0, of: 0, titles: [] };
+%>
+<link rel="stylesheet" href="/css/profile-prefs.css?v=<%= v %>">
+<main class="b-page settings-page pp-page">
+  <div class="b-head">
+    <h1 class="b-title">Viewing statistics</h1>
+    <p class="b-count"><%= who %> · worked out from this profile's viewing history when you open this page, and not stored</p>
+  </div>
+  <% if (typeof privateViewing !== 'undefined' && privateViewing) { %>
+  <p class="pp-flag" role="status">Private viewing is on, so what you watch now is not counted here.</p>
+  <% } %>
+
+  <% if (s.empty) { %>
+  <section class="panel">
+    <h2>Nothing watched yet</h2>
+    <p>Statistics start once a title has played for 30 seconds on this profile.</p>
+    <a class="pill" href="/">Find something to watch</a>
+  </section>
+  <% } else { %>
+  <section class="panel" aria-label="Totals">
+    <div class="pp-tiles">
+      <div class="pp-tile">
+        <span class="pp-k">Titles watched</span><b><%= n(s.titles.total) %></b>
+        <small>Films <%= n(s.titles.movie) %> · Series <%= n(s.titles.series) %> · Anime <%= n(s.titles.anime) %><% if (s.titles.other) { %> · Other <%= n(s.titles.other) %><% } %></small>
+      </div>
+      <div class="pp-tile">
+        <span class="pp-k">Viewing time</span><b>≥ <%= s.time.text %></b>
+        <small>Saved places added up</small>
+      </div>
+      <div class="pp-tile">
+        <span class="pp-k">Films finished</span><b><%= n(s.finishedFilms.count) %></b>
+        <small>of <%= count(s.finishedFilms.of, 'film') %> in your history</small>
+      </div>
+      <div class="pp-tile">
+        <span class="pp-k">Series completed</span><b><%= cs.determined ? n(cs.count) : '–' %></b>
+        <small><%= !cs.of ? 'No series in your history' : cs.determined ? `${n(cs.determined)} of ${count(cs.of, 'series', 'series')} could be checked` : 'Could not be checked right now' %></small>
+      </div>
+    </div>
+    <% if (cs.titles.length) { %>
+    <p class="pp-basis">Completed: <%= cs.titles.join(', ') %><%= cs.count > cs.titles.length ? ' and more' : '' %></p>
+    <% } %>
+  </section>
+
+  <section class="panel">
+    <h2>Top genres</h2>
+    <% if (s.genres.top.length) { %>
+    <ol class="pp-genres">
+      <% s.genres.top.forEach(g => { %>
+      <li><span class="pp-g"><%= g.name %></span><span class="pp-bar" aria-hidden="true"><i style="width: <%= Math.max(6, Math.round(g.count / top * 100)) %>%"></i></span><span class="pp-c"><%= count(g.count, 'title') %></span></li>
+      <% }) %>
+    </ol>
+    <p class="pp-basis">Genres are known for <%= n(s.genres.basedOn) %> of <%= count(s.genres.of, 'title') %>. A title with several genres counts for each.</p>
+    <% } else { %>
+    <p>No genre information is available for the titles in your history<%= s.catalogue ? ' right now' : ' on this server' %>.</p>
+    <% } %>
+  </section>
+  <% } %>
+
+  <section class="panel pp-how">
+    <h2>How these are worked out</h2>
+    <dl>
+      <dt>Titles watched</dt>
+      <dd>Each title in this profile's viewing history (what Continue Watching shows) counts once, however many episodes were watched. Titles removed from the history, or played with private viewing on, are not counted.</dd>
+      <dt>Viewing time</dt>
+      <dd>The saved place in each title added up, capped at its running time. Only the latest episode of a series is kept, so earlier episodes are missing and the real total is higher.</dd>
+      <dt>Films finished</dt>
+      <dd>Films where at least <%= finishedShare %>% of the running time was played. Films whose running time is not known cannot count as finished.</dd>
+      <dt>Series completed</dt>
+      <dd>Series that have ended, where the saved episode is the last one and at least <%= finishedShare %>% of it was played. Checked against TMDB and AniList for the 30 most recent titles<%= s.catalogue === false ? '; TMDB series cannot be checked on this server because the live catalogue is not set up' : '' %>.</dd>
+      <dt>Top genres</dt>
+      <dd>The genres of the titles in the history, from the CineBase catalogue, TMDB and AniList (30 most recent titles).</dd>
+    </dl>
+    <p>Only <%= who %>'s history is used, and the page is shown only while this profile is in use. Nothing here is saved or shared.</p>
+    <a class="pill" href="/settings#profile-privacy">Back to Settings</a>
+  </section>
+</main>
+<%- include('_foot') %>

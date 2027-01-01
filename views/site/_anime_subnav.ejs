@@ -1,0 +1,57 @@
+<%# Anime bar: menu, search, calendar, watch together, random and title language. Only on the anime pages. %>
+<%
+  const d = new Date();
+  const SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
+  const at = Math.floor(d.getMonth() / 3);
+  // Next season first, then this one and the ones before it
+  const seasons = [1, 0, -1, -2, -3, -4].map(o => {
+    const n = d.getFullYear() * 4 + at + o, s = SEASONS[((n % 4) + 4) % 4], y = Math.floor(n / 4);
+    return { label: `${s[0]}${s.slice(1).toLowerCase()} ${y}`, href: `/anime/browse?season=${s}&year=${y}`, now: o === 0 };
+  });
+  const here = (typeof basePath !== 'undefined' && typeof qs !== 'undefined') ? `/anime/browse${qs ? `?${qs}` : ''}` : path;
+  const link = (href, label, ic) => `<a class="an-m-link" href="${href.replace(/&/g, '&amp;')}"${here === href ? ' aria-current="page"' : ''}>${ic ? icon(ic) : ''}<span>${label}</span></a>`;
+%>
+<div class="an-subnav-wrap">
+  <div class="an-bar" role="navigation" aria-label="Anime">
+    <button type="button" class="an-bar-btn an-menu-btn" id="an-menu-btn" aria-haspopup="dialog" aria-controls="an-menu" title="Anime menu"><%- icon('menu', 20) %><span class="sr-only">Anime menu</span></button>
+
+    <form class="an-search" action="/anime/browse" method="GET" role="search" id="an-search">
+      <%- icon('search') %>
+      <input type="search" name="q" value="<%= typeof q !== 'undefined' ? q : '' %>" placeholder="Search anime…" autocomplete="off" aria-label="Search anime" role="combobox" aria-expanded="false" aria-controls="an-search-list" aria-autocomplete="list">
+      <kbd aria-hidden="true" title="Press S to search">S</kbd>
+      <ul class="an-search-list" id="an-search-list" role="listbox" aria-label="Anime found" hidden></ul>
+    </form>
+
+    <a class="an-bar-btn<%= animeNav === 'schedule' ? ' is-on' : '' %>" href="/anime/schedule" title="Anime calendar"><%- icon('calendar') %><span>Schedule</span></a>
+    <button type="button" class="an-bar-btn" id="an-w2g" title="Watch together"><%- icon('party') %><span>Watch2gether</span></button>
+    <a class="an-bar-btn" href="/anime/random" title="Open a random anime" data-no-prefetch><%- icon('shuffle') %><span>Random</span></a>
+
+    <div class="an-lang-toggle" role="group" aria-label="Anime title language">
+      <span class="an-lang-thumb" aria-hidden="true"></span>
+      <button type="button" class="an-lang-btn is-on" data-lang="en" aria-label="English titles">EN</button>
+      <button type="button" class="an-lang-btn" data-lang="jp" aria-label="Japanese titles">JP</button>
+    </div>
+  </div>
+</div>
+
+<dialog class="an-menu" id="an-menu" aria-label="Anime menu">
+  <div class="an-m-head"><%- icon('hat', 26) %><b>Anime</b><button type="button" class="an-bar-btn" data-an-close aria-label="Close menu"><%- icon('close') %></button></div>
+  <nav class="an-m-body">
+    <%- link('/anime', 'Overview', 'home') %>
+    <%- link('/anime/schedule', 'Schedule', 'calendar') %>
+    <%- link('/anime/browse', 'All anime', 'list') %>
+    <%- link('/anime/browse?sort=trending', 'Trending', 'popular') %>
+    <%- link('/anime/browse?sort=rating', 'Top rated', 'rating') %>
+    <%- link('/anime/browse?status=RELEASING', 'Airing now', 'now') %>
+    <%- link('/anime/browse?status=NOT_YET_RELEASED', 'Coming soon', 'upcoming') %>
+
+    <h3>Type</h3>
+    <div class="an-m-grid"><% [['TV', 'TV series'], ['MOVIE', 'Movies'], ['OVA', 'OVA'], ['ONA', 'ONA'], ['SPECIAL', 'Specials'], ['TV_SHORT', 'Shorts']].forEach(([f, label]) => { %><%- link(`/anime/browse?format=${f}`, label) %><% }) %></div>
+
+    <h3>Season</h3>
+    <div class="an-m-grid"><% seasons.forEach(s => { %><%- link(s.href, s.now ? `${s.label} <small>now</small>` : s.label) %><% }) %></div>
+
+    <h3>Genre</h3>
+    <div class="an-m-grid"><% ((typeof genres !== 'undefined' && genres) || ['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller']).forEach(g => { %><%- link(`/anime/browse?genre=${encodeURIComponent(g).replace(/%20/g, '+')}`, g) %><% }) %></div>
+  </nav>
+</dialog>

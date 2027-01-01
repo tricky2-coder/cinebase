@@ -15,6 +15,9 @@ const SqlStore = require('./services/session-store');
 const { requireUser, requireAdmin } = require('./middleware/auth');
 const tmdb = require('./services/tmdb');
 const plex = require('./services/plex');
+const appSettings = require('./services/app-settings');
+const library = require('./services/library');
+const assetVersion = require('./services/asset-version');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -54,9 +57,16 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(methodOverride('_method'));
 app.use(express.static(path.join(__dirname, 'public'), {
-  maxAge: IS_PROD ? '7d' : '1h',
-  etag: true
+  etag: true,
+  // Versioned files (?v=…) never change; everything else is checked again after a while
+  setHeaders: res => res.set('Cache-Control', res.req.query.v ? 'public, max-age=31536000, immutable' : `public, max-age=${IS_PROD ? 604800 : 3600}`)
 }));
+app.locals.v = assetVersion; // for asset links in every view
+app.locals.icon = require('./services/icons');
+app.locals.watchHref = require('./services/vidsrc').watchHref;
+app.locals.animeServers = require('./services/anivexa').available();
+const kariClient = require('./services/kari-client');
+const providerResolver = require('./services/provider-resolver');
 
 // Safe default view locals on every incoming request
 app.use((req, res, next) => {
@@ -66,8 +76,10 @@ app.use((req, res, next) => {
   res.locals.flash = null;
   res.locals.path = req.path || '/';
   res.locals.showWhosWatching = false;
+  res.locals.christmas = false;
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
+  res.locals.kariApiUrl = kariClient.browserUrl();
   res.locals.q = '';
   res.locals.query = {};
   next();
@@ -90,7 +102,7 @@ app.use(session({
 }));
 
 // Re-read the signed-in account on page/profile requests (skip redundant DB round-trips on high-frequency media/stream/proxy endpoints)
-const LIGHT_ENDPOINTS_RE = /^\/(?:api\/anime\/proxy|api\/v1\/streams\/proxy|api\/anime\/watch|api\/media\/watch|media\/plex-art|preview\/|episodes\/|suggest$)/;
+const LIGHT_ENDPOINTS_RE = /^\/(?:rows$|calendar\/day\/|api\/v1\/streams\/proxy$|api\/v1\/subtitles$|api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/kari\/data$|api\/skip$|api\/subtitles$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$|api\/party\/\w+\/(?:sync|leave)$)/;
 app.use(async (req, res, next) => {
   if (req.session.user && !LIGHT_ENDPOINTS_RE.test(req.path)) {
     const [fresh, profilesList] = await Promise.all([
@@ -102,10 +114,8 @@ app.use(async (req, res, next) => {
       let profiles = profilesList;
       let profile = profiles.find(p => p.id === Number(req.session.activeProfileId)) || profiles[0] || null;
       if (!profile) {
-        const defaultAvatar = '/profiles/avatars/purple-superhero.svg';
-        const r = await db.run('INSERT INTO profiles (user_id, name, avatar, is_kids) VALUES (?, ?, ?, 0)', fresh.id, 'Me', defaultAvatar);
-        profile = { id: r.lastInsertRowid, user_id: fresh.id, name: 'Me', avatar: defaultAvatar, is_kids: 0, has_pin: 0 };
-        profiles = [profile];
+        profiles = await library.profilesOf(fresh.id);
+        profile = profiles[0];
       }
       req.session.activeProfileId = profile.id;
       req.session.activeProfile = profile;
@@ -119,8 +129,18 @@ app.use(async (req, res, next) => {
   next();
 });
 
-// Flash messages + current user + active profile available in every view
+// Whoever is signed in, on the website or in an app, may press Play soon: a sleeping stream service needs 15 seconds or
+// more to get up, and falls asleep again after 15 minutes. While somebody watches, their player saves its place, so it
+// stays awake for the next film. At the sign-in page only for browsers that were here before, not for every robot.
 app.use((req, res, next) => {
+  const isBack = req.path === '/login' && /(?:^|;\s*)cb_tz=/.test(req.headers.cookie || '');
+  if (req.session.user || isBack || /^bearer\s/i.test(req.get('authorization') || '')) providerResolver.wakeUp();
+  next();
+});
+
+// Flash messages + current user + active profile available in every view
+app.use(async (req, res, next) => {
+  res.locals.christmas = await appSettings.christmas();
   res.locals.user = req.session.user || null;
   res.locals.activeProfile = req.session.activeProfile || null;
   res.locals.userProfiles = res.locals.userProfiles || [];
@@ -129,6 +149,7 @@ app.use((req, res, next) => {
   res.locals.showWhosWatching = !!(req.session.justLoggedIn || req.query.whosWatching);
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
+  res.locals.kariApiUrl = kariClient.browserUrl();
   res.locals.q = '';
   res.locals.query = req.query || {};
   delete req.session.justLoggedIn;
@@ -137,29 +158,29 @@ app.use((req, res, next) => {
 });
 
 app.use('/', require('./routes/auth'));
-// JSON API for the TV / mobile apps. Must come before the routers that redirect anonymous visitors to /login.
+// JSON API for the iPhone, iPad and Apple TV apps. Must come before the routers that redirect anonymous visitors to /login.
 app.use('/api/v1', require('./routes/api-v1'));
-app.use('/', require('./routes/pair'));
+app.use('/', require('./routes/pair')); // approves an Apple TV's sign-in code
 app.use('/dashboard', requireAdmin, require('./routes/dashboard'));
 app.use('/titles', requireAdmin, require('./routes/titles'));
 app.use('/users', requireAdmin, require('./routes/users'));
 app.use('/plex', requireAdmin, require('./routes/plex'));
 app.use('/', require('./routes/profiles'));
+app.use('/', requireUser, require('./routes/catalogue')); // home, movies, series, calendar
+app.use('/', requireUser, require('./routes/lists')); // Discover: ready-made and user lists
+app.use('/', requireUser, require('./routes/party')); // watch parties
 app.use('/', requireUser, require('./routes/site')); // the movie site — any signed-in account
 
 app.use((req, res) => res.status(404).render('error', { title: 'Not found', message: 'Page not found.' }));
 app.use((err, req, res, next) => {
-  // App clients always get JSON (e.g. a malformed JSON body is rejected before reaching the /api/v1 router)
-  if (req.path.startsWith('/api/v1/')) {
-    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json' });
-    console.error('[CineBase API Error]', req.method, req.url, err);
-    return res.status(err.status && err.status < 500 ? err.status : 500).json({ error: err.status && err.status < 500 ? err.message : 'server_error' });
-  }
-  console.error('[CineBase 500 Error]', req.method, req.url, err);
-  res.status(500).render('error', {
-    title: 'Something Went Wrong',
-    message: err.message || 'An unexpected error occurred. Please try again.'
-  });
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500; // 4xx: the request itself was broken
+  if (status === 500) console.error('[CineBase 500 Error]', req.method, req.url, err);
+  if (res.headersSent) return next(err);
+  // Template errors quote file paths and code: only show them while developing
+  const message = status !== 500 ? 'That request could not be read.' : process.env.NODE_ENV === 'production' ? 'Please try again in a moment.' : err.message;
+  if (req.path.startsWith('/api/v1/') && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'invalid_json' });
+  if (req.path.startsWith('/api/')) return res.status(status).json({ error: message });
+  res.status(status).render('error', { title: 'Something Went Wrong', message });
 });
 
 db.ready.catch(e => {

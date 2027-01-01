@@ -17,12 +17,114 @@ const safeMediaUrl = v => {
 };
 
 // Web page for a title, used when an app client doesn't send an href
-const DEFAULT_HREF = { movie: id => `/m/${id}`, tv: id => `/tv/${id}`, anime: id => `/a/${id}`, local: id => `/t/${id}` };
+const DEFAULT_HREF = { movie: id => `/m/${id}`, series: id => `/tv/${id}`, tv: id => `/tv/${id}`, anime: id => `/a/${id}`, local: id => `/t/${id}` };
 const defaultHref = (mediaType, mediaId) => (DEFAULT_HREF[mediaType] && /^\d+$/.test(String(mediaId)) ? DEFAULT_HREF[mediaType](mediaId) : null);
 
 const PROFILE_COLS = 'id, user_id, name, avatar, is_kids, (pin IS NOT NULL) AS has_pin, created_at';
 const listProfiles = userId => db.all(`SELECT ${PROFILE_COLS} FROM profiles WHERE user_id = ? ORDER BY id ASC`, userId);
 const getProfile = (userId, profileId) => db.get(`SELECT ${PROFILE_COLS} FROM profiles WHERE id = ? AND user_id = ?`, profileId, userId);
+
+const AVATAR_PRESETS = [
+  { id: 'alien', name: 'Alien', path: '/profiles/avatars/alien.svg' },
+  { id: 'blue-classic-icon', name: 'Blue Classic Icon', path: '/profiles/avatars/blue-classic-icon.svg' },
+  { id: 'chicken', name: 'Chicken', path: '/profiles/avatars/chicken.svg' },
+  { id: 'dark-grey-smile', name: 'Dark Grey Smile', path: '/profiles/avatars/dark-grey-smile.svg' },
+  { id: 'dog', name: 'Dog', path: '/profiles/avatars/dog.svg' },
+  { id: 'dusty-chilleez', name: 'Dusty Chilleez', path: '/profiles/avatars/dusty-chilleez.svg' },
+  { id: 'eyepatch', name: 'Eyepatch', path: '/profiles/avatars/eyepatch.svg' },
+  { id: 'green-smile', name: 'Green Smile', path: '/profiles/avatars/green-smile.svg' },
+  { id: 'helmet', name: 'Helmet', path: '/profiles/avatars/helmet.svg' },
+  { id: 'moustache', name: 'Moustache', path: '/profiles/avatars/moustache.svg' },
+  { id: 'mummy', name: 'Mummy', path: '/profiles/avatars/mummy.svg' },
+  { id: 'pink-giggle', name: 'Pink Giggle', path: '/profiles/avatars/pink-giggle.svg' },
+  { id: 'pink-smile', name: 'Pink Smile', path: '/profiles/avatars/pink-smile.svg' },
+  { id: 'purple-penguin', name: 'Purple Penguin', path: '/profiles/avatars/purple-penguin.svg' },
+  { id: 'purple-smile', name: 'Purple Smile', path: '/profiles/avatars/purple-smile.svg' },
+  { id: 'purple-superhero', name: 'Purple Superhero', path: '/profiles/avatars/purple-superhero.svg' },
+  { id: 'red-smile', name: 'Red Smile', path: '/profiles/avatars/red-smile.svg' },
+  { id: 'robin-chilleez', name: 'Robin Chilleez', path: '/profiles/avatars/robin-chilleez.svg' },
+  { id: 'robot', name: 'Robot', path: '/profiles/avatars/robot.svg' },
+  { id: 'scarlet-chilleez', name: 'Scarlet Chilleez', path: '/profiles/avatars/scarlet-chilleez.svg' },
+  { id: 'sunny-chilleez', name: 'Sunny Chilleez', path: '/profiles/avatars/sunny-chilleez.svg' },
+  { id: 'yellow-smile', name: 'Yellow Smile', path: '/profiles/avatars/yellow-smile.svg' },
+  { id: 'red-superhero', name: 'Red Superhero', path: '/profiles/avatars/red-superhero.svg' }
+];
+const isPreset = v => AVATAR_PRESETS.some(p => p.path === v);
+
+// ---------------------------------------------------------------- MANAGING PROFILES
+// `active` is the profile doing it: kids profiles may not, and a PIN is only changed from the profile it belongs to.
+
+const newPin = v => (/^\d{4}$/.test(String(v ?? '').trim()) ? String(v).trim() : null);
+// Another adult profile with a PIN: without one a Kids profile could be left by anybody
+const lockedAdult = (userId, exceptId = 0) =>
+  db.get('SELECT id FROM profiles WHERE user_id = ? AND id != ? AND is_kids = 0 AND pin IS NOT NULL LIMIT 1', userId, exceptId);
+const hasKids = userId => db.get('SELECT id FROM profiles WHERE user_id = ? AND is_kids = 1 LIMIT 1', userId);
+const nameOf = body => {
+  const name = String(body?.name || '').trim().slice(0, 40);
+  if (!name) throw fail(400, 'Name is required');
+  return name;
+};
+
+// A new account starts with one profile. In one statement, so two requests at once cannot make two.
+async function profilesOf(userId) {
+  const list = await listProfiles(userId);
+  if (list.length) return list;
+  await db.run('INSERT INTO profiles (user_id, name, avatar, is_kids) SELECT ?, ?, ?, 0 WHERE NOT EXISTS (SELECT 1 FROM profiles WHERE user_id = ?)',
+    userId, 'Me', '/profiles/avatars/purple-superhero.svg', userId);
+  return listProfiles(userId);
+}
+
+async function createProfile(userId, active, body = {}) {
+  if (active?.is_kids) throw fail(403, 'Kids profiles cannot manage or create profiles.');
+  const name = nameOf(body);
+  const { c } = await db.get('SELECT COUNT(*) AS c FROM profiles WHERE user_id = ?', userId);
+  if (c >= 6) throw fail(400, 'Maximum 6 profiles allowed');
+  if (body.is_kids && !await lockedAdult(userId)) throw fail(400, 'An adult profile must have a PIN lock first before creating a Kids profile.');
+  const pin = newPin(body.pin);
+  const r = await db.run('INSERT INTO profiles (user_id, name, avatar, is_kids, pin) VALUES (?, ?, ?, ?, ?)',
+    userId, name, isPreset(body.avatar) ? body.avatar : AVATAR_PRESETS[1].path, body.is_kids ? 1 : 0, pin ? await bcrypt.hash(pin, 10) : null);
+  return getProfile(userId, r.lastInsertRowid);
+}
+
+async function updateProfile(userId, active, id, body = {}) {
+  if (active?.is_kids) throw fail(403, 'Kids profiles cannot manage or edit profiles.');
+  const name = nameOf(body);
+  const current = await db.get('SELECT * FROM profiles WHERE id = ? AND user_id = ?', id, userId);
+  if (!current) throw fail(404, 'Profile not found');
+  const isKids = body.is_kids ? 1 : 0;
+  if (isKids && !await lockedAdult(userId, current.id)) throw fail(400, 'An adult profile must have a PIN lock first before enabling a Kids profile.');
+
+  let pin = current.pin;
+  const remove = body.remove_pin === true || body.remove_pin === 'true' || body.lock_pin === false, set = newPin(body.pin);
+  if (current.pin && (remove || set)) {
+    if (Number(active?.id) !== current.id) throw fail(403, 'Only this profile can change or turn off its PIN lock. Please switch to this profile first.');
+    const old = String(body.old_pin ?? '').trim();
+    if (!old) throw fail(400, 'Current PIN is required to change or turn off the PIN lock.');
+    if (!await bcrypt.compare(old, current.pin)) throw fail(401, 'Incorrect current PIN. Please enter your existing PIN.', { incorrectPin: true });
+  }
+  if (remove) pin = null;
+  else if (set) pin = await bcrypt.hash(set, 10);
+
+  if (current.pin && !current.is_kids && (isKids || !pin) && await hasKids(userId) && !await lockedAdult(userId, current.id)) {
+    throw fail(400, 'Cannot remove PIN lock: at least one adult profile must remain locked with a PIN while a Kids profile exists.');
+  }
+  await db.run('UPDATE profiles SET name = ?, avatar = ?, is_kids = ?, pin = ? WHERE id = ? AND user_id = ?',
+    name, isPreset(body.avatar) ? body.avatar : current.avatar, isKids, pin, current.id, userId);
+  return getProfile(userId, current.id);
+}
+
+async function deleteProfile(userId, active, id) {
+  if (active?.is_kids) throw fail(403, 'Kids profiles cannot delete profiles.');
+  const { c } = await db.get('SELECT COUNT(*) AS c FROM profiles WHERE user_id = ?', userId);
+  if (c <= 1) throw fail(400, 'Cannot delete the only profile');
+  const current = await db.get('SELECT * FROM profiles WHERE id = ? AND user_id = ?', id, userId);
+  if (!current) throw fail(404, 'Profile not found');
+  if (current.pin && Number(active?.id) !== current.id) throw fail(403, 'Only this profile can delete itself when locked with a PIN. Please switch to this profile first.');
+  if (current.pin && !current.is_kids && await hasKids(userId) && !await lockedAdult(userId, current.id)) {
+    throw fail(400, 'Cannot delete this profile: at least one locked adult profile is required while a Kids profile exists.');
+  }
+  await db.run('DELETE FROM profiles WHERE id = ? AND user_id = ?', current.id, userId);
+}
 
 // ---------------------------------------------------------------- PROFILE SWITCH
 
@@ -141,11 +243,38 @@ async function getProgress(profileId, mediaType, mediaId) {
   return row || null;
 }
 
-async function saveProgress(userId, profileId, body = {}, { allowDefaultHref = false } = {}) {
+// ---------------------------------------------------------------- PRIVATE VIEWING
+// A switch per sign-in and per profile, kept in the server-side session (no schema change). While it is on,
+// history and progress writes from that session are checked and accepted but not stored, so they never reach
+// Continue Watching, statistics or the recommendation rows (which are built from watch_history). It records
+// the account too, so it cannot apply to another account or profile; signing out or in again ends it.
+// Kids profiles cannot use it, so their viewing stays visible to the adults on the account.
+function privateViewingOn(session, userId, profile) {
+  const pv = session?.privateViewing;
+  if (!pv || !userId || !profile?.id || profile.is_kids) return false;
+  return Number(pv.userId) === Number(userId) && Array.isArray(pv.profiles) && pv.profiles.includes(Number(profile.id));
+}
+
+function setPrivateViewing(session, userId, profile, on) {
+  if (!session || !userId || !profile?.id) throw fail(409, 'No active profile');
+  if (on && profile.is_kids) throw fail(403, 'Private viewing is not available on Kids profiles.');
+  const mine = session.privateViewing && Number(session.privateViewing.userId) === Number(userId) ? session.privateViewing.profiles : [];
+  const ids = new Set((Array.isArray(mine) ? mine : []).map(Number));
+  if (on) ids.add(Number(profile.id));
+  else ids.delete(Number(profile.id));
+  if (ids.size) session.privateViewing = { userId: Number(userId), profiles: [...ids] };
+  else delete session.privateViewing;
+  return privateViewingOn(session, userId, profile);
+}
+
+// Returns { stored }: false when private viewing is on (from the session, or `private_viewing: true` sent by an
+// app client that has no web session). The payload is validated either way, so errors stay the same.
+async function saveProgress(userId, profileId, body = {}, { allowDefaultHref = false, privateViewing = false } = {}) {
   const { media_type, media_id, title, season, episode, progress_seconds, duration_seconds } = body;
   const href = safeInternalHref(body.href) || (allowDefaultHref ? defaultHref(media_type, media_id) : null);
   const poster = safeMediaUrl(body.poster_url) || '';
   if (!media_type || !media_id || !title || !href) throw fail(400, 'Missing or invalid media fields');
+  if (privateViewing || body.private_viewing === true) return { stored: false };
   const t = String(title).slice(0, 240);
   const exists = await db.get('SELECT id FROM watch_history WHERE profile_id = ? AND media_type = ? AND media_id = ?', profileId, media_type, String(media_id));
   if (exists) {
@@ -161,10 +290,39 @@ async function saveProgress(userId, profileId, body = {}, { allowDefaultHref = f
       profileId, userId, media_type, String(media_id), t, poster, href, season || null, episode || null, progress_seconds || 0, duration_seconds || 0
     );
   }
+  return { stored: true };
 }
 
 async function removeHistory(profileId, mediaType, mediaId) {
   await db.run('DELETE FROM watch_history WHERE profile_id = ? AND media_type = ? AND media_id = ?', profileId, mediaType, String(mediaId));
+}
+
+const HISTORY_COLS = 'media_type, media_id, title, poster_url, href, season, episode, progress_seconds, duration_seconds, updated_at';
+
+// Takes one title (its href) or everything (no href) off Continue Watching.
+// Returns what was removed, which is what restoreHistory needs to undo it.
+async function clearHistory(profileId, href = null) {
+  const where = `profile_id = ?${href ? ' AND href = ?' : ''}`, args = href ? [profileId, href] : [profileId];
+  const removed = await db.all(`SELECT ${HISTORY_COLS} FROM watch_history WHERE ${where}`, ...args);
+  await db.run(`DELETE FROM watch_history WHERE ${where}`, ...args);
+  return removed;
+}
+
+async function restoreHistory(userId, profileId, list) {
+  const num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+  const items = (Array.isArray(list) ? list : []).slice(0, 500).filter(i =>
+    i && /^[a-z]{1,10}$/.test(i.media_type) && /^[\w-]{1,40}$/.test(i.media_id) && i.title && safeInternalHref(i.href) && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(i.updated_at));
+  await db.transaction(async tx => {
+    for (const i of items) {
+      await tx.run(
+        `INSERT INTO watch_history (profile_id, user_id, ${HISTORY_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(profile_id, media_type, media_id) DO NOTHING`,
+        profileId, userId, i.media_type, String(i.media_id), String(i.title).slice(0, 240), safeMediaUrl(i.poster_url) || '', safeInternalHref(i.href),
+        num(i.season) || null, num(i.episode) || null, num(i.progress_seconds), num(i.duration_seconds), i.updated_at
+      );
+    }
+  });
+  return items.length;
 }
 
 async function unreadNotificationCount(profileId) {
@@ -175,8 +333,9 @@ async function unreadNotificationCount(profileId) {
 
 module.exports = {
   fail, safeInternalHref, safeMediaUrl, defaultHref,
-  listProfiles, getProfile, verifyProfileSwitch,
+  AVATAR_PRESETS, listProfiles, profilesOf, getProfile, createProfile, updateProfile, deleteProfile, verifyProfileSwitch,
   listWatchlist, watchlistStatus, cleanWatchlistItem, addWatchlist, removeWatchlist, toggleWatchlist,
-  listHistory, getProgress, saveProgress, removeHistory,
+  listHistory, getProgress, saveProgress, removeHistory, clearHistory, restoreHistory,
+  privateViewingOn, setPrivateViewing,
   unreadNotificationCount
 };

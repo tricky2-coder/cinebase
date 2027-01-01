@@ -1,0 +1,22 @@
+<%- include('_head') %>
+<main class="b-page l-page" id="lists" data-tab="<%= tab %>">
+  <div class="b-head b-split">
+    <h1 class="sr-only">Discover lists</h1>
+    <nav class="cj-bigtabs" aria-label="Lists"><a href="/watchlist">My List</a><a class="on" href="/lists" aria-current="page">Discover</a></nav>
+    <div class="l-tools">
+      <label class="t-find l-find"><%- icon('search', 17) %><input type="search" id="l-find" value="<%= q %>" maxlength="60" placeholder="Lists, or a title in them" aria-label="Search lists" autocomplete="off"></label>
+      <span class="drop" data-drop>
+        <button type="button" class="pill" aria-haspopup="listbox" aria-expanded="false"><%- icon('sort', 17) %><span data-drop-label><%= sorts[sort] %></span><%- icon('chevron', 15) %></button>
+        <span class="drop-menu" role="listbox" aria-label="Sort" hidden><% Object.entries(sorts).forEach(([k, name]) => { %><button type="button" class="drop-opt" role="option" data-sort="<%= k %>" aria-selected="<%= k === sort %>"><span><%= name %></span><%- icon('check', 16) %></button><% }) %></span>
+      </span>
+      <% if (canCreate) { %><button type="button" class="pill on" id="l-new"><%- icon('plus', 17) %>New list</button><% } %>
+    </div>
+  </div>
+  <div class="row-body l-tabs-wrap">
+    <button type="button" class="arrow l" data-dir="l" aria-label="Earlier categories"><%- icon('left', 20) %></button>
+    <nav class="track l-tabs" aria-label="Categories"><% tabs.forEach(([k, name]) => { %><a href="/lists?tab=<%= k %>" data-tab="<%= k %>"<% if (k === tab && !q) { %> aria-current="true"<% } %>><%= name %></a><% }) %><i class="l-ind" aria-hidden="true"></i></nav>
+    <button type="button" class="arrow r" data-dir="r" aria-label="More categories"><%- icon('right', 20) %></button>
+  </div>
+  <div class="l-grid" id="l-grid" aria-live="polite"><%- include('_list_cards', { cards, tab, q }) %></div>
+</main>
+<%- include('_foot') %>

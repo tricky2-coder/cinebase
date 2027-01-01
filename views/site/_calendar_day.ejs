@@ -1,0 +1,30 @@
+<%
+  const groups = [
+    ['movies', 'Movies', 'film', day.movies, 'In cinemas or released'],
+    ['shows', 'Shows', 'tv', day.shows, 'New episodes'],
+    ['anime', 'Anime', 'hat', day.anime, 'New episodes']
+  ];
+  const label = new Date(`${day.date}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+%>
+<h2 class="cal-date"><%= label %></h2>
+<% groups.forEach(([key, name, ic, items, sub]) => { %>
+<section class="cal-group" data-cal-group="<%= key %>">
+  <h3><%- icon(ic, 18) %><%= name %><small><%= items && items.length ? `${items.length} · ${sub}` : sub %></small></h3>
+  <% if (!items) { %><p class="cal-none">Couldn&rsquo;t load <%= name.toLowerCase() %> for this day. Please try again in a moment.</p>
+  <% } else if (!items.length) { %><p class="cal-none">Nothing scheduled.</p>
+  <% } else { %>
+  <div class="cal-list">
+    <% items.forEach(i => { %>
+    <a class="cal-item" href="<%= i.href %>">
+      <% if (i.poster_url) { %><img src="<%= i.poster_url.replace('/w342/', '/w185/') %>" alt="" width="62" height="93" loading="lazy" decoding="async"><% } else { %><span class="cal-noimg"></span><% } %>
+      <span class="cal-text">
+        <b><%= i.title %></b>
+        <small><%= [i.episode, i.episode_name].filter(Boolean).join(' · ') || i.genre || i.type %></small>
+        <small class="cal-extra"><% if (i.airingAt) { %><span class="cal-time" data-time="<%= i.airingAt %>"></span><% } else if (i.network) { %><%= i.network %><% } %><% if (i.rating) { %><span class="p-star">★ <%= i.rating %></span><% } %></small>
+      </span>
+    </a>
+    <% }) %>
+  </div>
+  <% } %>
+</section>
+<% }) %>

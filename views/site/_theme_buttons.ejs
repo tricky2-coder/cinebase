@@ -1,0 +1,17 @@
+<%# The five themes, as cards (Settings) or as dots (gear menu). The colours match section 1 of cinejoy.css. %>
+<% [
+  ['default', 'Midnight', '#95ff50', '#3a3a42', '#0b0b0e'],
+  ['gold', 'Cinema Gold', '#f5b301', '#a86f00', '#1a1002'],
+  ['ocean', 'Deep Ocean', '#38bdf8', '#0b66b5', '#021222'],
+  ['emerald', 'Forest Night', '#34d399', '#07804f', '#02160e'],
+  ['purple', 'Amethyst', '#b69cff', '#6233c8', '#100628']
+].forEach(([id, name, accent, from, to]) => { %>
+<% if (dots) { %>
+<button type="button" class="theme-dot" data-cj-set-theme="<%= id %>" aria-pressed="false" aria-label="<%= name %>" title="<%= name %>" style="background: linear-gradient(135deg, <%= accent %> 0 50%, <%= from %> 50%)"></button>
+<% } else { %>
+<button type="button" class="theme-card" data-cj-set-theme="<%= id %>" aria-pressed="false">
+  <span class="theme-prev" style="background: linear-gradient(150deg, <%= from %>, <%= to %> 78%)"><i style="background: <%= accent %>"></i><i></i><i></i></span>
+  <b><%= name %></b>
+</button>
+<% } %>
+<% }) %>

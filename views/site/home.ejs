@@ -1,45 +1,36 @@
 <%- include('_head') %>
-<% if (hero.length) { %>
-<section class="hero" id="hero">
-  <% hero.forEach((h, i) => { %>
-  <article class="slide <%= i === 0 ? 'on' : '' %>" style="<%= h.backdrop_url ? `--img:url('${h.backdrop_url}')` : '' %>" data-i="<%= i %>">
-    <div class="slide-bg <%= h.backdrop_url ? '' : 'fb' %>" style="--h:<%= (h.id * 47) % 360 %>"></div>
-    <div class="slide-body">
-      <p class="eyebrow"><%= [h.type, h.genre, h.release_year].filter(Boolean).join(' · ') %></p>
-      <h1><%= h.title %></h1>
-      <p class="chips">
-        <% if (h.rating != null) { %><span class="chip gold">★ <%= h.rating %></span><% } %>
-        <% if (h.language) { %><span class="chip"><%= h.language %></span><% } %>
-        <% if (h.type === 'Series' && h.seasons) { %><span class="chip"><%= h.seasons %> season<%= h.seasons > 1 ? 's' : '' %></span><% } %>
-        <% if (h.type === 'Movie' && h.duration_min) { %><span class="chip"><%= Math.floor(h.duration_min / 60) %>h <%= h.duration_min % 60 %>m</span><% } %>
-      </p>
-      <% if (h.synopsis) { %><p class="lede"><%= h.synopsis %></p><% } %>
-      <div class="cta">
-        <% if (h.plex_rating_key && plexEnabled) { %><a class="sbtn sbtn-play" href="/t/<%= h.id %>/plex" target="_blank" rel="noopener">▶ Play on Plex</a><% } %>
-        <% if (h.trailer_key) { %><button class="sbtn <%= h.plex_rating_key && plexEnabled ? 'sbtn-glass' : 'sbtn-play' %>" data-trailer="<%= h.trailer_key %>">▶ Trailer</button><% } %>
-        <a class="sbtn sbtn-glass" href="<%= h.href %>">More info</a>
-      </div>
-    </div>
-  </article>
-  <% }) %>
-  <% if (hero.length > 1) { %>
-  <div class="dots"><% hero.forEach((h, i) => { %><button class="<%= i === 0 ? 'on' : '' %>" data-i="<%= i %>" aria-label="Show <%= h.title %>"></button><% }) %></div>
-  <% } %>
-</section>
-<% } %>
+<h1 class="sr-only">CineBase</h1>
+<% if (hero.length) { %><%- include('_hero', { slides: hero }) %><% } %>
 
-<div class="rows">
-<% rows.forEach(r => { %>
+<%# data-rows-key goes into /rows addresses, so a cached row of one profile is never shown to another %>
+<main class="rows<%= hero.length ? '' : ' rows-top' %>" data-rows-key="<%= (typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : 0) + (christmas ? 'x' : '') %>">
+  <% const cw = personal.find(r => r.name === 'Continue Watching'); if (cw) { %><%- include('_continue', { r: cw }) %><% } %>
+
+  <% if (providers.length) { %>
   <section class="row">
-    <div class="row-head"><h2><%= r.name %></h2><% if (r.link) { %><a href="<%= r.link %>">See all ›</a><% } %></div>
+    <div class="row-head"><h2>Browse by Provider</h2></div>
     <div class="row-body">
-      <button class="arrow l" data-dir="l" aria-label="Scroll left">‹</button>
-      <div class="track"><% r.items.forEach(c => { %><%- include('_card', { c }) %><% }) %></div>
-      <button class="arrow r" data-dir="r" aria-label="Scroll right">›</button>
+      <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left" disabled><%- icon('left', 26) %></button>
+      <div class="track cj-providers-track" role="group" aria-label="Browse by Provider">
+        <% providers.forEach(p => { %>
+        <a href="<%= p.href || `/movies?provider=${p.id}` %>" class="cj-prov-tile"<% if (p.href === '/anime') { %> data-anime-enter<% } %>>
+          <img class="cj-prov-icon" src="<%= p.logo %>" alt="" width="78" height="78" loading="lazy" decoding="async">
+          <span class="cj-prov-name"><%= p.name %></span>
+        </a>
+        <% }) %>
+      </div>
+      <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
     </div>
   </section>
-<% }) %>
-<% if (!rows.length) { %><p class="empty-s">The catalogue is empty. Add titles from the <a href="/admin">admin panel</a>.</p><% } %>
-</div>
+  <% } %>
+
+  <% if (top10.length >= 3) { %><%- include('_top10', { items: top10, name: 'Top 10 Today', link: '' }) %><% } %>
+
+  <% personal.filter(r => r !== cw).forEach(r => { %><%- include('_row', { r: { ...r, text: true } }) %><% }) %>
+
+  <% rows.forEach(r => { %><% if (r.html === null) { %><%- include('_lazy_row', { key: r.key }) %><% } else { %><%- r.html %><% } %><% }) %>
+  <% if (offline) { %><p class="empty-s">Some titles could not be loaded right now. Please refresh in a moment.</p>
+  <% } else if (!rows.length && !personal.length) { %><p class="empty-s">The catalogue is empty.<% if (user && user.role === 'admin') { %> Add titles from the <a href="/dashboard">admin panel</a>.<% } %></p><% } %>
+</main>
 
 <%- include('_foot') %>

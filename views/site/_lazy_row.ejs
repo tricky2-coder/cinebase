@@ -1,0 +1,5 @@
+<section class="row row-lazy<%= key.startsWith('themes:') ? ' sk-wide' : '' %>" data-row="<%= key %>" aria-busy="true">
+  <div class="row-head"><span class="sk sk-h"></span><span class="sr-only">Loading</span></div>
+  <%# The same height as the row that replaces it: poster, then a title line and a facts line %>
+  <div class="sk-track" aria-hidden="true"><% for (let i = 0; i < 9; i++) { %><span class="sk-c"><span class="sk sk-p"></span><span class="sk sk-t"></span><span class="sk sk-s"></span></span><% } %></div>
+</section>

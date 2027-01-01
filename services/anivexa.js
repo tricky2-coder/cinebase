@@ -1,4 +1,40 @@
 // Anime streaming aggregator: P-Stream (Server 1 iframe), Anivexa-API (Servers 2-11), + optional ANIME_API_URL
+// Uses parallel fan-out with a ~1s grace window + health circuit breaker + quality/language/subtitle ranking.
+
+const health = require('./provider-health');
+const { fanOutWithGrace, mergeRankedResults } = require('./stream-ranker');
+const { languageCode } = require('../public/js/stream-language');
+
+function finalizeSubtitles(rawSubs) {
+  if (!Array.isArray(rawSubs)) return [];
+  const seenUrls = new Set();
+  const items = [];
+  for (const t of rawSubs) {
+    if (!t || !t.url || seenUrls.has(t.url)) continue;
+    seenUrls.add(t.url);
+    const rawLang = String(t.srclang || t.lang || t.label || '').trim();
+    const code = rawLang ? (languageCode(rawLang) || rawLang.toLowerCase()) : '';
+    const label = String(t.label || t.lang || t.srclang || 'English').trim() || 'English';
+    items.push({
+      url: t.url,
+      code,
+      label,
+      lang: label,
+      explicitDefault: Boolean(t.default)
+    });
+  }
+  let defaultIdx = items.findIndex(item => item.explicitDefault);
+  if (defaultIdx < 0) {
+    defaultIdx = items.findIndex(item => /^(en|eng|english)\b/i.test(item.code) || /^(en|eng|english)\b/i.test(item.label));
+  }
+  return items.map((item, i) => ({
+    url: item.url,
+    code: item.code,
+    label: item.label,
+    lang: item.lang,
+    default: i === defaultIdx
+  }));
+}
 
 const DEFAULT_PROVIDERS = [
   { id: 'pstream', label: 'Server 1', local: true },
@@ -14,7 +50,10 @@ const DEFAULT_PROVIDERS = [
   { id: 'reanime', label: 'Server 11' }
 ];
 
-const PUBLIC_PROVIDERS = DEFAULT_PROVIDERS.map(({ id, label }) => ({ id, label }));
+// Servers 2-11 only exist with ANIVEXA_URL. Without it nothing may offer them.
+function available() {
+  return DEFAULT_PROVIDERS.filter(p => p.local || enabled()).map(({ id, label }) => ({ id, label }));
+}
 
 let lastWakeAt = 0;
 
@@ -35,11 +74,13 @@ function wakeUp() {
   fetch(base, { signal: AbortSignal.timeout(5000) }).catch(() => {});
 }
 
-async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep) {
+async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep, signal) {
   const url = `${base}/watch/${encodeURIComponent(prov.id)}/${encodeURIComponent(anilistId)}/${cleanAudio}/${encodeURIComponent(prov.id)}-${encodeURIComponent(ep)}`;
+  const timeoutSig = AbortSignal.timeout(8500);
+  const sig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
   const res = await fetch(url, {
     headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(8500)
+    signal: sig
   });
 
   const text = await res.text();
@@ -82,9 +123,8 @@ async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep) {
       for (const t of s.subtitles) {
         if (t && t.url) {
           collectedSubs.push({
-            url: `/api/anime/proxy?url=${encodeURIComponent(t.url)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}`,
-            lang: t.label || t.lang || t.srclang || 'English',
-            default: Boolean(t.default || /eng/i.test(t.label || t.lang || t.srclang || ''))
+            ...t,
+            url: `/api/anime/proxy?url=${encodeURIComponent(t.url)}${referer ? `&referer=${encodeURIComponent(referer)}` : ''}`
           });
         }
       }
@@ -107,9 +147,8 @@ async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep) {
   for (const t of topSubs) {
     if (t && t.url) {
       collectedSubs.push({
-        url: `/api/anime/proxy?url=${encodeURIComponent(t.url)}${fallbackRef ? `&referer=${encodeURIComponent(fallbackRef)}` : ''}`,
-        lang: t.label || t.lang || t.srclang || 'English',
-        default: Boolean(t.default || /eng/i.test(t.label || t.lang || t.srclang || ''))
+        ...t,
+        url: `/api/anime/proxy?url=${encodeURIComponent(t.url)}${fallbackRef ? `&referer=${encodeURIComponent(fallbackRef)}` : ''}`
       });
     }
   }
@@ -117,18 +156,20 @@ async function fetchProviderWatch(base, prov, anilistId, cleanAudio, ep) {
   return {
     provider: prov.id,
     providerLabel: prov.label,
-    providers: PUBLIC_PROVIDERS,
+    providers: available(),
     audio: cleanAudio,
     sources,
-    subtitles: collectedSubs
+    subtitles: finalizeSubtitles(collectedSubs)
   };
 }
 
-async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio) {
+async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio, signal) {
   const base = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!base) throw new Error('External anime API not configured');
   const endpoint = `${base}/watch/${encodeURIComponent(anilistId)}/${encodeURIComponent(ep)}?audio=${cleanAudio}`;
-  const res = await fetch(endpoint, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(8500) });
+  const timeoutSig = AbortSignal.timeout(8500);
+  const sig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
+  const res = await fetch(endpoint, { headers: { Accept: 'application/json' }, signal: sig });
   if (!res.ok) throw new Error(`External anime API HTTP ${res.status}`);
   const data = await res.json();
   const rawList = Array.isArray(data?.sources) ? data.sources : (Array.isArray(data?.streams) ? data.streams : []);
@@ -144,7 +185,7 @@ async function fetchExternalAnimeApi(baseUrl, anilistId, ep, cleanAudio) {
   return {
     provider: 'auto',
     providerLabel: 'Artplayer (Auto)',
-    providers: PUBLIC_PROVIDERS,
+    providers: available(),
     audio: cleanAudio,
     sources,
     subtitles: []
@@ -172,28 +213,49 @@ async function getWatchSources(anilistId, ep, audio = 'sub', preferredProvider =
       const picked = DEFAULT_PROVIDERS.find(p => p.id === preferredProvider && !p.local);
       if (picked) {
         if (!base) throw new Error('Anime streaming server is not configured (set ANIVEXA_URL).');
-        return fetchProviderWatch(base, picked, anilistId, cleanAudio, ep);
+        const startAt = Date.now();
+        try {
+          const out = await fetchProviderWatch(base, picked, anilistId, cleanAudio, ep);
+          health.recordSuccess(`anivexa:${picked.id}`, Date.now() - startAt);
+          return out;
+        } catch (err) {
+          health.recordFailure(`anivexa:${picked.id}`, err);
+          throw err;
+        }
       }
     }
 
-    // Auto mode (Artplayer): race optional ANIME_API_URL + top Anivexa servers
+    // Auto mode (Artplayer): parallel fan-out with grace window across optional ANIME_API_URL + top Anivexa servers
     const tasks = [];
     const extAnimeUrl = (process.env.ANIME_API_URL || '').trim();
     if (extAnimeUrl) {
-      tasks.push(fetchExternalAnimeApi(extAnimeUrl, anilistId, ep, cleanAudio));
+      tasks.push({
+        id: 'anime-api',
+        run: signal => fetchExternalAnimeApi(extAnimeUrl, anilistId, ep, cleanAudio, signal)
+      });
     }
     if (base) {
-      const anivexaTop = DEFAULT_PROVIDERS.filter(p => !p.local).slice(0, 4);
-      tasks.push(...anivexaTop.map(p => fetchProviderWatch(base, p, anilistId, cleanAudio, ep)));
+      const anivexaTop = DEFAULT_PROVIDERS.filter(p => !p.local).slice(0, 6);
+      tasks.push(...anivexaTop.map(p => ({
+        id: `anivexa:${p.id}`,
+        run: signal => fetchProviderWatch(base, p, anilistId, cleanAudio, ep, signal)
+      })));
     }
     if (!tasks.length) {
       throw new Error('No anime Artplayer server configured (set ANIVEXA_URL or ANIME_API_URL).');
     }
 
     try {
-      return await Promise.any(tasks);
-    } catch (aggErr) {
-      const errors = Array.isArray(aggErr?.errors) ? aggErr.errors.map(e => e.message) : [aggErr?.message || 'All servers failed'];
+      const entries = await fanOutWithGrace(tasks, { graceMs: 1000, overallTimeoutMs: 9500 });
+      const merged = mergeRankedResults(entries, {
+        preferredQuality: meta.preferredQuality || '',
+        audio: cleanAudio,
+        isAnime: true
+      });
+      if (!merged || !merged.sources?.length) throw new Error('No playable anime streams found');
+      return merged;
+    } catch (err) {
+      const errors = Array.isArray(err?.errors) ? err.errors : [err?.message || 'All servers failed'];
       console.error('All anime providers failed:', errors);
       throw new Error('This server is unavailable right now.');
     }
@@ -211,8 +273,9 @@ async function getWatchSources(anilistId, ep, audio = 'sub', preferredProvider =
 }
 
 module.exports = {
-  DEFAULT_PROVIDERS: PUBLIC_PROVIDERS,
+  available,
   enabled,
   wakeUp,
+  finalizeSubtitles,
   getWatchSources
 };

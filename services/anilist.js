@@ -7,6 +7,7 @@ const EPISODE_CHUNK = 100; // long shows get episode tabs 1–100, 101–200, �
 
 const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller'];
 const SORTS = { popular: 'POPULARITY_DESC', trending: 'TRENDING_DESC', rating: 'SCORE_DESC', newest: 'START_DATE_DESC' };
+const SEASONS = ['WINTER', 'SPRING', 'SUMMER', 'FALL'];
 const FORMATS = { TV: 'TV', TV_SHORT: 'TV Short', MOVIE: 'Movie', SPECIAL: 'Special', OVA: 'OVA', ONA: 'ONA', MUSIC: 'Music' };
 
 const cache = new Map();
@@ -73,10 +74,311 @@ async function gql(query, variables) {
 }
 
 const CARD_FIELDS = `id title { romaji english } format episodes seasonYear averageScore status
-  coverImage { large extraLarge } bannerImage genres description(asHtml: false) trailer { id site }`;
+  coverImage { large extraLarge color } bannerImage genres description(asHtml: false) trailer { id site }`;
 
+const HUB_FIELDS = `id title { romaji english native } format episodes duration seasonYear startDate { year } averageScore status
+  coverImage { large extraLarge color } bannerImage genres description(asHtml: false) trailer { id site }
+  nextAiringEpisode { episode airingAt } isAdult`;
+
+// AniList's own main colour for a cover: its image host doesn't let pages read pixels
+const artColor = m => (/^#[0-9a-f]{6}$/i.test(m.coverImage?.color || '') ? m.coverImage.color : null);
 const titleOf = m => m.title.english || m.title.romaji;
 const stripHtml = s => (s || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n').trim();
+
+const SHORT_FORMATS = { TV: 'TV', TV_SHORT: 'TV', MOVIE: 'MOVIE', SPECIAL: 'SPEC', OVA: 'OVA', ONA: 'ONA', MUSIC: 'MUSIC' };
+
+function toHubCard(m) {
+  const trailerKey = m.trailer?.site === 'youtube' && /^[\w-]{11}$/.test(m.trailer.id) ? m.trailer.id : null;
+  const aired = availableEpisodes(m);
+  const en = m.title?.english || m.title?.romaji || 'Untitled';
+  const jp = m.title?.romaji || en;
+  return {
+    id: m.id,
+    anilist_id: m.id,
+    href: `/a/${m.id}`,
+    title: en,
+    title_en: en,
+    title_jp: jp,
+    type: m.format === 'MOVIE' ? 'Anime Movie' : 'Anime',
+    format: m.format || 'TV',
+    format_label: SHORT_FORMATS[m.format] || 'TV',
+    duration: m.duration || (m.format === 'MOVIE' ? null : 24),
+    status: m.status || 'FINISHED',
+    is_airing: m.status === 'RELEASING',
+    is_upcoming: m.status === 'NOT_YET_RELEASED',
+    episodes_aired: aired,
+    episodes_total: m.episodes || (m.format === 'MOVIE' ? 1 : null),
+    next_ep: m.nextAiringEpisode?.episode || null,
+    next_airing_at: m.nextAiringEpisode?.airingAt || null,
+    genre: m.genres?.[0] || '',
+    genres: m.genres || [],
+    release_year: m.seasonYear || m.startDate?.year || '',
+    rating: m.averageScore ? (Math.round(m.averageScore) / 10).toFixed(1) : null,
+    language: 'Japanese',
+    synopsis: stripHtml(m.description) || null,
+    poster_url: m.coverImage?.large || m.coverImage?.extraLarge || null,
+    poster_large: m.coverImage?.extraLarge || null,
+    backdrop_url: m.bannerImage || m.coverImage?.extraLarge || m.coverImage?.large || null,
+    has_banner: Boolean(m.bannerImage),
+    art_color: artColor(m),
+    trailer_key: trailerKey
+  };
+}
+
+// Single batched AniList query for the Re:ANIME-style Anime Hub (minimizes rate-limit usage)
+function hub() {
+  return cached('anime:hub:v1', 2 * HOUR, async () => {
+    const d = await gql(`query {
+      trending: Page(page: 1, perPage: 16) {
+        media(type: ANIME, isAdult: false, format_in: [TV, TV_SHORT, ONA], status_not: NOT_YET_RELEASED, genre_not_in: ["Hentai"], sort: [TRENDING_DESC, POPULARITY_DESC]) {
+          ${HUB_FIELDS}
+        }
+      }
+      airing: Page(page: 1, perPage: 24) {
+        media(type: ANIME, isAdult: false, format_in: [TV, TV_SHORT, ONA], status: RELEASING, genre_not_in: ["Hentai"], sort: [TRENDING_DESC, POPULARITY_DESC]) {
+          ${HUB_FIELDS}
+        }
+      }
+      newest: Page(page: 1, perPage: 24) {
+        media(type: ANIME, isAdult: false, format_in: [TV, TV_SHORT, ONA, OVA, SPECIAL], status_not: NOT_YET_RELEASED, popularity_greater: 1500, genre_not_in: ["Hentai"], sort: [START_DATE_DESC]) {
+          ${HUB_FIELDS}
+        }
+      }
+      upcoming: Page(page: 1, perPage: 24) {
+        media(type: ANIME, isAdult: false, status: NOT_YET_RELEASED, genre_not_in: ["Hentai"], sort: [POPULARITY_DESC]) {
+          ${HUB_FIELDS}
+        }
+      }
+      topPopular: Page(page: 1, perPage: 10) {
+        media(type: ANIME, isAdult: false, format_in: [TV, TV_SHORT, ONA, MOVIE], status_not: NOT_YET_RELEASED, genre_not_in: ["Hentai"], sort: [POPULARITY_DESC]) {
+          ${HUB_FIELDS}
+        }
+      }
+      topRated: Page(page: 1, perPage: 10) {
+        media(type: ANIME, isAdult: false, format_in: [TV, TV_SHORT, ONA, MOVIE], status_not: NOT_YET_RELEASED, popularity_greater: 5000, genre_not_in: ["Hentai"], sort: [SCORE_DESC]) {
+          ${HUB_FIELDS}
+        }
+      }
+      movies: Page(page: 1, perPage: 12) {
+        media(type: ANIME, isAdult: false, format: MOVIE, status_not: NOT_YET_RELEASED, genre_not_in: ["Hentai"], sort: [POPULARITY_DESC]) {
+          ${HUB_FIELDS}
+        }
+      }
+    }`);
+
+    const mapList = p => (p?.media || []).map(toHubCard);
+    const trending = mapList(d.trending);
+    const withBanner = trending.filter(x => x.has_banner);
+    const hero = (withBanner.length >= 5 ? withBanner : trending).slice(0, 10);
+
+    return {
+      hero,
+      latest: mapList(d.airing),
+      newest: mapList(d.newest),
+      upcoming: mapList(d.upcoming),
+      movies: mapList(d.movies),
+      trending: {
+        day: trending.slice(0, 10),
+        week: mapList(d.topPopular),
+        month: mapList(d.topRated)
+      }
+    };
+  });
+}
+
+// Full current calendar week (MON–SUN) airing schedule in 1 batched AniList query
+function weeklySchedule() {
+  const now = new Date();
+  const utcYear = now.getUTCFullYear();
+  const utcMonth = now.getUTCMonth();
+  const utcDate = now.getUTCDate();
+  const utcDow = now.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMon = (utcDow + 6) % 7; // Mon=0..Sun=6
+  const monStartSec = Math.floor(Date.UTC(utcYear, utcMonth, utcDate - diffToMon) / 1000);
+  const todayIdx = diffToMon;
+  const cacheKey = `anime:weekly:${monStartSec}`;
+
+  return cached(cacheKey, 30 * 60 * 1000, async () => {
+    const vars = {};
+    const decl = [];
+    const body = [];
+    for (let i = 0; i < 7; i++) {
+      vars[`s${i}`] = monStartSec + i * 86400;
+      vars[`e${i}`] = monStartSec + (i + 1) * 86400 - 1;
+      decl.push(`$s${i}: Int`, `$e${i}: Int`);
+      body.push(`d${i}: Page(page: 1, perPage: 35) {
+        airingSchedules(airingAt_greater: $s${i}, airingAt_lesser: $e${i}, sort: [TIME]) {
+          airingAt
+          episode
+          media {
+            id
+            title { romaji english }
+            format
+            episodes
+            isAdult
+            popularity
+            averageScore
+            genres
+            description(asHtml: false)
+            coverImage { large extraLarge }
+            bannerImage
+          }
+        }
+      }`);
+    }
+
+    const d = await gql(`query (${decl.join(', ')}) { ${body.join('\n')} }`, vars);
+    const days = Array.from({ length: 7 }, (_, i) => {
+      const startSec = monStartSec + i * 86400;
+      const dt = new Date(startSec * 1000);
+      const dow = dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }).toUpperCase();
+      const dayNum = String(dt.getUTCDate()).padStart(2, '0');
+      const items = (d?.[`d${i}`]?.airingSchedules || [])
+        .filter(x => x.media && !x.media.isAdult && !(x.media.genres || []).includes('Hentai'))
+        .sort((a, b) => a.airingAt - b.airingAt)
+        .map(x => {
+          const m = x.media;
+          const en = m.title?.english || m.title?.romaji || 'Untitled';
+          const jp = m.title?.romaji || en;
+          const syn = stripHtml(m.description);
+          return {
+            id: m.id,
+            href: `/a/${m.id}`,
+            title_en: en,
+            title_jp: jp,
+            format: m.format || 'TV',
+            format_label: SHORT_FORMATS[m.format] || 'TV',
+            episode: x.episode,
+            total_episodes: m.episodes || null,
+            airingAt: x.airingAt,
+            rating: m.averageScore ? (Math.round(m.averageScore) / 10).toFixed(1) : null,
+            genres: (m.genres || []).slice(0, 3),
+            synopsis: syn ? syn.slice(0, 240) : '',
+            poster_url: m.coverImage?.large || m.coverImage?.extraLarge || null,
+            backdrop_url: m.bannerImage || m.coverImage?.extraLarge || null
+          };
+        });
+      return { key: `d${i}`, index: i, dow, dayNum, startSec, isToday: i === todayIdx, items };
+    });
+
+    const heroBackdrop = days.flatMap(dy => dy.items).find(it => it.backdrop_url)?.backdrop_url || null;
+    return { days, todayIndex: todayIdx, heroBackdrop };
+  });
+}
+
+// Episodes airing between two moments (unix seconds), in time order
+function airingBetween(from, to) {
+  return cached(`anime:airing:${from}:${to}`, 30 * 60 * 1000, async () => {
+    const d = await gql(`query ($from: Int, $to: Int) {
+      Page(page: 1, perPage: 50) {
+        airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: [TIME]) {
+          airingAt episode
+          media { id title { romaji english } format episodes isAdult popularity averageScore genres coverImage { large } bannerImage }
+        }
+      }
+    }`, { from: from - 1, to });
+    return (d.Page?.airingSchedules || [])
+      .filter(x => x.media && !x.media.isAdult && !(x.media.genres || []).includes('Hentai'))
+      .map(x => ({
+        id: x.media.id,
+        href: `/a/${x.media.id}`,
+        title: titleOf(x.media) || 'Untitled',
+        airingAt: x.airingAt,
+        episode: `Episode ${x.episode}${x.media.episodes ? ` of ${x.media.episodes}` : ''}`,
+        genre: x.media.genres?.[0] || '',
+        rating: x.media.averageScore ? Math.round(x.media.averageScore) / 10 : null,
+        popularity: x.media.popularity || 0,
+        poster_url: x.media.coverImage?.large || null,
+        backdrop_url: x.media.bannerImage || null
+      }));
+  });
+}
+
+// 5-day rolling airing schedule (kept for compatibility)
+function schedule() {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const utcDayStart = Math.floor(nowSec / 86400) * 86400;
+  const cacheKey = `anime:sched:${utcDayStart}`;
+  return cached(cacheKey, 30 * 60 * 1000, async () => {
+    const offsets = [-1, 0, 1, 2, 3];
+    const vars = {};
+    const decl = [];
+    const body = [];
+    offsets.forEach((off, i) => {
+      vars[`s${i}`] = utcDayStart + off * 86400;
+      vars[`e${i}`] = utcDayStart + (off + 1) * 86400 - 1;
+      decl.push(`$s${i}: Int`, `$e${i}: Int`);
+      body.push(`d${i}: Page(page: 1, perPage: 30) {
+        airingSchedules(airingAt_greater: $s${i}, airingAt_lesser: $e${i}, sort: [TIME]) {
+          airingAt
+          episode
+          media {
+            id
+            title { romaji english }
+            format
+            isAdult
+            popularity
+            genres
+            coverImage { large }
+          }
+        }
+      }`);
+    });
+    const d = await gql(`query (${decl.join(', ')}) { ${body.join('\n')} }`, vars);
+    const days = offsets.map((off, i) => {
+      const startSec = utcDayStart + off * 86400;
+      const dt = new Date(startSec * 1000);
+      const dow = dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }).toUpperCase();
+      const dayNum = String(dt.getUTCDate()).padStart(2, '0');
+      const items = (d?.[`d${i}`]?.airingSchedules || [])
+        .filter(x => x.media && !x.media.isAdult && !(x.media.genres || []).includes('Hentai'))
+        .sort((a, b) => a.airingAt - b.airingAt)
+        .map(x => ({
+          id: x.media.id,
+          href: `/a/${x.media.id}`,
+          title_en: x.media.title?.english || x.media.title?.romaji || 'Untitled',
+          title_jp: x.media.title?.romaji || x.media.title?.english || 'Untitled',
+          format_label: SHORT_FORMATS[x.media.format] || 'TV',
+          episode: x.episode,
+          airingAt: x.airingAt,
+          poster_url: x.media.coverImage?.large || null
+        }));
+      return { key: `d${i}`, offset: off, dow, dayNum, startSec, items };
+    });
+    return { days, defaultIndex: 1 }; // today
+  });
+}
+
+// Re-export enhanced card list for browse/search in Re:ANIME style
+async function browseHub({ sort = 'popular', genre, format, year, season, status, search, page = 1, perPage = 24 } = {}) {
+  const filters = {
+    genre: genre || null,
+    format: format && FORMATS[format] ? format : null,
+    formatIn: !format ? null : (format === 'series' ? ['TV', 'TV_SHORT', 'ONA'] : null),
+    year: year ? Number(year) : null,
+    season: SEASONS.includes(season) ? season : null,
+    search: search || null,
+    status: status && ['RELEASING', 'FINISHED', 'NOT_YET_RELEASED'].includes(status) ? status : null,
+    statusNot: !status ? null : null,
+    minPopularity: sort === 'rating' && !search ? 5000 : null
+  };
+  if (filters.format === 'series') filters.format = null;
+  const used = Object.keys(filters).filter(k => filters[k] != null);
+  const decl = ['$page: Int', '$perPage: Int', '$sort: [MediaSort]', ...used.map(k => `$${k}: ${k === 'status' ? 'MediaStatus' : FILTERS[k][0]}`)].join(', ');
+  const args = ['type: ANIME', 'isAdult: false', 'sort: $sort', 'genre_not_in: ["Hentai"]', ...used.map(k => `${k === 'status' ? 'status' : FILTERS[k][1]}: $${k}`)].join(', ');
+  const vars = { page, perPage, sort: search ? ['SEARCH_MATCH', 'POPULARITY_DESC'] : [SORTS[sort] || SORTS.popular] };
+  for (const k of used) vars[k] = filters[k];
+  return cached(`browsehub:${JSON.stringify(vars)}`, 2 * HOUR, async () => {
+    const d = await gql(`query (${decl}) {
+      Page(page: $page, perPage: $perPage) {
+        pageInfo { total lastPage currentPage }
+        media(${args}) { ${HUB_FIELDS} }
+      }
+    }`, vars);
+    const p = d.Page;
+    return { page: p.pageInfo.currentPage || page, pages: Math.max(1, Math.min(p.pageInfo.lastPage || 1, 500)), total: p.pageInfo.total || 0, items: (p.media || []).map(toHubCard) };
+  });
+}
 
 // AniList media -> the card shape used by views/site/_card.ejs
 function toCard(m) {
@@ -93,7 +395,9 @@ function toCard(m) {
     language: 'Japanese',
     synopsis: stripHtml(m.description) || null,
     poster_url: m.coverImage?.large || null,
+    poster_large: m.coverImage?.extraLarge || null, // its name can differ, so it can't be made up from poster_url
     backdrop_url: m.bannerImage || m.coverImage?.extraLarge || null,
+    art_color: artColor(m),
     trailer_key: trailerKey
   };
 }
@@ -105,6 +409,7 @@ const FILTERS = {
   format: ['MediaFormat', 'format'],
   formatIn: ['[MediaFormat]', 'format_in'],
   year: ['Int', 'seasonYear'],
+  season: ['MediaSeason', 'season'],
   search: ['String', 'search'],
   statusNot: ['MediaStatus', 'status_not'],
   minPopularity: ['Int', 'popularity_greater']
@@ -141,9 +446,11 @@ const media = id => cached(`media:${id}`, 6 * HOUR, async () => (await gql(`quer
   Media(id: $id, type: ANIME) {
     ${CARD_FIELDS}
     title { romaji english native } status duration season
+    startDate { year month day } endDate { year month day }
     studios(isMain: true) { nodes { name } }
-    nextAiringEpisode { episode }
+    nextAiringEpisode { episode airingAt }
     streamingEpisodes { title thumbnail }
+    staff(sort: [RELEVANCE], perPage: 10) { edges { role node { id name { full } image { large } } } }
     characters(sort: [ROLE, RELEVANCE], perPage: 12) {
       edges { role node { name { full } image { large } } voiceActors(language: JAPANESE) { id name { full } } }
     }
@@ -196,6 +503,31 @@ async function titlePage(id) {
     const [, num, name] = e.title.match(/Episode\s+(\d+)\s*-\s*(.*)/i) || [];
     if (num) named.set(Number(num), { name: name.trim(), still: e.thumbnail });
   }
+  const day = d => (d?.year && d.month && d.day ? [d.year, String(d.month).padStart(2, '0'), String(d.day).padStart(2, '0')].join('-') : null);
+  const facts = {
+    genres: (m.genres || []).map(g => ({ name: g, href: `/anime/browse?genre=${encodeURIComponent(g)}` })),
+    certificate: '',
+    status: { FINISHED: 'Finished', RELEASING: 'Airing', NOT_YET_RELEASED: 'Not yet released', CANCELLED: 'Cancelled', HIATUS: 'On hiatus' }[m.status] || '',
+    from: day(m.startDate), to: isMovie ? null : day(m.endDate), running: m.status === 'RELEASING',
+    episodes: isMovie ? null : m.episodes || count,
+    // AniList knows the exact moment (unix seconds) the next episode airs
+    next: !isMovie && m.nextAiringEpisode?.episode && m.nextAiringEpisode.airingAt
+      ? { e: m.nextAiringEpisode.episode, at: m.nextAiringEpisode.airingAt, date: new Date(m.nextAiringEpisode.airingAt * 1000).toISOString().slice(0, 10) } : null,
+    networks: [],
+    videos: item.trailer_key ? [{ key: item.trailer_key, name: 'Trailer', type: 'Trailer' }] : []
+  };
+  // Staff, one card per person: director, series composition, music, character design …
+  const crew = new Map();
+  for (const e of m.staff?.edges || []) {
+    if (!e?.node?.id || !e.role) continue;
+    const role = e.role.replace(/\s*\(.*\)\s*$/, '').trim(); // "Key Animation (ep 3)" -> "Key Animation"
+    const photo = e.node.image?.large && !/\/default\.jpg$/.test(e.node.image.large) ? e.node.image.large : null;
+    const cur = crew.get(e.node.id) || { vaId: e.node.id, name: e.node.name?.full || '', jobs: [], photo };
+    if (role && !cur.jobs.includes(role)) cur.jobs.push(role);
+    crew.set(e.node.id, cur);
+  }
+  const LEAD = [/^director$/i, /composition/i, /^original (creator|story|work)/i, /character design/i, /^music/i, /script|screenplay/i];
+  const rankOf = p => Math.min(...p.jobs.map(j => { const i = LEAD.findIndex(r => r.test(j)); return i < 0 ? LEAD.length : i; }));
   const firstChunkCount = Math.min(effectiveCount, EPISODE_CHUNK);
   const initialEpisodes = isMovie ? null : Array.from({ length: firstChunkCount }, (_, i) => {
     const n = i + 1;
@@ -204,6 +536,7 @@ async function titlePage(id) {
 
   return {
     item,
+    facts,
     seasons,
     initialEpisodes,
     cast: (m.characters?.edges || []).map(e => ({
@@ -212,6 +545,7 @@ async function titlePage(id) {
       character: e.voiceActors?.[0]?.name.full ? `CV: ${e.voiceActors[0].name.full}` : (e.role === 'MAIN' ? 'Main' : ''),
       photo: e.node.image?.large || null
     })),
+    crew: [...crew.values()].filter(p => p.name && p.jobs.length).sort((a, b) => rankOf(a) - rankOf(b)).slice(0, 10).map(p => ({ ...p, job: p.jobs.join(', ') })),
     related: (m.relations?.edges || [])
       .filter(e => e.node.type === 'ANIME' && RELATION_LABELS[e.relationType])
       .map(e => ({ ...toCard(e.node), type: RELATION_LABELS[e.relationType] })),
@@ -238,17 +572,48 @@ async function episodes(id, chunk) {
   });
 }
 
-async function trailer(id) {
-  const m = await media(id);
-  return m?.trailer?.site === 'youtube' && /^[\w-]{11}$/.test(m.trailer.id) ? m.trailer.id : null;
-}
-
 // Best AniList match for a TMDB title (used to link TMDB anime pages to the anime player)
 const match = (title, year) => cached(`match:${title}:${year}`, 24 * HOUR, async () => {
   const d = await gql(`query ($search: String) { Page(perPage: 5) { media(type: ANIME, search: $search, isAdult: false, sort: [SEARCH_MATCH]) { id seasonYear format } } }`, { search: title });
   const hits = d.Page.media;
   return (hits.find(h => year && h.seasonYear === Number(year)) || hits[0])?.id || null;
 });
+
+// Voice actors and staff, as search shows them. Their pages are /person/anime/:id.
+const STAFF_FIELDS = `id name { full } image { large } primaryOccupations
+  staffMedia(perPage: 2, sort: [POPULARITY_DESC], type: ANIME) { nodes { title { english romaji } } }
+  characterMedia(perPage: 2, sort: [POPULARITY_DESC]) { nodes { title { english romaji } } }`;
+const toPerson = s => ({
+  id: s.id,
+  name: s.name.full,
+  href: `/person/anime/${s.id}`,
+  role: s.primaryOccupations?.[0] || 'Anime staff',
+  known: [...(s.characterMedia?.nodes || []), ...(s.staffMedia?.nodes || [])].map(n => n.title?.english || n.title?.romaji).filter(Boolean)
+    .filter((t, i, all) => all.indexOf(t) === i).slice(0, 2),
+  photo: s.image?.large && !/\/default\.jpg$/.test(s.image.large) ? s.image.large : null,
+  source: 'AniList'
+});
+// Search: one page of anime (the same titles list() finds) and, on the first page, people with that name.
+// One request for both: AniList allows only a few dozen a minute.
+function find(search, { page = 1, perPage = 20 } = {}) {
+  const withPeople = page === 1;
+  const vars = { search, page, perPage, sort: ['SEARCH_MATCH', 'POPULARITY_DESC'] };
+  return cached(`find:${JSON.stringify(vars)}`, 3 * HOUR, async () => {
+    const d = await gql(`query ($search: String, $page: Int, $perPage: Int, $sort: [MediaSort]) {
+      Page(page: $page, perPage: $perPage) {
+        pageInfo { total lastPage currentPage }
+        media(type: ANIME, isAdult: false, sort: $sort, genre_not_in: ["Hentai"], search: $search, status_not: NOT_YET_RELEASED) { ${CARD_FIELDS} }
+      }
+      ${withPeople ? `people: Page(perPage: 6) { staff(search: $search, sort: [SEARCH_MATCH, FAVOURITES_DESC]) { ${STAFF_FIELDS} } }` : ''}
+    }`, vars);
+    const p = d.Page;
+    return {
+      page: p.pageInfo.currentPage || page, pages: Math.max(1, Math.min(p.pageInfo.lastPage || 1, 500)), total: p.pageInfo.total || 0,
+      items: (p.media || []).map(toCard),
+      people: (d.people?.staff || []).filter(s => s.name?.full).map(toPerson)
+    };
+  });
+}
 
 // Full anime Voice Actor / Staff detail page mapped into person.ejs shape
 async function staffPage(id) {
@@ -501,4 +866,4 @@ async function staffPage(id) {
   };
 }
 
-module.exports = { GENRES, SORTS, list, titlePage, staffPage, episodes, trailer, match, toCard };
+module.exports = { GENRES, SORTS, SEASONS, list, hub, schedule, weeklySchedule, airingBetween, browseHub, titlePage, staffPage, episodes, match, toCard, toHubCard, find };

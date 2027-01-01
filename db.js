@@ -115,7 +115,17 @@ const db = TURSO_URL ? tursoBackend() : localBackend();
 // schema steps and seeds must tolerate another instance having just done the same.
 const ignoreRace = re => e => { if (!re.test(e.message)) throw e; };
 
+// Bump when anything in init() changes. A database that is already at this version skips the ~25
+// round trips below, which is most of a serverless cold start.
+const SCHEMA_VERSION = `2026-12-22-party:${process.env.ADMIN_USERNAME || 'admin'}`;
+
 async function init() {
+  const at = await db.get("SELECT value FROM app_settings WHERE key = 'schema_version'").catch(e => {
+    if (/no such table/i.test(e.message)) return null; // first run
+    throw e;
+  });
+  if (at?.value === SCHEMA_VERSION) return;
+
   await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -144,6 +154,11 @@ async function init() {
       synopsis     TEXT,
       created_at   TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key   TEXT PRIMARY KEY,
+      value TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -302,6 +317,71 @@ async function init() {
   }
   await db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_titles_plex ON titles(plex_rating_key) WHERE plex_rating_key IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS lists (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      profile_id  INTEGER NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name        TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      is_public   INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS list_items (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      list_id    INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+      media_type TEXT NOT NULL,
+      media_id   TEXT NOT NULL,
+      title      TEXT NOT NULL,
+      poster_url TEXT,
+      href       TEXT NOT NULL,
+      year       TEXT,
+      rating     REAL,
+      position   INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(list_id, media_type, media_id)
+    );
+    -- Watch parties (services/party.js). Times are milliseconds; "at" is empty while waiting for players to load
+    CREATE TABLE IF NOT EXISTS parties (
+      code    TEXT PRIMARY KEY,
+      path    TEXT NOT NULL,
+      host_id INTEGER NOT NULL,
+      host    TEXT NOT NULL,
+      season  INTEGER NOT NULL DEFAULT 0,
+      episode INTEGER NOT NULL DEFAULT 0,
+      pos     REAL NOT NULL DEFAULT 0,
+      playing INTEGER NOT NULL DEFAULT 1,
+      at      INTEGER,
+      rev     INTEGER NOT NULL DEFAULT 1,
+      act     TEXT NOT NULL DEFAULT '',
+      by_id   TEXT NOT NULL DEFAULT '',
+      by_name TEXT NOT NULL DEFAULT '',
+      changed INTEGER NOT NULL,
+      used    INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS party_members (
+      code       TEXT NOT NULL,
+      id         TEXT NOT NULL,
+      profile_id INTEGER NOT NULL,
+      name       TEXT NOT NULL,
+      avatar     TEXT NOT NULL DEFAULT '',
+      follow     INTEGER NOT NULL DEFAULT 0,
+      ready      INTEGER NOT NULL DEFAULT -1,
+      joined     INTEGER NOT NULL,
+      seen       INTEGER NOT NULL,
+      PRIMARY KEY (code, id)
+    );
+    -- What the ready-made lists held when they were last put together (services/lists.js)
+    CREATE TABLE IF NOT EXISTS ready_lists (
+      slug       TEXT PRIMARY KEY,
+      count      INTEGER NOT NULL,
+      posters    TEXT NOT NULL,
+      titles     TEXT NOT NULL,
+      items      TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_lists_profile ON lists(profile_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_lists_public ON lists(is_public, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_list_items_list ON list_items(list_id, position);
     CREATE INDEX IF NOT EXISTS idx_titles_genre ON titles(genre);
     CREATE INDEX IF NOT EXISTS idx_titles_type ON titles(type);
     CREATE INDEX IF NOT EXISTS idx_titles_rating ON titles(rating);
@@ -376,6 +456,9 @@ async function init() {
         .catch(ignoreRace(/UNIQUE constraint/i));
     }
   }
+
+  await db.run(`INSERT INTO app_settings (key, value) VALUES ('schema_version', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value`, SCHEMA_VERSION);
 }
 
 let readyPromise = null;

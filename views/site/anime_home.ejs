@@ -1,0 +1,64 @@
+<%- include('_head') %>
+<h1 class="sr-only">Anime</h1>
+<% const heroItems = hub.hero || []; %>
+<% if (heroItems.length) { %><%- include('_hero', { slides: heroItems }) %><% } %>
+
+<main class="rows an-rows<%= heroItems.length ? '' : ' rows-top' %>">
+  <%- include('_anime_subnav') %>
+
+  <% if ((hub.trending?.day || []).length) { %><%- include('_top10', { items: hub.trending.day, name: 'Top 10 in Anime Today', link: '/anime/browse?sort=trending' }) %><% } %>
+
+  <!-- Airing today, linking to the full anime calendar -->
+  <% if ((todaySchedule || []).length) { %>
+  <section class="row">
+    <div class="row-head">
+      <h2><a class="cj-row-link" href="/anime/schedule">Airing Today<%- icon('right', 20) %></a></h2>
+      <a href="/anime/schedule" class="cj-see-all">Anime calendar</a>
+    </div>
+    <div class="row-body">
+      <button type="button" class="arrow l" data-dir="l" aria-label="Scroll left"><%- icon('left', 26) %></button>
+      <div class="track an-today-track">
+        <% todaySchedule.forEach(ep => { %>
+        <a class="an-today-card" href="<%= ep.href %>" data-today-airing="<%= ep.airingAt %>">
+          <div class="an-today-thumb">
+            <% if (ep.backdrop_url || ep.poster_url) { %><img src="<%= ep.backdrop_url || ep.poster_url %>" alt="" loading="lazy" decoding="async"><% } %>
+            <span class="an-today-badge" data-today-badge>EP <%= ep.episode %></span>
+            <span class="an-today-time" data-local-time="<%= ep.airingAt %>">--:--</span>
+          </div>
+          <div class="p-meta">
+            <b data-an-title data-en="<%= ep.title_en %>" data-jp="<%= ep.title_jp %>"><%= ep.title_en %></b>
+            <small>Episode <%= ep.episode %><%= ep.total_episodes ? ` of ${ep.total_episodes}` : '' %></small>
+          </div>
+        </a>
+        <% }) %>
+      </div>
+      <button type="button" class="arrow r" data-dir="r" aria-label="Scroll right"><%- icon('right', 26) %></button>
+    </div>
+  </section>
+  <% } %>
+
+  <%
+    [
+      { name: 'Currently Airing', link: '/anime/browse?status=RELEASING', items: hub.latest || [] },
+      { name: 'New Releases', link: '/anime/browse?sort=newest', items: hub.newest || [] },
+      { name: 'Anime Movies', link: '/anime/browse?format=MOVIE', items: hub.movies || [] },
+      { name: 'Most Popular', link: '/anime/browse?sort=popular', items: hub.trending?.week || [] },
+      { name: 'Top Rated All-Time', link: '/anime/browse?sort=rating', items: hub.trending?.month || [] },
+      { name: 'Upcoming Anime', link: '/anime/browse?status=NOT_YET_RELEASED', items: hub.upcoming || [] }
+    ].filter(r => r.items.length).forEach(r => {
+      const items = r.items.map(c => ({ ...c, type: c.format === 'MOVIE' ? 'Movie' : c.format_label || 'Anime' }));
+  %><%- include('_row', { r: { ...r, items, text: true } }) %><% }) %>
+
+  <section class="row an-genres-row">
+    <div class="row-head">
+      <h2>Browse by Genre</h2>
+      <a href="/anime/browse" class="cj-see-all">All anime</a>
+    </div>
+    <div class="an-genres-list">
+      <% (genres || []).forEach(g => { %><a href="/anime/browse?genre=<%= encodeURIComponent(g) %>" class="cat-chip"><%= g %></a><% }) %>
+    </div>
+  </section>
+</main>
+
+<script src="/js/anime.js?v=<%= v %>" defer></script>
+<%- include('_foot') %>

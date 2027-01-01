@@ -52,26 +52,54 @@ async function verify() {
     if (r.status !== 200) throw new Error('Status ' + r.status);
   });
 
-  await check('GET /browse returns 200', async () => {
-    const r = await fetch(base + '/browse', { headers: authHeaders });
-    if (r.status !== 200) throw new Error('Status ' + r.status);
+  for (const path of ['/movies', '/series', '/calendar', '/search', '/settings', '/lists', '/anime', '/anime/browse', '/anime/schedule']) {
+    await check(`GET ${path} returns 200`, async () => {
+      const r = await fetch(base + path, { headers: authHeaders });
+      if (r.status !== 200) throw new Error('Status ' + r.status);
+    });
+  }
+
+  await check('GET /browse (removed page) redirects to /movies', async () => {
+    const r = await fetch(base + '/browse', { headers: authHeaders, redirect: 'manual' });
+    if (r.status !== 301 || r.headers.get('location') !== '/movies') throw new Error(`${r.status} ${r.headers.get('location')}`);
   });
 
-  await check('GET /t/1 (movie detail) returns 200 with no sandbox', async () => {
-    const r = await fetch(base + '/t/1', { headers: authHeaders });
+  await check('POST /api/admin/christmas rejects a bad value', async () => {
+    const r = await fetch(base + '/api/admin/christmas', { method: 'POST', headers: authHeaders, body: JSON.stringify({ enabled: 'yes' }) });
+    if (r.status !== 400) throw new Error('Status ' + r.status);
+  });
+
+  // Title pages show information only; the player has its own page
+  for (const id of [1, 2]) {
+    await check(`GET /t/${id} (title page) links to the player`, async () => {
+      const r = await fetch(`${base}/t/${id}`, { headers: authHeaders });
+      if (r.status !== 200) throw new Error('Status ' + r.status);
+      const html = await r.text();
+      if (html.includes('id="player"')) throw new Error('Player is on the title page');
+      if (!html.includes(`/watch/t/${id}`)) throw new Error('No link to the player');
+    });
+  }
+
+  await check('GET /watch/t/1 (film) has the player and no sandbox', async () => {
+    const r = await fetch(base + '/watch/t/1', { headers: authHeaders });
     if (r.status !== 200) throw new Error('Status ' + r.status);
     const html = await r.text();
     if (!html.includes('id="player"')) throw new Error('Player element missing');
-    if (!html.includes('ep-fs-btn')) throw new Error('ep-fs-btn missing');
+    if (!html.includes('p-fullscreen')) throw new Error('Full screen button missing');
     if (html.includes('sandbox=')) throw new Error('Unexpected sandbox attribute found');
   });
 
-  await check('GET /t/2 (series detail) returns 200 with episode controls', async () => {
-    const r = await fetch(base + '/t/2', { headers: authHeaders });
+  await check('GET /watch/t/2 (series) has episode controls', async () => {
+    const r = await fetch(base + '/watch/t/2', { headers: authHeaders });
     if (r.status !== 200) throw new Error('Status ' + r.status);
     const html = await r.text();
     if (!html.includes('id="player"')) throw new Error('Player element missing');
     if (!html.includes('p-quick-nav')) throw new Error('Quick nav missing');
+  });
+
+  await check('GET /watch/t/99999999 (unknown title) is not found', async () => {
+    const r = await fetch(base + '/watch/t/99999999', { headers: authHeaders, redirect: 'manual' });
+    if (r.status === 200) throw new Error('Status 200');
   });
 
   // 4. API Endpoints
@@ -82,6 +110,37 @@ async function verify() {
     const data = await r.json();
     if (!Array.isArray(data.profiles) || !data.profiles.length) throw new Error('No profiles array');
     profiles = data.profiles;
+  });
+
+  // Two viewers in one watch party: a pause by one reaches the other, and the invite link leads to the player
+  let party = '';
+  const sync = async body => {
+    const r = await fetch(`${base}/api/party/${party}/sync`, { method: 'POST', headers: authHeaders, body: JSON.stringify({ follow: true, ...body }) });
+    return { status: r.status, ...(await r.json()) };
+  };
+  await check('POST /api/party starts a watch party and its link opens the player', async () => {
+    const r = await fetch(base + '/api/party', { method: 'POST', headers: authHeaders, body: JSON.stringify({ path: '/t/2', s: 1, e: 2, pos: 60, playing: true }) });
+    party = (await r.json()).code;
+    if (!party) throw new Error('Status ' + r.status);
+    const to = (await fetch(`${base}/party/${party}`, { headers: authHeaders, redirect: 'manual' })).headers.get('location');
+    if (!to?.startsWith(`/watch/t/2/1/2?party=${party}`)) throw new Error('Leads to ' + to);
+  });
+
+  await check('POST /api/party/:code/sync keeps two viewers together', async () => {
+    await sync({ id: 'viewer-one' });
+    await sync({ id: 'viewer-two' });
+    await sync({ id: 'viewer-one', ready: 1 });
+    const started = await sync({ id: 'viewer-two', ready: 1 });
+    if (started.waiting || !started.playing || started.people.length !== 2) throw new Error('Did not start together');
+    await sync({ id: 'viewer-two', act: { type: 'pause', s: 1, e: 2, pos: 75, playing: false } });
+    const seen = await sync({ id: 'viewer-one', ready: 1 });
+    if (seen.playing || seen.pos !== 75 || seen.act !== 'pause') throw new Error('The pause did not arrive');
+  });
+
+  await check('DELETE /api/party/:code ends it for everyone', async () => {
+    await fetch(`${base}/api/party/${party}`, { method: 'DELETE', headers: authHeaders });
+    const { status } = await sync({ id: 'viewer-one' });
+    if (status !== 404) throw new Error('Status ' + status);
   });
 
   await check('POST /api/history logs progress', async () => {

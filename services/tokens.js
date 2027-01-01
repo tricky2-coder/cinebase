@@ -3,11 +3,14 @@
 //
 // Access token:  "v1.<base64url JSON payload>.<base64url HMAC-SHA256>"
 //                payload { uid, pid, role, isKids, tid, exp }  (exp in epoch seconds, 15 min)
+// Stream ticket: "s1.<payload>.<HMAC>"  — goes into video addresses: AVPlayer, AirPlay and picture in picture load
+//                playlists and segments themselves and can't send an Authorization header. Good for the proxy only.
 // Refresh token: "<api_tokens.id>.<32 random bytes base64url>"  — only its sha256 is stored.
 const crypto = require('crypto');
 const db = require('../db');
 
 const ACCESS_TTL_SEC = 15 * 60;
+const TICKET_TTL_SEC = 6 * 60 * 60;
 const REFRESH_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const DEVICE_CODE_TTL_MS = 10 * 60 * 1000;
 const POLL_INTERVAL_SEC = 5;
@@ -51,6 +54,20 @@ function verifyAccessToken(token) {
   if (!payload || typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return null;
   if (!Number.isInteger(payload.uid) || !Number.isInteger(payload.tid)) return null;
   return payload;
+}
+
+function signStreamTicket(userId) {
+  const body = `s1.${b64url(JSON.stringify({ uid: userId, exp: Math.floor(Date.now() / 1000) + TICKET_TTL_SEC }))}`;
+  return `${body}.${b64url(hmac(body))}`;
+}
+// Returns the user id, or null
+function verifyStreamTicket(ticket) {
+  const parts = typeof ticket === 'string' ? ticket.split('.') : [];
+  if (parts.length !== 3 || parts[0] !== 's1' || !safeEqual(parts[2], b64url(hmac(`s1.${parts[1]}`)))) return null;
+  try {
+    const p = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    return Number.isInteger(p.uid) && p.exp * 1000 > Date.now() ? p.uid : null;
+  } catch { return null; }
 }
 
 // ---------------------------------------------------------------- REFRESH TOKENS / SESSIONS
@@ -197,7 +214,7 @@ async function pollDeviceCode(deviceCode) {
 
 module.exports = {
   ACCESS_TTL_SEC, POLL_INTERVAL_SEC,
-  signAccessToken, verifyAccessToken,
+  signAccessToken, verifyAccessToken, signStreamTicket, verifyStreamTicket,
   createTokenSession, rotateRefreshToken, revokeByRefreshToken, revokeAllForUser, revokeTokenSession, setTokenProfile, getTokenSession,
   normalizeUserCode, formatUserCode, createDeviceCode, findPendingUserCode, decideUserCode, pollDeviceCode
 };

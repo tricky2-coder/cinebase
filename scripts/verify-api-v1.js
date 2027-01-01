@@ -315,6 +315,97 @@ async function verify() {
     assert(Array.isArray(r.json.playerOptions) && r.json.playerOptions.length > 0, 'no playerOptions');
   });
 
+  // ---------------------------------------------------------- the apps' screens
+  const get = async (path, need) => {
+    const r = await api(`/api/v1${path}`, { cookie });
+    assert(r.status === 200, `${path} -> ${r.status} ${r.text.slice(0, 120)}`);
+    for (const k of need) assert(r.json[k] !== undefined, `${path}: no "${k}"`);
+    return r.json;
+  };
+  await Promise.all([
+    check('Home feed: slides, Top 10, own rows and rows in order', async () => {
+      const f = await get('/feed', ['christmas', 'hero', 'top10', 'providers', 'continueWatching', 'myList', 'rows']);
+      assert(f.hero.length && f.hero.every(x => x.href && x.title), 'slides need a title and an address');
+      assert(f.rows.length && f.rows.every(r => r.key && (r.items === null || r.items.length || r.tiles)), 'rows');
+      const late = f.rows.filter(r => r.items === null).slice(0, 3).map(r => r.key);
+      const { rows } = await get(`/rows?keys=${['picks', ...late].join(',')},nope`, ['rows']);
+      assert(rows.nope === null, 'an unknown key gives null');
+      assert(late.every(k => k in rows), 'late rows arrive when asked for');
+    }),
+    check('Movies and Shows: titles and filters', async () => {
+      for (const m of ['movie', 'tv']) {
+        const [b, f] = await Promise.all([get(`/browse/${m}?sort=rating`, ['title', 'items', 'page', 'pages', 'total']), get(`/browse/${m}/filters`, ['sorts', 'genres', 'providers', 'minYear', 'maxYear'])]);
+        assert(b.items.every(x => x.href), 'address'); assert(Array.isArray(f.genres), 'genres');
+      }
+      assert((await api('/api/v1/browse/books', { cookie })).status === 404, 'unknown kind');
+    }),
+    check('Search, surprise, calendar and art', async () => {
+      const f = await get('/find?q=Inception', ['items', 'anime', 'local', 'page', 'pages']);
+      assert([...f.items, ...f.local].some(x => /inception/i.test(x.title)), 'Inception not found');
+      const today = new Date().toISOString().slice(0, 10);
+      await get(`/calendar/${today}?tz=330`, ['date', 'movies', 'shows', 'anime']);
+      assert((await api('/api/v1/calendar/2026-02-31', { cookie })).status === 404, 'a day that does not exist');
+      await get('/art/local/1', ['image']);
+    }),
+    check('Anime: hub, schedule, catalogue (needs AniList reachable)', async () => {
+      const r = await api('/api/v1/anime/home', { cookie });
+      if (r.status === 502 || r.status === 503) return console.log('  (skipped: AniList unreachable)');
+      assert(r.status === 200 && r.json.hero.length && r.json.rows.length, `hub ${r.status}`);
+      assert((await get('/anime/schedule', ['days', 'todayIndex'])).days.length === 7, 'seven days');
+      await get('/anime/browse?genre=Action', ['title', 'items', 'pages']);
+    }),
+    check('Title: facts, state for this profile', async () => {
+      const t = await get('/title/local/1', ['href', 'mediaType', 'item', 'facts', 'cast', 'similar', 'playerOptions']);
+      assert(t.href === '/t/1', t.href);
+      await get('/title/local/1/state', ['progress', 'saved']);
+    }),
+    check('Skip markers never fail a player', async () => { assert(Array.isArray((await get('/skip?type=movie&tmdbId=27205', ['markers'])).markers), 'markers'); }),
+    check('Lists: make, fill, open, copy, delete', async () => {
+      const idx = await get('/lists/index', ['cards', 'tabs', 'sorts']);
+      assert(idx.tabs.length > 2, 'tabs');
+      const item = { media_type: 'movie', media_id: '27205', title: 'Inception', href: '/m/27205' };
+      const made = await api('/api/v1/lists', { method: 'POST', cookie, body: { name: 'verify-api', item } });
+      assert(made.status === 200 && made.json.id, `make ${made.status} ${made.text.slice(0, 100)}`);
+      const l = await get(`/lists/${made.json.id}`, ['list', 'items', 'own']);
+      assert(l.own && l.items.length === 1 && l.items[0].href === '/m/27205', 'list content');
+      assert((await get('/lists?type=movie&id=27205', ['lists'])).lists.some(x => x.id === made.json.id && x.has), 'the list should say it has the title');
+      assert((await api(`/api/v1/lists/${made.json.id}`, { method: 'DELETE', cookie })).status === 200, 'delete');
+      assert((await api(`/api/v1/lists/${made.json.id}`, { cookie })).status === 404, 'gone');
+    }),
+    check('Watch party: start, look, check in, end', async () => {
+      const made = await api('/api/v1/party', { method: 'POST', cookie, body: { path: '/m/27205', s: 0, e: 0, pos: 5, playing: true } });
+      assert(made.status === 200 && made.json.code, `start ${made.status}`);
+      const p = `/party/${made.json.code}`;
+      assert((await get(p, ['path', 'host', 'people'])).path === '/m/27205', 'path');
+      const s = await api(`/api/v1${p}/sync`, { method: 'POST', cookie, body: { id: 'verify-api-1', follow: true, ready: 0 } });
+      assert(s.status === 200 && s.json.people.length === 1 && s.json.mine, `check in ${s.status} ${s.text.slice(0, 100)}`);
+      assert((await api(`/api/v1${p}`, { method: 'DELETE', cookie })).status === 200, 'end');
+      assert((await api(`/api/v1${p}`, { cookie })).status === 404, 'ended');
+    }),
+    check('Profiles: make, rename, delete', async () => {
+      const cookie = await webLogin(); // its own session: this one changes profile while the other checks run
+      const made = await api('/api/v1/profiles', { method: 'POST', cookie, body: { name: 'verify-api', avatar: 'https://example.com/x.png' } });
+      if (made.status === 400 && /Maximum/.test(made.json?.error)) return console.log('  (skipped: this account has 6 profiles)');
+      assert(made.status === 201 && made.json.id && made.json.avatar.startsWith('/profiles/avatars/'), `make ${made.status} ${made.text.slice(0, 100)}`);
+      const up = await api(`/api/v1/profiles/${made.json.id}`, { method: 'PUT', cookie, body: { name: 'verify-api 2', pin: '1234' } });
+      assert(up.status === 200 && up.json.name === 'verify-api 2' && up.json.has_pin, `rename ${up.status}`);
+      const del = () => api(`/api/v1/profiles/${made.json.id}`, { method: 'DELETE', cookie });
+      assert((await del()).status === 403, 'a locked profile can only be deleted from itself');
+      assert((await api(`/api/v1/profiles/${made.json.id}/switch`, { method: 'POST', cookie, body: { pin: '1234' } })).status === 200, 'switch');
+      assert((await del()).status === 200, 'delete');
+    }),
+    check('Continue Watching: clear one title and undo', async () => {
+      const b = { media_type: 'movie', media_id: '27206', title: 'verify-api', href: '/m/27206', progress_seconds: 60, duration_seconds: 600 };
+      assert((await api('/api/v1/history', { method: 'POST', cookie, body: b })).status === 200, 'save');
+      const cut = await api('/api/v1/history?href=/m/27206', { method: 'DELETE', cookie });
+      assert(cut.json?.removed?.length === 1, `removed ${cut.text.slice(0, 100)}`);
+      const back = await api('/api/v1/history/restore', { method: 'POST', cookie, body: { items: cut.json.removed } });
+      assert(back.json?.restored === 1, 'restore');
+      await api('/api/v1/history?href=/m/27206', { method: 'DELETE', cookie });
+      assert((await api('/api/v1/history', { method: 'DELETE', cookie })).status === 400, 'clearing everything has to be asked for');
+    })
+  ]);
+
   await check('Unknown title returns 404 JSON', async () => {
     const r = await api('/api/v1/title/local/99999999', { cookie });
     assert(r.status === 404 && r.json?.error === 'not_found', `status ${r.status}`);
@@ -332,15 +423,18 @@ async function verify() {
     assert(r.status === 400, `SSRF guard status ${r.status}`);
   });
 
-  await check('Kari address for the apps needs sign-in and is a URL or null, never with a key', async () => {
-    let r = await api('/api/v1/kari');
-    assert(r.status === 401, `anonymous status ${r.status}`);
-    r = await api('/api/v1/kari', { cookie });
-    assert(r.status === 200 && r.json && 'url' in r.json, `status ${r.status} ${r.text.slice(0, 80)}`);
-    assert(r.json.url === null || /^https?:\/\/[^/]+/.test(r.json.url), `url ${r.json.url}`);
-    assert(!(r.json.url || '').endsWith('/'), 'trailing slash');
-    if ((process.env.KARI_API_KEY || '').trim()) assert(r.json.url === null, 'a Kari key must keep the address on the server');
-    assert(/no-store/.test(r.headers.get('cache-control') || ''), 'cacheable');
+  await check('A video ticket opens the proxy without any other sign-in, and carries on to nested playlists', async () => {
+    const st = require('../services/tokens').signStreamTicket(1);
+    const src = 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8';
+    const url = '/api/v1/streams/proxy?url=' + encodeURIComponent(src);
+    assert((await api(`${url}&st=${st}x`)).status === 401, 'a forged ticket must be refused');
+    const r = await api(`${url}&st=${st}`);
+    if (r.status === 401) return console.log('  (skipped: run with the same API_TOKEN_SECRET / SESSION_SECRET as the server)');
+    if (r.status === 502) return console.log('  (skipped: no internet)');
+    const next = r.text.split('\n').find(l => l && !l.startsWith('#'));
+    assert(r.status === 200 && next.startsWith('/api/v1/streams/proxy?') && next.endsWith(`&st=${st}`), `nested ${next?.slice(0, 80)}`);
+    assert((await api(next)).status === 200, 'nested playlist');
+    assert((await api(`/api/v1/me/bootstrap?st=${st}`)).status === 401, 'a ticket is good for video only');
   });
 
   await check('Web proxy route still works after moving it to services/hls-proxy.js', async () => {
@@ -351,7 +445,7 @@ async function verify() {
   // ---------------------------------------------------------- web regression spot checks
   await check('Web pages still render after the catalog refactor', async () => {
     cookie = cookie || await webLogin();
-    for (const p of ['/', '/browse', '/search?q=Inception', '/discover?type=anime', '/watchlist', '/history']) {
+    for (const p of ['/', '/movies', '/search?q=Inception', '/anime', '/watchlist', '/history']) {
       const r = await fetch(base + p, { headers: { Cookie: cookie }, redirect: 'manual' });
       assert(r.status === 200, `${p} -> ${r.status}`);
     }

@@ -1,0 +1,6 @@
+<%# Editing buttons for Continue Watching. always: "Add title" shows outside edit mode too. %>
+<div class="cw-tools">
+  <button type="button" class="pill cw-add" data-cw-do="add"<% if (!always) { %> data-editing<% } %>><%- icon('plus', 16) %>Add title</button>
+  <button type="button" class="pill" data-cw-do="clear" data-editing><%- icon('trash', 16) %><span>Clear all</span></button>
+  <button type="button" class="pill" data-cw-do="edit" aria-pressed="false"><%- icon('edit', 16) %><span>Edit</span></button>
+</div>

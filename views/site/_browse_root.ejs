@@ -1,0 +1,198 @@
+<%
+  // Everything under the hero on Movies / Shows. Links work on their own; browse.js swaps this block in place.
+  const pill = (name, on, hasIcon = false) => `<button type="button" class="pill${on ? ' on' : ''}${hasIcon ? ' has-icon' : ''}" aria-haspopup="true" aria-expanded="false"><span class="pill-lbl">${name}</span>${icon('chevron', 15)}</button>`;
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const now = maxYear - 1;
+  const decades = [[String(now), now, now], ['2020s', 2020, 2029], ['2010s', 2010, 2019], ['2000s', 2000, 2009], ['90s', 1990, 1999], ['80s', 1980, 1989], ['70s', 1970, 1979], ['Older', minYear, 1969]];
+  const lib = typeof local !== 'undefined' && local; // the library's own titles: only filters it has data for
+  const lands = typeof countries !== 'undefined' ? countries : {};
+  const quickList = typeof quicks !== 'undefined' ? quicks : {};
+  const canHide = typeof signedIn !== 'undefined' && signedIn;
+  const extra = [f.from || f.to, f.cert, f.length, f.language, f.country, f.quick, f.hide].filter(Boolean).length;
+  const keep = ['country', 'quick', 'hide']; // carried along by the forms that don't set them
+  const yearLabel = f.year ? String(f.year) : (f.from && f.to ? `${f.from}–${f.to}` : f.from ? `${f.from}+` : f.to ? `≤${f.to}` : 'Year');
+  const yearOn = Boolean(f.year || f.from || f.to);
+%>
+<div class="b-head">
+  <h1 class="b-title">
+    <span class="drop" data-drop>
+      <button type="button" class="drop-btn" aria-haspopup="listbox" aria-expanded="false"><u><%= sorts[f.sort] %></u> <%= noun %><%- icon('chevron', 26) %></button>
+      <span class="drop-menu sort-menu" role="listbox" aria-label="Sort by" hidden>
+        <% Object.entries(sorts).forEach(([k, label]) => { %><a class="drop-opt" role="option" data-browse aria-selected="<%= f.sort === k ? 'true' : 'false' %>" href="<%= url({ sort: k === 'popular' ? '' : k }) %>"><%- icon({ oldest: 'sort' }[k] || (lib && k === 'popular' ? 'grid' : k), 18) %><span><%= label %></span><%- icon('check', 16) %></a><% }) %>
+      </span>
+    </span>
+  </h1>
+
+  <div class="pills" role="group" aria-label="Filters">
+    <a class="pill pill-spin" href="/surprise?type=<%= media %>" aria-label="Surprise me: open a random title" data-no-prefetch><span>Surprise me</span><%- icon('shuffle', 16) %></a>
+
+    <div class="drop" data-drop>
+      <%- pill(f.genre ? esc(f.genre.name) : 'Genre', f.genre) %>
+      <div class="drop-menu genre-menu" hidden>
+        <a class="drop-opt" data-browse aria-current="<%= f.genre ? 'false' : 'true' %>" href="<%= url({ genre: '' }) %>"><span>All genres</span><%- icon('check', 15) %></a>
+        <% genres.forEach(g => { %><a class="drop-opt" data-browse aria-current="<%= f.genre && f.genre.id === g.id ? 'true' : 'false' %>" href="<%= url({ genre: g.id }) %>"><span><%= g.name %></span><%- icon('check', 15) %></a><% }) %>
+      </div>
+    </div>
+
+    <div class="drop" data-drop>
+      <%- pill(yearLabel, yearOn) %>
+      <form class="drop-menu year-menu" action="<%= base %>" method="GET" data-browse-form hidden>
+        <% if (f.sort !== 'popular') { %><input type="hidden" name="sort" value="<%= f.sort %>"><% } %>
+        <% if (f.theme) { %><input type="hidden" name="theme" value="<%= f.theme.slug %>"><% } %>
+        <% if (f.genre) { %><input type="hidden" name="genre" value="<%= f.genre.id %>"><% } %>
+        <% if (f.provider) { %><input type="hidden" name="provider" value="<%= f.provider.id %>"><% } %>
+        <% if (f.rating) { %><input type="hidden" name="rating" value="<%= f.rating %>"><% } %>
+        <% if (f.cert) { %><input type="hidden" name="cert" value="<%= f.cert %>"><% } %>
+        <% if (f.length) { %><input type="hidden" name="length" value="<%= f.length %>"><% } %>
+        <% if (f.language) { %><input type="hidden" name="language" value="<%= f.language %>"><% } %>
+        <% keep.filter(k => f[k]).forEach(k => { %><input type="hidden" name="<%= k %>" value="<%= f[k] %>"><% }) %>
+
+        <div class="yr-head">
+          <span class="yr-title">Released</span>
+          <span class="range-label" data-range-label>Any year</span>
+        </div>
+        <div class="range" data-range>
+          <input type="range" name="from" min="<%= minYear %>" max="<%= maxYear %>" value="<%= f.year || f.from || minYear %>" aria-label="From year">
+          <input type="range" name="to" min="<%= minYear %>" max="<%= maxYear %>" value="<%= f.year || f.to || maxYear %>" aria-label="To year">
+        </div>
+        <div class="yr-ends" aria-hidden="true"><span>Older</span><span>Now</span></div>
+
+        <div class="yr-decades">
+          <% decades.forEach(([label, a, b]) => { %>
+          <button type="button" class="chip-b" data-years="<%= a %>-<%= Math.min(b, maxYear) %>"><%= label %></button>
+          <% }) %>
+        </div>
+
+        <div class="yr-foot">
+          <a href="<%= url({ year: '', from: '', to: '' }) %>" data-browse class="yr-clear">Reset</a>
+          <button type="submit" class="sbtn sbtn-play yr-apply">Apply</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="drop" data-drop>
+      <%- pill(f.rating ? `${f.rating}+` : 'Rating', f.rating) %>
+      <div class="drop-menu" hidden>
+        <% [['', 'Any rating'], ['6', '6+ Good'], ['7', '7+ Great'], ['8', '8+ Outstanding']].forEach(([r, label]) => { %><a class="drop-opt" data-browse aria-current="<%= f.rating === r ? 'true' : 'false' %>" href="<%= url({ rating: r }) %>"><%- r ? icon('star', 15) : '' %><span><%= label %></span><%- icon('check', 15) %></a><% }) %>
+      </div>
+    </div>
+
+    <% if (providers.length || f.provider) { %>
+    <div class="drop" data-drop>
+      <%- pill(f.provider ? `<img src="${esc(f.provider.logo)}" alt="" width="20" height="20"><span>${esc(f.provider.name)}</span>` : 'Service', f.provider, Boolean(f.provider)) %>
+      <div class="drop-menu service-menu" hidden>
+        <div class="svc-head">
+          <span class="svc-title">Service</span>
+          <a href="<%= url({ provider: '' }) %>" data-browse class="svc-any<%= f.provider ? '' : ' is-on' %>">Any</a>
+        </div>
+        <div class="svc-grid">
+          <% providers.slice(0, 8).forEach(p => {
+            const on = Boolean(f.provider && f.provider.id === p.id);
+          %>
+          <a class="svc-tile<%= on ? ' is-on' : '' %>" data-browse aria-current="<%= on ? 'true' : 'false' %>" href="<%= url({ provider: p.id }) %>" title="<%= p.name %>">
+            <span class="svc-ico"><img src="<%= p.logo %>" alt="<%= p.name %>" width="64" height="64" loading="lazy"></span>
+            <span class="svc-name"><%= p.name.replace(' Video', '').replace(' Plus', '+') %></span>
+          </a>
+          <% }) %>
+        </div>
+        <% if (lib) { %><p class="svc-note">Only services this library lists titles on.</p><% } %>
+      </div>
+    </div>
+    <% } %>
+
+    <div class="drop" data-drop>
+      <button type="button" class="pill<%= extra ? ' on' : '' %>" aria-haspopup="dialog" aria-expanded="false"><%- icon('filters', 16) %><span>All filters<% if (extra) { %> · <%= extra %><% } %></span></button>
+      <form class="drop-menu all-menu" action="<%= base %>" method="GET" data-browse-form hidden>
+        <div class="all-scroll">
+          <% if (f.sort !== 'popular') { %><input type="hidden" name="sort" value="<%= f.sort %>"><% } %>
+          <% if (f.theme) { %><input type="hidden" name="theme" value="<%= f.theme.slug %>"><% } %>
+          <% if (f.genre) { %><input type="hidden" name="genre" value="<%= f.genre.id %>"><% } %>
+          <% if (f.provider) { %><input type="hidden" name="provider" value="<%= f.provider.id %>"><% } %>
+
+          <fieldset>
+            <legend>Released</legend>
+            <p class="range-label" data-range-label></p>
+            <div class="range" data-range>
+              <input type="range" name="from" min="<%= minYear %>" max="<%= maxYear %>" value="<%= f.year || f.from || minYear %>" aria-label="From year">
+              <input type="range" name="to" min="<%= minYear %>" max="<%= maxYear %>" value="<%= f.year || f.to || maxYear %>" aria-label="To year">
+            </div>
+            <div class="chip-set"><% decades.forEach(([label, a, b]) => { %><button type="button" class="chip-b" data-years="<%= a %>-<%= Math.min(b, maxYear) %>"><%= label %></button><% }) %></div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Rating</legend>
+            <div class="chip-set"><% [['', 'Any'], ['6', '6+'], ['7', '7+'], ['8', '8+']].forEach(([r, label]) => { %><label class="chip-b"><input type="radio" name="rating" value="<%= r %>" <%= f.rating === r ? 'checked' : '' %>><%= label %></label><% }) %></div>
+          </fieldset>
+
+          <% if (certs.length) { %>
+          <fieldset>
+            <legend>Age rating</legend>
+            <div class="chip-set"><% ['', ...certs].forEach(c => { %><label class="chip-b"><input type="radio" name="cert" value="<%= c %>" <%= f.cert === c ? 'checked' : '' %>><%= c || 'Any' %></label><% }) %></div>
+          </fieldset>
+          <% } %>
+
+          <fieldset>
+            <legend><%= media === 'tv' ? 'Episode length' : 'Length' %></legend>
+            <div class="chip-set"><% [['', ['Any']], ...Object.entries(lengths)].forEach(([k, l]) => { %><label class="chip-b"><input type="radio" name="length" value="<%= k %>" <%= f.length === k ? 'checked' : '' %>><%= l[0] %></label><% }) %></div>
+          </fieldset>
+
+          <fieldset>
+            <legend>Quick Watch</legend>
+            <div class="chip-set"><% [['', 'Any time'], ...Object.entries(quickList)].forEach(([k, l]) => { %><label class="chip-b"><input type="radio" name="quick" value="<%= k %>" <%= String(f.quick || '') === String(k) ? 'checked' : '' %>><%= l %></label><% }) %></div>
+            <% if (media === 'tv') { %><p class="all-hint">The length of one episode.</p><% } %>
+          </fieldset>
+
+          <% if (Object.keys(languages).length) { %>
+          <fieldset>
+            <legend>Language</legend>
+            <div class="chip-set"><% [['', 'Any'], ...Object.entries(languages)].forEach(([k, l]) => { %><label class="chip-b"><input type="radio" name="language" value="<%= k %>" <%= f.language === k ? 'checked' : '' %>><%= l %></label><% }) %></div>
+          </fieldset>
+          <% } %>
+
+          <% if (Object.keys(lands).length) { %>
+          <fieldset>
+            <legend>Country of origin</legend>
+            <div class="chip-set"><% [['', 'Any'], ...Object.entries(lands)].forEach(([k, l]) => { %><label class="chip-b"><input type="radio" name="country" value="<%= k %>" <%= f.country === k ? 'checked' : '' %>><%= l %></label><% }) %></div>
+          </fieldset>
+          <% } %>
+
+          <% if (canHide) { %>
+          <fieldset>
+            <legend>Your history</legend>
+            <div class="chip-set"><label class="chip-b"><input type="checkbox" name="hide" value="watched" <%= f.hide ? 'checked' : '' %>>Hide what I&rsquo;ve watched or started</label></div>
+          </fieldset>
+          <% } %>
+        </div>
+        <div class="all-foot">
+          <a href="<%= base %>" data-browse data-clear-filters class="all-clear">Clear all</a>
+          <button type="submit" class="sbtn sbtn-play" data-show-count>Show <%= pages >= 500 ? '10,000+' : total.toLocaleString('en-US') %> <%= noun.toLowerCase() %></button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<% if (chips.length) { %>
+<div class="active-chips" aria-label="Active filters">
+  <% chips.forEach(c => { %><a class="chip-x" data-browse href="<%= c.href %>" aria-label="Remove filter: <%= c.label %>"><%= c.label %><%- icon('close', 13) %></a><% }) %>
+  <a class="chip-clear" data-browse data-clear-filters href="<%= url({ theme: '', genre: '', year: '', from: '', to: '', rating: '', provider: '', language: '', cert: '', length: '', country: '', quick: '', hide: '' }) %>">Clear all</a>
+</div>
+<% } else { %>
+<% if (typeof moods !== 'undefined' && moods.length) { %>
+<nav class="b-moods" aria-label="Pick by mood">
+  <span class="b-moods-label">In the mood for</span>
+  <% moods.forEach(m => { %><a class="chip-b b-mood" data-browse href="<%= m.href %>"><%= m.name %></a><% }) %>
+</nav>
+<% } %>
+<% if (!lib) { %><%- include('_lazy_row', { key: `themes:${media}` }) %><% } %>
+<% } %>
+
+<h2 class="b-sub"><%= chips.length ? `${pages >= 500 ? '10,000+' : total.toLocaleString('en-US')} ${total === 1 ? 'title' : 'titles'}` : `All ${noun.toLowerCase()}` %></h2>
+<% if (lib) { %><p class="b-note">From this CineBase library<%= chips.length ? '' : ` (${total.toLocaleString('en-US')} ${total === 1 ? 'title' : 'titles'})` %>. The full catalogue, its themes and streaming-service availability come from TMDB, which isn&rsquo;t connected here.</p><% } %>
+<% if (items.length) { %>
+<div class="grid" id="browse-grid"><%- include('_grid_page') %></div>
+<% } else if (lib && f.provider) { %>
+<p class="empty-s">No <%= noun.toLowerCase() %> in this library are listed on <%= f.provider.name %><%= chips.length > 1 ? ' with these filters' : '' %>. <a href="<%= url({ provider: '' }) %>" data-browse>Show all services</a></p>
+<% } else { %>
+<p class="empty-s">Nothing matches these filters. <a href="<%= base %>" data-browse data-clear-filters>Clear them</a> to see everything.</p>
+<% } %>

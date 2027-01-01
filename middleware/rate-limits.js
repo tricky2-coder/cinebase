@@ -33,11 +33,12 @@ const loginLimiter = rateLimit({
   skipSuccessfulRequests: true,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
-  handler: (req, res) => {
-    const msg = 'Too many failed attempts. Try again in 15 minutes.';
-    if (req.originalUrl.startsWith('/api/')) return res.status(429).json({ error: msg });
-    const next = safeNext(req.body?.next);
-    return res.status(429).render('login', { title: 'Sign in', error: msg, username: String(req.body?.username || '').trim(), next });
+  handler: async (req, res, next) => {
+    const error = 'Too many failed attempts. Try again in 15 minutes.';
+    if (req.originalUrl.startsWith('/api/')) return res.status(429).json({ error });
+    // The sign-in page needs its artwork as well, so routes/auth.js draws it
+    const text = v => (typeof v === 'string' ? v : '');
+    try { await req.renderLogin(res, 429, { error, username: text(req.body?.username).trim(), next: safeNext(text(req.body?.next)) }); } catch (err) { next(err); }
   }
 });
 

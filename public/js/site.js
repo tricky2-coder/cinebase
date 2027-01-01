@@ -1,41 +1,69 @@
 // Public site behaviour. Wrapped in a function: a global `const top` would clash with window.top.
 (() => {
-  // Header turns solid on scroll
-  const header = document.getElementById('s-top');
-  if (header) {
-    const onScroll = () => header.classList.toggle('solid', scrollY > 30);
-    addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-  }
-
-  // Row arrows (works in .row and Person page .row-body tracks, auto-hiding at start/end edges)
-  document.querySelectorAll('.row-body').forEach(body => {
-    const track = body.querySelector('.track');
-    if (!track) return;
-    const syncArrows = () => {
-      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
-      body.classList.toggle('at-start', track.scrollLeft <= 4);
-      body.classList.toggle('at-end', track.scrollLeft >= maxScroll - 4);
-    };
-    track.addEventListener('scroll', syncArrows, { passive: true });
-    window.addEventListener('resize', syncArrows);
-    requestAnimationFrame(syncArrows);
-    body.querySelectorAll('.arrow').forEach(b => b.addEventListener('click', () =>
-      track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: 'smooth' })));
+  // Row arrows. Delegated, so rows that load later work too; arrows hide at either end.
+  // An arrow at its end is also disabled, so the keyboard does not stop on a button that is not there.
+  // Only rows near the screen are measured (rows further down are not even laid out: content-visibility in cinejoy.css).
+  const setEnds = (body, start, end) => {
+    body.classList.toggle('at-start', start);
+    body.classList.toggle('at-end', end);
+    const l = body.querySelector(':scope > .arrow.l'), r = body.querySelector(':scope > .arrow.r');
+    for (const [btn, off, other, otherOff] of [[l, start, r, end], [r, end, l, start]]) {
+      if (!btn || btn.disabled === off) continue;
+      // The focused arrow reached its end: hand focus to the other arrow, or to the first card
+      if (off && document.activeElement === btn) (other && !otherOff ? other : body.querySelector('.track a[href]'))?.focus({ preventScroll: true });
+      btn.disabled = off;
+    }
+  };
+  const ends = t => [t.scrollLeft <= 4, t.scrollLeft >= t.scrollWidth - t.clientWidth - 4];
+  const syncArrows = track => {
+    const body = track.closest('.row-body');
+    if (body) setEnds(body, ...ends(track));
+  };
+  // Read every size first, then write, so the browser lays the page out once
+  const syncBodies = bodies => {
+    const known = bodies.map(b => [b, b.querySelector(':scope > .track')]).filter(([, t]) => t);
+    const at = known.map(([, t]) => ends(t));
+    known.forEach(([b], i) => setEnds(b, ...at[i]));
+  };
+  const near = new Set(); // row bodies on or near the screen
+  const nearWatch = 'IntersectionObserver' in window && new IntersectionObserver(list => {
+    list.forEach(e => (e.isIntersecting ? near.add(e.target) : near.delete(e.target)));
+    syncBodies(list.filter(e => e.isIntersecting).map(e => e.target));
+  }, { rootMargin: '300px 0px' });
+  const watched = new WeakSet();
+  const syncAll = (root = document) => {
+    root ||= document;
+    const bodies = [...(root.matches?.('.row-body') ? [root] : []), ...root.querySelectorAll('.row-body')];
+    bodies.filter(b => !watched.has(b)).forEach(b => { watched.add(b); if (nearWatch) nearWatch.observe(b); });
+    syncBodies(nearWatch ? bodies.filter(b => near.has(b)) : bodies);
+  };
+  window.cbSyncRows = syncAll;
+  document.addEventListener('scroll', e => { if (e.target.classList?.contains('track')) syncArrows(e.target); }, { passive: true, capture: true });
+  document.addEventListener('click', e => {
+    const b = e.target.closest?.('.row-body .arrow');
+    const track = b?.closest('.row-body').querySelector('.track');
+    if (track) track.scrollBy({ left: (b.dataset.dir === 'r' ? 1 : -1) * track.clientWidth * 0.85, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.cjMotion === 'reduce' ? 'auto' : 'smooth' });
   });
+  // Left and right arrow keys move between the cards of a rail, which scrolls along; Tab still goes through in order
+  document.addEventListener('keydown', e => {
+    if ((e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+    const track = e.target.closest?.('.row-body > .track');
+    if (!track || e.target.matches('input, select, textarea, [contenteditable]')) return;
+    const item = [...track.children].find(c => c.contains(e.target));
+    let next = item;
+    do next = e.key === 'ArrowRight' ? next?.nextElementSibling : next?.previousElementSibling;
+    while (next && !(next.matches('a[href]') || next.querySelector('a[href]')));
+    const to = next && (next.matches('a[href]') ? next : next.querySelector('a[href]'));
+    if (!to) return;
+    e.preventDefault();
+    to.focus();
+  });
+  let resizeTimer;
+  addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(syncAll, 150); });
+  requestAnimationFrame(() => syncAll());
 
   // Browse filters submit on change
   document.querySelectorAll('.filterbar select').forEach(s => s.addEventListener('change', () => s.form.submit()));
-
-  // Hero carousel
-  const slides = [...document.querySelectorAll('.slide')], dots = [...document.querySelectorAll('.dots button')];
-  if (slides.length > 1) {
-    let i = 0, timer;
-    const go = n => { slides[i].classList.remove('on'); dots[i].classList.remove('on'); i = (n + slides.length) % slides.length; slides[i].classList.add('on'); dots[i].classList.add('on'); };
-    const start = () => { clearInterval(timer); timer = setInterval(() => go(i + 1), 7000); };
-    dots.forEach(d => d.addEventListener('click', () => { go(+d.dataset.i); start(); }));
-    start();
-  }
 
   // Trailer modal (privacy-enhanced YouTube embed)
   const modal = document.getElementById('trailer-modal');
@@ -51,75 +79,6 @@
       } else if (e.target === modal || e.target.closest('.modal-x')) close();
     });
     addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) close(); });
-  }
-
-  // Live search suggestions: type -> TMDB matches -> click opens the title at its player
-  const searchForm = document.querySelector('.s-search[data-suggest]');
-  if (searchForm) {
-    const input = searchForm.querySelector('input[name="q"]');
-    const list = searchForm.querySelector('.s-suggest');
-    let items = [], active = -1, timer, ctrl;
-
-    const closeList = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
-    const highlight = i => {
-      active = i;
-      [...list.children].forEach((li, n) => li.classList.toggle('on', n === i));
-      input.setAttribute('aria-activedescendant', i >= 0 ? `sg-${i}` : '');
-    };
-    const render = results => {
-      items = results;
-      list.replaceChildren(...results.map((r, i) => {
-        const li = document.createElement('li');
-        li.id = `sg-${i}`;
-        li.setAttribute('role', 'option');
-        const a = document.createElement('a');
-        a.href = r.href;
-        if (r.poster) {
-          const img = document.createElement('img');
-          img.src = r.poster; img.alt = ''; img.loading = 'lazy';
-          a.append(img);
-        } else {
-          const ph = document.createElement('span');
-          ph.className = 'sg-noimg';
-          a.append(ph);
-        }
-        const text = document.createElement('span');
-        const b = document.createElement('b'); b.textContent = r.title;
-        const small = document.createElement('small'); small.textContent = [r.year, r.type].filter(Boolean).join(' · ');
-        text.append(b, small);
-        const play = document.createElement('span'); play.className = 'sg-play'; play.textContent = '▶';
-        a.append(text, play);
-        li.append(a);
-        li.addEventListener('mouseenter', () => highlight(i));
-        return li;
-      }));
-      list.hidden = !results.length;
-      input.setAttribute('aria-expanded', String(!!results.length));
-      highlight(-1);
-    };
-
-    input.addEventListener('input', () => {
-      clearTimeout(timer);
-      const q = input.value.trim();
-      if (q.length < 2) { ctrl?.abort(); closeList(); return; }
-      timer = setTimeout(async () => {
-        ctrl?.abort();
-        ctrl = new AbortController();
-        try {
-          const r = await fetch(`${searchForm.dataset.suggest}?q=${encodeURIComponent(q)}`, { signal: ctrl.signal });
-          if (r.ok && input.value.trim() === q) render(await r.json());
-        } catch {} // aborted or offline: keep the plain search form working
-      }, 250);
-    });
-    input.addEventListener('keydown', e => {
-      if (list.hidden) return;
-      if (e.key === 'ArrowDown') { e.preventDefault(); highlight((active + 1) % items.length); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); highlight((active - 1 + items.length) % items.length); }
-      else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); location.href = items[active].href; }
-      else if (e.key === 'Escape') closeList();
-    });
-    input.addEventListener('focus', () => { if (list.children.length && input.value.trim().length >= 2) { list.hidden = false; input.setAttribute('aria-expanded', 'true'); } });
-    document.addEventListener('click', e => { if (!searchForm.contains(e.target)) closeList(); });
   }
 
   // Netflix-Style Who's Watching? Modal (Images 3, 5, 6, 7)
@@ -320,7 +279,7 @@
       const overlay = document.createElement('div');
       overlay.className = 'ww-edit-overlay';
       overlay.innerHTML = `
-        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
           <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
         </svg>
@@ -665,7 +624,7 @@
         }
 
         setTimeout(() => {
-          window.location.href = '/';
+          window.location.href = afterProfile();
         }, 500);
       } else {
         isVerifyingPin = false;
@@ -694,6 +653,11 @@
         wwPinError.style.display = 'block';
       }
     }
+  }
+
+  // Home, except for somebody who signed in to follow an invitation to a watch party
+  function afterProfile() {
+    return /[?&]party=\w/.test(location.search) ? location.pathname + location.search.replace(/[?&]whosWatching=1/, '') : '/';
   }
 
   function resetProfileSelectionAnimations() {
@@ -781,8 +745,7 @@
 
       const res = await fetch(`/api/profiles/${id}/switch`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({})
+        headers: { 'Content-Type': 'application/json' }
       });
 
       if (res.ok) {
@@ -800,7 +763,7 @@
 
         if (!isAlreadyActive || window.location.pathname !== '/') {
           setTimeout(() => {
-            window.location.href = '/';
+            window.location.href = afterProfile();
           }, 500);
         } else {
           // Same profile clicked while already on home page: modal smoothly fades out
@@ -816,15 +779,10 @@
           }, 350);
         }
       } else {
-        const errData = await res.json().catch(() => ({}));
         isSwitchingProfile = false;
         resetProfileSelectionAnimations();
-        if (errData.pinRequired && targetProfile && targetEl) {
-          startHeroPinChallenge(targetProfile, targetEl, !targetProfile.has_pin);
-          return;
-        }
         if (wwSelectSub) {
-          wwSelectSub.textContent = errData.error || 'Could not switch profile right now. Please try again.';
+          wwSelectSub.textContent = 'Could not switch profile right now. Please try again.';
           wwSelectSub.style.display = 'block';
         }
       }
@@ -1044,7 +1002,13 @@
     if (wwViewSelect) wwViewSelect.hidden = false;
     if (wwViewForm) wwViewForm.hidden = true;
     wwModal.hidden = false;
+    document.documentElement.dataset.wwOpen = '1';
+    try {
+      const g = localStorage.getItem('cb_login_gradient');
+      document.documentElement.dataset.wwGrad = (g === 'random' || g === 'theme') ? g : 'blend';
+    } catch {}
     document.body.style.overflow = 'hidden';
+    window.cb?.syncThemeColor?.(true);
     loadProfiles();
   }
 
@@ -1055,7 +1019,10 @@
     }
     if (!wwModal) return;
     wwModal.hidden = true;
+    delete document.documentElement.dataset.wwOpen;
+    document.body.classList.remove('ww-active');
     document.body.style.overflow = '';
+    window.cb?.syncThemeColor?.(false);
     isManageMode = false;
     isSwitchingProfile = false;
     pendingPinProfile = null;
@@ -1094,6 +1061,7 @@
   // Keyboard shortcuts for Who's Watching: ArrowLeft / ArrowRight / Home / End + Escape
   if (wwGrid) {
     wwGrid.addEventListener('keydown', (e) => {
+      if (isHeroPinActive || isSwitchingProfile) return;
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
       const tiles = [...wwGrid.querySelectorAll('.ww-profile-item')].filter(el => el.offsetParent !== null);
       if (!tiles.length) return;
@@ -1118,12 +1086,15 @@
       resetDeleteBtn();
       wwViewForm.hidden = true;
       if (wwViewSelect) wwViewSelect.hidden = false;
+      (wwManageBtn || wwBtn)?.focus?.();
     } else if (isManageMode) {
       e.preventDefault();
       wwManageBtn?.click();
+      wwManageBtn?.focus?.();
     } else if (document.body.dataset.showWhosWatching !== 'true' && window.location.pathname !== '/whos-watching') {
       e.preventDefault();
       closeWhosWatching();
+      wwBtn?.focus?.();
     }
   });
   if (wwFormCancel) {
@@ -1131,6 +1102,7 @@
       resetDeleteBtn();
       if (wwViewForm) wwViewForm.hidden = true;
       if (wwViewSelect) wwViewSelect.hidden = false;
+      (wwManageBtn || wwBtn)?.focus?.();
     });
   }
   if (wwProfileName) {
@@ -1432,7 +1404,7 @@
               previewBox.style.zIndex = '9999';
               previewBox.style.transition = 'transform 0.44s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.44s ease';
               previewBox.style.transform = `translate3d(${deltaX}px, ${deltaY}px, 0) scale(1.25)`;
-              previewBox.style.boxShadow = '0 24px 60px rgba(0, 0, 0, 0.9), 0 0 35px rgba(245, 179, 1, 0.45)';
+              previewBox.style.boxShadow = '0 24px 60px rgb(0 0 0 / .9), 0 0 35px color-mix(in srgb, var(--cj-accent, #95ff50) 45%, transparent)';
             }
 
             const navImg = document.getElementById('nav-profile-avatar-img');
@@ -1447,7 +1419,7 @@
             await switchPromise;
 
             setTimeout(() => {
-              window.location.href = '/';
+              window.location.href = afterProfile();
             }, 500);
             return;
           }
@@ -1565,1897 +1537,18 @@
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        if (wwDeleteDialog && !wwDeleteDialog.hidden) {
-          wwDeleteDialog.hidden = true;
-          e.stopPropagation();
-          return;
-        }
-        if (isHeroPinActive) {
-          cancelHeroPinChallenge();
-          e.stopPropagation();
-          return;
-        }
-        if (!settingsMenu.hidden) {
-          settingsMenu.hidden = true;
-          settingsBtn.setAttribute('aria-expanded', 'false');
-        } else if (wwModal && !wwModal.hidden) {
-          if (wwViewForm && !wwViewForm.hidden) {
-            switchView(wwViewSelect);
-          } else if (document.body.dataset.showWhosWatching !== 'true') {
-            closeWhosWatching();
-          }
-        }
+      if (e.key === 'Escape' && !settingsMenu.hidden) {
+        settingsMenu.hidden = true;
+        settingsBtn.setAttribute('aria-expanded', 'false');
       }
     });
   }
 
-  // -------------------------------------------------------------
-  // Anti-Redirect & Ad-Shield Protection (for Vidy & Embedded Players)
-  // -------------------------------------------------------------
-  // Vidy player embeds contain third-party ad scripts that attempt to hijack
-  // the top window via window.open or Navigation API redirects.
-  // Because Vidy has internal anti-sandbox detection that halts playback under HTML `sandbox`,
-  // we keep HTML sandbox off Vidy and shield the top window silently without beforeunload prompts.
-
-  // 1. Intercept window.open popups targeted at top or parent
-  const nativeWindowOpen = window.open;
-  window.open = function(url, target, features) {
-    // Allow CineBase's own Picture-in-Picture window
-    if (target === 'cinebase-player') {
-      return nativeWindowOpen.call(window, url, target, features);
-    }
-    const showAds = localStorage.getItem('cinebase.showAds') === 'true';
-    if (!showAds) {
-      console.warn('[CineBase Shield] Blocked popup window:', url);
-      return null;
-    }
-    return nativeWindowOpen.call(window, url, target, features);
-  };
-
-  // 2. Navigation API trap (Chromium: Chrome, Edge, Brave, Opera)
-  // Cross-origin navigations from the top window are silently blocked when showAds is off
-  if (typeof window.navigation !== 'undefined' && window.navigation.addEventListener) {
-    window.navigation.addEventListener('navigate', (e) => {
-      const showAds = localStorage.getItem('cinebase.showAds') === 'true';
-      if (showAds) return;
-
-      try {
-        const dest = new URL(e.destination.url);
-        const isExternal = dest.origin !== window.location.origin;
-        if (isExternal) {
-          if (e.cancelable) {
-            e.preventDefault();
-            console.warn('[CineBase Shield] Blocked external redirect to:', e.destination.url);
-          }
-        }
-      } catch {}
-    });
-  }
-
-  // Note: Do NOT attach a blocking `beforeunload` handler (`e.returnValue = ''`), as it triggers
-  // Chrome's "Leave site? Changes you made may not be saved." dialog when users close or refresh the tab.
-
-  // Video Player Ad Shield & Anti-Sandbox Protection:
-  // - Vidy (vidy.st) detects HTML `sandbox` (`frameElement`, `document.domain`, PDF `<object>`) and halts playback,
-  //   so Vidy must NEVER have `sandbox`; its top-window redirects are shielded silently via Navigation API + window.open.
-  // - Non-Vidy embeds (Server 1 P-Stream, VidRock, VidSrc, etc.) receive `sandbox` without `allow-popups` or
-  //   `allow-top-navigation*` when Show Ads is off, blocking ad popups, popunders, and external redirects inside the frame.
-  const AD_SANDBOX_FLAGS = 'allow-scripts allow-same-origin allow-forms allow-presentation';
-
-  function isVidyUrl(rawUrl) {
-    if (!rawUrl || rawUrl === 'about:blank') return false;
-    try {
-      const host = new URL(rawUrl, window.location.href).hostname.toLowerCase();
-      return host === 'vidy.st' || host.endsWith('.vidy.st');
-    } catch {
-      return String(rawUrl).toLowerCase().includes('vidy.st');
-    }
-  }
-
-  function applyAdSandbox(iframeEl, targetUrl) {
-    if (!iframeEl) return iframeEl;
-    const srcStr = String(targetUrl || iframeEl.getAttribute('src') || iframeEl.src || '').trim();
-    const showAds = localStorage.getItem('cinebase.showAds') === 'true';
-    const wantSandbox = Boolean(srcStr && srcStr !== 'about:blank' && !showAds && !isVidyUrl(srcStr));
-    const curSandbox = iframeEl.getAttribute('sandbox');
-    const matches = wantSandbox ? curSandbox === AD_SANDBOX_FLAGS : curSandbox === null;
-    if (matches) return iframeEl;
-
-    // Recreate the iframe node when sandbox policy changes so browsers apply/clear flags cleanly on navigation
-    if (iframeEl.parentNode) {
-      const fresh = iframeEl.cloneNode(false);
-      if (wantSandbox) fresh.setAttribute('sandbox', AD_SANDBOX_FLAGS);
-      else fresh.removeAttribute('sandbox');
-      fresh.removeAttribute('src');
-      iframeEl.parentNode.replaceChild(fresh, iframeEl);
-      return fresh;
-    }
-
-    if (wantSandbox) iframeEl.setAttribute('sandbox', AD_SANDBOX_FLAGS);
-    else iframeEl.removeAttribute('sandbox');
-    return iframeEl;
-  }
-
+  // "Turn off ads" in the settings menu. On the player page player.js also applies it to the video.
   const adsToggle = document.getElementById('toggle-show-ads');
   if (adsToggle) {
-    adsToggle.checked = localStorage.getItem('cinebase.showAds') === 'true';
-    adsToggle.addEventListener('change', () => {
-      localStorage.setItem('cinebase.showAds', adsToggle.checked ? 'true' : 'false');
-      const activeIframe = document.querySelector('#player iframe');
-      if (activeIframe) {
-        const currentSrc = activeIframe.getAttribute('src') || activeIframe.src;
-        const updated = applyAdSandbox(activeIframe, currentSrc);
-        if (updated && currentSrc && currentSrc !== 'about:blank' && updated !== activeIframe) {
-          updated.src = currentSrc;
-        }
-      }
-    });
-  }
-
-  // Interactive "+ Watchlist" Toggle Button on Detail Pages
-  const watchlistBtn = document.getElementById('btn-watchlist-toggle');
-  if (watchlistBtn) {
-    const mediaType = watchlistBtn.dataset.mediaType || 'movie';
-    const mediaId = watchlistBtn.dataset.mediaId || '';
-    const btnText = watchlistBtn.querySelector('.btn-watchlist-text');
-
-    function updateWatchlistBtnUI(isIn) {
-      watchlistBtn.classList.toggle('in-watchlist', isIn);
-      if (btnText) {
-        btnText.textContent = isIn ? '✓ In Watchlist' : '+ Watchlist';
-      }
-    }
-
-    // Check if title is already in watchlist for current active profile
-    if (mediaType && mediaId) {
-      fetch(`/api/watchlist/status/${encodeURIComponent(mediaType)}/${encodeURIComponent(mediaId)}`)
-        .then(res => res.json())
-        .then(data => {
-          if (data && typeof data.inWatchlist === 'boolean') {
-            updateWatchlistBtnUI(data.inWatchlist);
-          }
-        })
-        .catch(() => {});
-    }
-
-    watchlistBtn.addEventListener('click', async (e) => {
-      e.preventDefault();
-      watchlistBtn.disabled = true;
-      try {
-        const payload = {
-          media_type: mediaType,
-          media_id: mediaId,
-          title: watchlistBtn.dataset.title || '',
-          poster_url: watchlistBtn.dataset.poster || '',
-          release_year: watchlistBtn.dataset.year || '',
-          rating: watchlistBtn.dataset.rating ? parseFloat(watchlistBtn.dataset.rating) : null,
-          href: watchlistBtn.dataset.href || window.location.pathname
-        };
-        const res = await fetch('/api/watchlist', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        if (res.ok) {
-          const data = await res.json();
-          updateWatchlistBtnUI(Boolean(data.saved || data.inWatchlist));
-        }
-      } catch (err) {
-        console.error('Watchlist toggle error:', err);
-      } finally {
-        watchlistBtn.disabled = false;
-      }
-    });
-  }
-
-  // Watch Party Modal
-  const wpBtn = document.getElementById('btn-watch-party');
-  const wpModal = document.getElementById('watchparty-modal');
-  const wpClose = document.getElementById('btn-close-watchparty');
-  const wpRoomLink = document.getElementById('wp-room-link');
-  const wpCopyBtn = document.getElementById('btn-wp-copy');
-  const wpCopiedMsg = document.getElementById('wp-copied-msg');
-
-  if (wpBtn && wpModal) {
-    wpBtn.addEventListener('click', () => {
-      if (settingsMenu) {
-        settingsMenu.hidden = true;
-        settingsBtn?.setAttribute('aria-expanded', 'false');
-      }
-      const roomCode = Math.random().toString(36).substring(2, 9);
-      const link = window.location.origin + window.location.pathname + '?party=' + roomCode;
-      if (wpRoomLink) wpRoomLink.value = link;
-      if (wpCopiedMsg) wpCopiedMsg.hidden = true;
-      wpModal.hidden = false;
-      document.body.style.overflow = 'hidden';
-    });
-  }
-
-  if (wpClose && wpModal) {
-    wpClose.addEventListener('click', () => {
-      wpModal.hidden = true;
-      document.body.style.overflow = '';
-    });
-  }
-
-  if (wpCopyBtn && wpRoomLink) {
-    wpCopyBtn.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(wpRoomLink.value);
-        if (wpCopiedMsg) {
-          wpCopiedMsg.hidden = false;
-          setTimeout(() => { if (wpCopiedMsg) wpCopiedMsg.hidden = true; }, 3000);
-        }
-      } catch (err) {
-        wpRoomLink.select();
-        document.execCommand('copy');
-        if (wpCopiedMsg) {
-          wpCopiedMsg.hidden = false;
-          setTimeout(() => { if (wpCopiedMsg) wpCopiedMsg.hidden = true; }, 3000);
-        }
-      }
-    });
-  }
-
-  // Netflix-style hover preview: hovering a poster opens a larger card that plays the trailer muted.
-  // Mouse/trackpad only, and off for people who prefer reduced motion.
-  const mq = q => !!window.matchMedia?.(q).matches;
-  if (mq('(hover: hover) and (pointer: fine)') && !mq('(prefers-reduced-motion: reduce)')) {
-    const OPEN_DELAY = 600, CLOSE_DELAY = 180;
-    const trailers = new Map(); // "movie:27205" -> YouTube key | null
-    let openTimer, closeTimer, current = null, pv = null, req = 0;
-
-    const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-    // Smaller TMDB backdrop for the card; fetched as soon as the hover starts
-    const pvImg = card => (card.dataset.pvImg || '').replace('/t/p/w1280/', '/t/p/w780/');
-    const ytCommand = (frame, func) => frame?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), 'https://www.youtube-nocookie.com');
-
-    async function trailerFor(card) {
-      if (card.dataset.pvYt) return card.dataset.pvYt;
-      const { pvMedia: media, pvId: id } = card.dataset;
-      if (!id) return null;
-      const key = `${media}:${id}`;
-      if (!trailers.has(key)) {
-        try {
-          const r = await fetch(`/preview/${media}/${id}`);
-          trailers.set(key, r.ok ? (await r.json()).trailer : null);
-        } catch { return null; }
-      }
-      return trailers.get(key);
-    }
-
-    // Close with the reverse morph back into the poster (or instantly, e.g. on scroll)
-    function closePreview(instant = false) {
-      clearTimeout(openTimer);
-      current = null;
-      if (!pv) return;
-      const old = pv;
-      pv = null;
-      const done = () => { old.remove(); old._card?.classList.remove('pv-open'); };
-      if (instant === true) return done();
-      old.classList.remove('in');
-      setTimeout(done, 320);
-    }
-
-    async function openPreview(card) {
-      const myReq = ++req;
-      if (pv) { pv.remove(); pv._card?.classList.remove('pv-open'); pv = null; }
-      current = card;
-      card.classList.add('pv-open'); // drop the poster's own hover lift so the morph starts from its real box
-      const href = card.getAttribute('href');
-      const poster = card.querySelector('.poster') || card;
-      const pr = poster.getBoundingClientRect();
-      const width = Math.min(Math.max(pr.width * 1.9, 300), 420);
-      const left = Math.min(Math.max(pr.left + pr.width / 2 - width / 2, 8), innerWidth - width - 8);
-
-      pv = mk('div', 'pv');
-      pv._card = card;
-      pv.style.width = `${width}px`;
-      pv.style.left = `${left}px`;
-      const inner = mk('div', 'pv-inner');
-      const media = mk('div', 'pv-media');
-      // Blurred poster fills the frame instantly; the backdrop fades in over it once loaded
-      const posterSrc = poster.querySelector('img')?.currentSrc;
-      if (posterSrc) { const blur = mk('img', 'pv-blur'); blur.src = posterSrc; blur.alt = ''; media.append(blur); }
-      if (pvImg(card)) {
-        const bg = mk('img', 'pv-bg');
-        bg.alt = '';
-        bg.addEventListener('load', () => bg.classList.add('on'));
-        bg.src = pvImg(card);
-        if (bg.complete) bg.classList.add('on');
-        media.append(bg);
-      }
-      const body = mk('div', 'pv-body');
-      const cta = mk('div', 'pv-cta');
-      const playBtn = mk('a', 'sbtn sbtn-play', '▶ Play'); playBtn.href = `${href}#watch`;
-      const info = mk('a', 'sbtn sbtn-glass', 'More info'); info.href = href;
-      cta.append(playBtn, info);
-      body.append(mk('b', null, card.dataset.pvTitle), mk('small', null, card.dataset.pvMeta), cta);
-      // A copy of the poster sits exactly over the real one and fades out as the card opens
-      const ghost = poster.cloneNode(true);
-      ghost.className = 'poster pv-ghost';
-      inner.append(media, body, ghost);
-      pv.append(inner);
-      pv.addEventListener('mouseenter', () => clearTimeout(closeTimer));
-      pv.addEventListener('mouseleave', () => { closeTimer = setTimeout(closePreview, CLOSE_DELAY); });
-      document.body.append(pv);
-
-      // Centre on the poster, kept inside the viewport
-      const h = pv.offsetHeight;
-      const top = Math.min(Math.max(pr.top + pr.height / 2 - h / 2, 8), innerHeight - h - 8);
-      pv.style.top = `${top}px`;
-      // Start clipped to the poster's box (relative to the card), then grow to the full card
-      const x = pr.left - left, y = pr.top - top;
-      Object.assign(ghost.style, { left: `${x}px`, top: `${y}px`, width: `${pr.width}px`, height: `${pr.height}px` });
-      const clamp = v => Math.max(0, Math.round(v));
-      inner.style.setProperty('--from', `inset(${clamp(y)}px ${clamp(width - x - pr.width)}px ${clamp(h - y - pr.height)}px ${clamp(x)}px round 8px)`);
-      inner.getBoundingClientRect(); // commit the start state before transitioning
-      requestAnimationFrame(() => pv?.classList.add('in'));
-
-      const key = await trailerFor(card);
-      if (myReq !== req || !pv || !key) return; // moved on, or no trailer: keep the still image
-      const frame = mk('iframe');
-      frame.title = `${card.dataset.pvTitle} trailer`;
-      frame.allow = 'autoplay; encrypted-media';
-      frame.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(key)}?autoplay=1&mute=1&controls=0&loop=1&playlist=${encodeURIComponent(key)}&modestbranding=1&rel=0&playsinline=1&disablekb=1&iv_load_policy=3&enablejsapi=1`;
-      frame.addEventListener('load', () => setTimeout(() => frame.classList.add('on'), 700)); // hide YouTube's loading frame
-      let muted = true;
-      const mute = mk('button', 'pv-mute', '🔇');
-      mute.type = 'button';
-      mute.setAttribute('aria-label', 'Unmute trailer');
-      mute.addEventListener('click', e => {
-        e.preventDefault();
-        muted = !muted;
-        ytCommand(frame, muted ? 'mute' : 'unMute');
-        mute.textContent = muted ? '🔇' : '🔊';
-        mute.setAttribute('aria-label', muted ? 'Unmute trailer' : 'Mute trailer');
-      });
-      media.append(frame, mute);
-    }
-
-    document.addEventListener('mouseover', e => {
-      const card = e.target.closest('.card-p');
-      if (!card || card === current) return;
-      clearTimeout(openTimer);
-      clearTimeout(closeTimer);
-      if (pvImg(card)) new Image().src = pvImg(card); // warm the cache during the hover delay
-      openTimer = setTimeout(() => openPreview(card), OPEN_DELAY);
-    });
-    document.addEventListener('mouseout', e => {
-      const card = e.target.closest('.card-p');
-      if (!card || card.contains(e.relatedTarget)) return;
-      clearTimeout(openTimer);
-      if (card === current && !pv?.contains(e.relatedTarget)) closeTimer = setTimeout(closePreview, CLOSE_DELAY);
-    });
-    addEventListener('scroll', () => closePreview(true), { passive: true });
-    document.querySelectorAll('.track').forEach(t => t.addEventListener('scroll', () => closePreview(true), { passive: true }));
-    addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(); });
-  }
-
-  // Vidy player: dedicated engine for movies, series, and anime + quick season/episode navigation
-  const player = document.getElementById('player');
-  if (player) {
-    const cfg = JSON.parse(player.dataset.cfg);
-    const mainIframe = () => player.querySelector('iframe');
-    applyAdSandbox(mainIframe());
-    const EP_KEY = `cinebase.ep.${cfg.key}`;
-    const AUTONEXT_KEY = 'cinebase.autonext';
-    let autoNext = localStorage.getItem(AUTONEXT_KEY) !== 'false';
-    const autoNextBtn = document.getElementById('p-autonext');
-    function syncAutoNext() {
-      if (!autoNextBtn) return;
-      autoNextBtn.textContent = `Auto-next: ${autoNext ? 'ON' : 'OFF'}`;
-      autoNextBtn.classList.toggle('off', !autoNext);
-    }
-    syncAutoNext();
-    if (autoNextBtn) {
-      autoNextBtn.addEventListener('click', () => {
-        autoNext = !autoNext;
-        localStorage.setItem(AUTONEXT_KEY, autoNext ? 'true' : 'false');
-        syncAutoNext();
-      });
-    }
-
-    const state = { s: 1, e: 1 };
-    let pendingNav = null; // { s, e, deadline } to guard against stale messages during episode change
-
-    // Watch position per movie / episode (reported by Vidy events)
-    const posKey = (s = state.s, e = state.e) => `cinebase.pos.${cfg.key}` + (cfg.isSeries ? `.${s}.${e}` : '');
-    const resumeAt = () => {
-      try {
-        const key = posKey();
-        const p = JSON.parse(localStorage.getItem(key) || 'null');
-        if (!p || typeof p.t !== 'number' || p.t <= 30) return null;
-        // If watched past 90% or within last 90 seconds, episode is completed -> restart from 0:00
-        if (p.d && (p.t >= p.d - 90 || (p.d > 120 && p.t / p.d >= 0.90))) {
-          localStorage.removeItem(key);
-          return null;
-        }
-        // If duration was not recorded but time is over 35 min on a series / 18 min on anime, likely credits -> restart from 0:00
-        if (!p.d && cfg.isSeries && p.t > (cfg.anime ? 1100 : 2100)) {
-          localStorage.removeItem(key);
-          return null;
-        }
-        return Math.floor(p.t);
-      } catch { return null; }
-    };
-
-    // Pop-out: the player can move into an always-on-top Document Picture-in-Picture window
-    // (Chrome/Edge) or, elsewhere, a plain pop-up window. While popped out the page frame is blank.
-    let pipWin = null;   // the pop-out window
-    let pipFrame = null; // player iframe inside a Document PiP window (null for a plain pop-up)
-    const frame = () => pipFrame || mainIframe();
-
-    const mirror = document.getElementById('p-mirror');
-    const MIRROR_KEY = `cinebase.player.${cfg.key}`;
-    const QUALITY_KEY = 'cinebase.quality';
-    const mediaMount = document.getElementById('media-artplayer');
-    const mediaMsg = document.getElementById('media-player-msg');
-    const backupPillBtn = document.getElementById('btn-backup-player');
-    let mediaArtInstance = null;
-    let mediaAbort = null;
-
-    function parseQualityHeight(label) {
-      const str = String(label || '').toLowerCase();
-      if (str.includes('4k') || str.includes('2160')) return 2160;
-      if (/\bfhd\b/.test(str)) return 1080;
-      if (/\bhd\b/.test(str)) return 720;
-      const m = str.match(/(\d{3,4})\s*p?\b/);
-      return m ? Number(m[1]) : 0;
-    }
-
-
-    const { languageCode, providerOrder, providerTier } = window.cbStreams;
-    function srtToVtt(text) {
-      const normalized = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-      if (/^WEBVTT(?:[\t \n]|$)/.test(normalized)) return normalized;
-      const converted = normalized.replace(
-        /^(\s*(?:\d{1,2}:)?\d{2}:\d{2}),(\d{3})(\s*-->\s*(?:\d{1,2}:)?\d{2}:\d{2}),(\d{3}.*)$/gm,
-        '$1.$2$3.$4'
-      );
-      return `WEBVTT\n\n${converted.trimStart()}`;
-    }
-
-    function guardCueLists(subtitle) {
-      if (!subtitle || !Object.isExtensible(subtitle)) return;
-      const proto = Object.getPrototypeOf(subtitle);
-      for (const name of ['cues', 'activeCues']) {
-        const get = proto && Object.getOwnPropertyDescriptor(proto, name)?.get;
-        if (!get || Object.hasOwn(subtitle, name)) continue;
-        Object.defineProperty(subtitle, name, {
-          configurable: true,
-          get() { return this.textTrack?.[name] == null ? [] : get.call(this); }
-        });
-      }
-    }
-
-    async function prepareCaption(video, track, signal) {
-      const response = await fetch(track.url, { signal });
-      if (!response.ok) throw Error('Caption request failed');
-      const raw = await response.text();
-      signal.throwIfAborted();
-      const vtt = track.type === 'ass' ? window.Artplayer.utils.assToVtt(raw) : srtToVtt(raw);
-      const el = document.createElement('track');
-      el.kind = 'metadata';
-      el.label = track.label;
-      el.src = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
-      try {
-        await new Promise((resolve, reject) => {
-          el.onload = resolve;
-          el.onerror = reject;
-          signal.addEventListener('abort', reject, { once: true });
-          video.append(el);
-          el.track.mode = 'hidden';
-        });
-        signal.throwIfAborted();
-        if (!el.track.cues?.length) throw Error('No caption cues');
-        return el;
-      } catch (err) {
-        el.remove();
-        URL.revokeObjectURL(el.src);
-        throw err;
-      } finally {
-        el.onload = el.onerror = null;
-      }
-    }
-
-    function captionChoices(track, tracks) {
-      const code = languageCode(track.code || track.label);
-      if (!code || track.source === 'local') return [track];
-      const seen = new Set([track.url]);
-      const choices = [track];
-      for (const other of [...tracks].sort(providerOrder)) {
-        if (seen.has(other.url) || other.source === 'local' ||
-            languageCode(other.code || other.label) !== code) continue;
-        seen.add(other.url);
-        choices.push(other);
-        if (choices.length === 3) break;
-      }
-      return choices;
-    }
-
-    function attachCaptions(art, tracks, initial) {
-      if (!tracks.length) return;
-      guardCueLists(art.subtitle);
-      Object.defineProperty(art.subtitle, 'textTrack', {
-        configurable: true, get: () => art.template.$track?.track
-      });
-      const menu = document.createElement('select');
-      menu.setAttribute('aria-label', 'Subtitles');
-      menu.style.cssText = 'max-width:110px;background:#171717;color:white;border:0;font-size:13px';
-      menu.add(new Option('CC Off', ''));
-      for (const [i, t] of tracks.entries()) {
-        menu.add(new Option([t.label || t.lang || 'Subtitles', t.providerName].filter(Boolean).join(' · '), String(i)));
-      }
-      const bar = art.template.$player.querySelector('.art-controls-right');
-      if (bar) bar.prepend(menu);
-      let pending, active, loaded;
-      async function choose(track) {
-        pending?.abort();
-        pending = null;
-        menu.value = active ? String(tracks.indexOf(active)) : '';
-        if (!track) {
-          active = null;
-          art.subtitle.show = false;
-          menu.value = '';
-          return;
-        }
-        for (const item of captionChoices(track, tracks)) {
-          if (loaded !== item) {
-            const controller = new AbortController();
-            pending = controller;
-            const timeout = setTimeout(() => controller.abort(), 4000);
-            let el;
-            try {
-              el = await prepareCaption(art.video, { ...item, label: item.label || item.lang || 'Subtitles',
-                type: /\.ass(?:[?#]|$)/i.test(item.url) ? 'ass' : item.type }, controller.signal);
-            } catch {
-              if (pending !== controller || art.isDestroy) return;
-              continue;
-            } finally { clearTimeout(timeout); }
-            if (pending !== controller || art.isDestroy) {
-              el.remove();
-              URL.revokeObjectURL(el.src);
-              return;
-            }
-            const old = art.template.$track;
-            art.events.remove(art.subtitle.destroyEvent);
-            old.remove();
-            if (loaded) URL.revokeObjectURL(old.src);
-            art.template.$track = el;
-            art.subtitle.destroyEvent = art.proxy(el.track, 'cuechange', () => art.subtitle.update());
-            loaded = item;
-          }
-          active = item;
-          pending = null;
-          menu.value = String(tracks.indexOf(item));
-          art.subtitle.show = true;
-          art.subtitle.update();
-          return;
-        }
-        pending = null;
-        art.notice.show = 'Captions unavailable. Try another track.';
-      }
-      menu.onchange = () => choose(menu.value === '' ? null : tracks[Number(menu.value)]);
-      menu.onclick = e => e.stopPropagation();
-      menu.onkeydown = e => e.stopPropagation();
-      art.on('destroy', () => {
-        pending?.abort();
-        pending = null;
-        if (loaded) URL.revokeObjectURL(art.template.$track.src);
-        menu.remove();
-      });
-      choose(initial);
-    }
-
-    function pickPreferredSource(sources) {
-      if (!Array.isArray(sources) || !sources.length) return null;
-      let saved = '';
-      try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
-      const regular = sources.filter(s => !providerTier(s));
-      if (regular.length) sources = regular;
-      const savedHeight = parseQualityHeight(saved);
-      if (savedHeight > 0) {
-        const exact = sources.find(s => parseQualityHeight(s.quality) === savedHeight);
-        if (exact) return exact;
-      }
-      // Prefer 1080p -> 720p -> highest >= 720p -> highest numeric -> default/first (avoid 360p start)
-      const ranked = [...sources].sort((a, b) => {
-        const ha = parseQualityHeight(a.quality);
-        const hb = parseQualityHeight(b.quality);
-        const sa = ha === 1080 ? 3000 : ha === 720 ? 2500 : ha >= 720 ? ha : (ha > 0 ? ha : (/auto|default/i.test(String(a.quality)) ? 100 : 0));
-        const sb = hb === 1080 ? 3000 : hb === 720 ? 2500 : hb >= 720 ? hb : (hb > 0 ? hb : (/auto|default/i.test(String(b.quality)) ? 100 : 0));
-        return sb - sa;
-      });
-      return ranked[0] || sources[0];
-    }
-
-    function createHlsM3u8Handler(candidateUrls, onFatalError, resumeTime, initialQuality) {
-      let firstLoad = true;
-      return function playM3u8(video, m3u8Url, art) {
-        if (window.Hls && window.Hls.isSupported()) {
-          if (art.hls) art.hls.destroy();
-          const position = firstLoad ? resumeTime : video.currentTime;
-          firstLoad = false;
-          const hls = new window.Hls({
-            enableWorker: true,
-            lowLatencyMode: false,
-            backBufferLength: 45,
-            autoStartLoad: false,
-            abrEwmaDefaultEstimate: 10000000, // Start HD (10 Mbps estimate) instead of low-bitrate 360p
-            abrMaxWithRealBitrate: true,
-            startLevel: -1
-          });
-          // Keep extra headroom only for UHD, respecting data saver and small devices.
-          const normalAhead = hls.config.maxBufferLength;
-          hls.on(window.Hls.Events.FRAG_BUFFERED, (_, { frag }) => {
-            if (frag.type !== 'main') return;
-            const level = hls.levels[frag.level];
-            const uhd = level?.width >= 3600 || level?.height >= 2000 || video.videoWidth >= 3600;
-            const constrained = navigator.connection?.saveData || (navigator.deviceMemory || 8) <= 4;
-            hls.config.maxBufferLength = uhd && !constrained ? Math.max(45, normalAhead) : normalAhead;
-          });
-          let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
-
-          hls.on(window.Hls.Events.MANIFEST_PARSED, (_, parsed) => {
-            const levels = Array.isArray(parsed?.levels) ? parsed.levels : hls.levels || [];
-            if (!levels.length) {
-              hls.startLoad(position > 0 ? position : -1);
-              return;
-            }
-            let saved = '';
-            try { saved = localStorage.getItem(QUALITY_KEY) || ''; } catch {}
-            const isAutoPref = saved.trim().toLowerCase() === 'auto';
-            const targetH = parseQualityHeight(saved) || 1080;
-
-            let bestIdx = -1;
-            if (!isAutoPref) {
-              // Exact saved height -> closest >= 720 (preferring 1080 then 720) -> highest height/bitrate (never default to 360p)
-              const indexed = levels.map((lvl, idx) => ({
-                idx,
-                h: Number(lvl.height) || parseQualityHeight(lvl.name) || 0,
-                bw: Number(lvl.bitrate) || 0
-              }));
-              const exact = indexed.find(x => x.h === targetH);
-              if (exact) {
-                bestIdx = exact.idx;
-              } else {
-                const hd = indexed
-                  .filter(x => x.h >= 720)
-                  .sort((a, b) => (a.h === 1080 ? -1 : b.h === 1080 ? 1 : (b.h - a.h) || (b.bw - a.bw)));
-                if (hd.length) bestIdx = hd[0].idx;
-                else {
-                  indexed.sort((a, b) => (b.h - a.h) || (b.bw - a.bw));
-                  bestIdx = indexed[0].idx;
-                }
-              }
-            }
-
-            if (bestIdx >= 0) {
-              hls.startLevel = bestIdx;
-              hls.currentLevel = bestIdx;
-              hls.nextLevel = bestIdx;
-              hls.loadLevel = bestIdx;
-            }
-            hls.startLoad(position > 0 ? position : -1);
-
-            if (levels.length > 1 && art.setting && typeof art.setting.update === 'function') {
-              const items = levels
-                .map((lvl, idx) => {
-                  const h = Number(lvl.height) || 0;
-                  const bw = Number(lvl.bitrate) || 0;
-                  const label = h ? `${h}p` : (bw ? `${Math.round(bw / 1000)}k` : `Level ${idx + 1}`);
-                  return { idx, h, bw, html: label, default: bestIdx === idx };
-                })
-                .sort((a, b) => (b.h - a.h) || (b.bw - a.bw));
-              items.push({ idx: -1, h: 0, bw: 0, html: 'Auto', default: bestIdx === -1 });
-
-              const currentLabel = bestIdx >= 0 ? (items.find(x => x.idx === bestIdx)?.html || 'HD') : 'Auto';
-              try {
-                const qSetting = {
-                  name: 'hls-quality',
-                  html: 'Quality',
-                  tooltip: currentLabel,
-                  selector: items,
-                  onSelect(item) {
-                    hls.currentLevel = item.idx;
-                    hls.nextLevel = item.idx;
-                    try {
-                      localStorage.setItem(QUALITY_KEY, item.idx === -1 ? 'auto' : item.html);
-                    } catch {}
-                    return item.html;
-                  }
-                };
-                if (typeof art.setting.find === 'function' && art.setting.find('hls-quality')) {
-                  art.setting.update(qSetting);
-                } else if (typeof art.setting.add === 'function') {
-                  art.setting.add(qSetting);
-                } else {
-                  art.setting.update(qSetting);
-                }
-              } catch {}
-            }
-          });
-
-          hls.on(window.Hls.Events.ERROR, (_, errData) => {
-            if (!errData?.fatal) return;
-            attemptIdx++;
-            if (attemptIdx < candidateUrls.length) {
-              hls.loadSource(candidateUrls[attemptIdx]);
-              return;
-            }
-            try { hls.destroy(); } catch {}
-            onFatalError(errData);
-          });
-
-          // Some manifests resolve but never deliver a decodable frame.
-          let deadline;
-          const clearDeadline = () => clearTimeout(deadline);
-          hls.on(window.Hls.Events.MANIFEST_LOADING, () => {
-            clearDeadline();
-            if (attemptIdx + 1 >= candidateUrls.length) return;
-            deadline = setTimeout(() => {
-              if (art.hls !== hls || video.readyState >= 2 || video.videoWidth) return;
-              hls.loadSource(candidateUrls[++attemptIdx]);
-            }, cfg.isSeries && m3u8Url === candidateUrls[0] && attemptIdx === 0 && /^(720|1080)p?$/i.test(initialQuality) ? 3800 : 7500);
-          });
-          video.addEventListener('loadeddata', clearDeadline);
-          hls.on(window.Hls.Events.DESTROYING, () => {
-            clearDeadline();
-            video.removeEventListener('loadeddata', clearDeadline);
-          });
-          hls.loadSource(m3u8Url);
-          hls.attachMedia(video);
-          art.hls = hls;
-          art.on('destroy', () => { try { hls.destroy(); } catch {} });
-        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = m3u8Url;
-        } else if (art.notice) {
-          art.notice.show = 'HLS playback is not supported in this browser.';
-        }
-      };
-    }
-
-    function getActiveFullscreenEl() {
-      return document.fullscreenElement || document.webkitFullscreenElement || (player.classList.contains('is-fs') ? player : null);
-    }
-
-    function syncFullscreenBtn() {
-      const fsEl = document.getElementById('p-fullscreen');
-      if (!fsEl) return;
-      const isFs = Boolean(getActiveFullscreenEl());
-      fsEl.textContent = isFs ? '⛶ Exit' : '⛶ Fullscreen';
-      fsEl.classList.toggle('active', isFs);
-    }
-
-    async function togglePlayerFullscreen() {
-      const isNativeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-      if (isNativeFs) {
-        try {
-          if (document.exitFullscreen) await document.exitFullscreen();
-          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-        } catch {}
-        try { screen.orientation?.unlock?.(); } catch {}
-        player.classList.remove('is-fs');
-        document.body.style.overflow = '';
-        syncFullscreenBtn();
-        return;
-      }
-      if (player.classList.contains('is-fs')) {
-        player.classList.remove('is-fs');
-        document.body.style.overflow = '';
-        syncFullscreenBtn();
-        return;
-      }
-      try {
-        if (player.requestFullscreen) {
-          await player.requestFullscreen();
-          if (window.matchMedia?.('(pointer: coarse)').matches) {
-            screen.orientation?.lock?.('landscape').catch(() => {});
-          }
-          return;
-        }
-        if (player.webkitRequestFullscreen) {
-          player.webkitRequestFullscreen();
-          return;
-        }
-      } catch {}
-      // iOS iPhone Safari fallback: native <video> fullscreen if active, else fixed viewport overlay
-      const v = player.querySelector('video');
-      if (v && typeof v.webkitEnterFullscreen === 'function') {
-        try { v.webkitEnterFullscreen(); return; } catch {}
-      }
-      player.classList.add('is-fs');
-      document.body.style.overflow = 'hidden';
-      syncFullscreenBtn();
-    }
-
-    function createArtWrapperFullscreenControl() {
-      return {
-        name: 'cinebase-fullscreen',
-        position: 'right',
-        index: 99,
-        tooltip: 'Fullscreen',
-        html: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>',
-        click: togglePlayerFullscreen
-      };
-    }
-
-    function buildCandidateUrls(sources, primary) {
-      const urls = [];
-      const pushUrls = s => {
-        if (!s) return;
-        if (s.directUrl && !s.hasReferer) urls.push(s.directUrl);
-        if (s.url) urls.push(s.url);
-        if (s.directUrl && s.hasReferer) urls.push(s.directUrl);
-      };
-      pushUrls(primary);
-      sources.forEach(s => { if (s !== primary) pushUrls(s); });
-      return urls;
-    }
-
-    function sourceMenuLabel(source) {
-      // Artplayer treats menu labels as HTML. Keep provider text inert.
-      const label = [source.quality || 'Auto', source.resolver || source.label].filter(Boolean).join(' - ');
-      return label.replace(/[<>&]/g, '');
-    }
-
-    function buildArtBaseOptions({ container, primary, sources, startUrl, candidateUrls, defaultSub, resumeTime, onFatalError, extra }) {
-      const isCompact = window.innerWidth <= 560;
-      const opts = {
-        container,
-        url: startUrl,
-        type: primary.isM3U8 ? 'm3u8' : '',
-        theme: '#f5b301',
-        volume: 0.9,
-        autoplay: true,
-        pip: true,
-        setting: true,
-        playbackRate: true,
-        aspectRatio: true,
-        fullscreen: false, // Use #player wrapper fullscreen so auto-next keeps fullscreen
-        fullscreenWeb: true,
-        miniProgressBar: true,
-        playsInline: true,
-        controls: [createArtWrapperFullscreenControl()],
-        quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: sourceMenuLabel(s), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
-        customType: {
-          m3u8: createHlsM3u8Handler(candidateUrls, onFatalError, resumeTime, primary.quality)
-        },
-        ...extra
-      };
-      if (defaultSub) {
-        opts.subtitle = {
-          url: '', escape: true,
-          type: defaultSub.url.includes('.ass') ? 'ass' : (defaultSub.url.includes('.srt') ? 'srt' : 'vtt'),
-          encoding: 'utf-8',
-          style: { color: '#ffffff', fontSize: isCompact ? '15px' : '20px', textShadow: '0 2px 6px rgba(0,0,0,0.9)' }
-        };
-      }
-      return opts;
-    }
-
-    function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra } = {}) {
-      art.on('video:seeked', () => {
-        if (art.template.$track?.readyState === 2) art.subtitle.update();
-      });
-      art.on('quality', item => {
-        if (item?.html) try { localStorage.setItem(QUALITY_KEY, item.html.split(' - ')[0]); } catch {}
-      });
-      art.on('video:error', () => { if (onError) onError(); });
-      art.on('ready', () => {
-        if (resumeTime && resumeTime > 0) art.currentTime = resumeTime;
-        if (onReadyExtra) onReadyExtra();
-      });
-      art.on('video:timeupdate', () => {
-        const currentTime = Number(art.currentTime);
-        const duration = Number(art.duration);
-        if (!Number.isFinite(currentTime)) return;
-        const isNearEnd = Number.isFinite(duration) && duration > 60 && (currentTime >= duration - 90 || currentTime / duration >= 0.90);
-        if (isNearEnd) {
-          try { localStorage.removeItem(posKey(state.s, state.e)); } catch {}
-          lastSaved = 0;
-          syncHistoryToServer(duration || currentTime, duration);
-        } else if (Math.abs(currentTime - lastSaved) >= 5) {
-          lastSaved = currentTime;
-          try {
-            localStorage.setItem(posKey(state.s, state.e), JSON.stringify({
-              t: currentTime,
-              d: Number.isFinite(duration) && duration > 0 ? duration : null
-            }));
-          } catch {}
-          syncHistoryToServer(currentTime, duration);
-        }
-      });
-      art.on('video:ended', () => {
-        const dur = Number(art.duration) || 0;
-        try { localStorage.removeItem(posKey(state.s, state.e)); } catch {}
-        lastSaved = 0;
-        syncHistoryToServer(dur, dur);
-        if (cfg.isSeries && autoNext && typeof window._cinebaseStepNext === 'function') {
-          window._cinebaseStepNext();
-        }
-      });
-    }
-
-    function destroyMediaArtplayer() {
-      if (mediaArtInstance) {
-        try { mediaArtInstance.destroy(false); } catch {}
-        mediaArtInstance = null;
-      }
-      if (mediaMount) mediaMount.replaceChildren();
-    }
-
-    function showMediaMsg(text, allowRetry = false) {
-      if (!mediaMsg) return;
-      mediaMsg.replaceChildren();
-      const p = document.createElement('p');
-      p.textContent = text;
-      mediaMsg.append(p);
-      if (allowRetry) {
-        const actions = document.createElement('div');
-        actions.className = 'anime-msg-actions';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sbtn sbtn-play';
-        btn.textContent = 'Retry';
-        btn.addEventListener('click', () => load(true));
-        actions.append(btn);
-        mediaMsg.append(actions);
-      }
-      mediaMsg.hidden = false;
-    }
-
-    function hideMediaMsg() {
-      if (mediaMsg) mediaMsg.hidden = true;
-    }
-
-    async function loadMediaArtplayer() {
-      if (!mediaMount) return;
-      if (mediaAbort) mediaAbort.abort();
-      mediaAbort = new AbortController();
-      const mf = mainIframe();
-      if (mf) {
-        mf.hidden = true;
-        if (mf.src && mf.src !== 'about:blank') mf.src = 'about:blank';
-      }
-      mediaMount.hidden = false;
-      const pBtn = document.getElementById('p-popout');
-      if (pBtn) pBtn.hidden = true;
-      showMediaMsg('Finding the best server...', false);
-
-      try {
-        const qs = new URLSearchParams({
-          title: cfg.title || '',
-          year: String(cfg.year || ''),
-          tmdbId: String(cfg.tmdbId || cfg.id || ''),
-          type: cfg.isSeries ? 'Series' : 'Movie',
-          season: String(state.s || 1),
-          episode: String(state.e || 1)
-        });
-        const res = await fetch(`/api/media/watch?${qs.toString()}`, { signal: mediaAbort.signal });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !Array.isArray(data.sources) || !data.sources.length) {
-          throw new Error(data.error || 'No direct stream available');
-        }
-        if (typeof window.Artplayer === 'undefined') {
-          throw new Error('Artplayer failed to load');
-        }
-
-        destroyMediaArtplayer();
-        hideMediaMsg();
-
-        const sources = data.sources.slice().sort(providerOrder);
-        const primary = pickPreferredSource(sources);
-        const candidateUrls = buildCandidateUrls(sources, primary);
-        const startUrl = candidateUrls[0] || primary.url;
-        const subtitles = Array.isArray(data.subtitles) ? data.subtitles.slice().sort(providerOrder) : [];
-        const defaultSub = subtitles.find(s => s.default) || subtitles[0] || null;
-        const resumeTime = resumeAt();
-
-        const artOpts = buildArtBaseOptions({
-          container: mediaMount,
-          primary,
-          sources,
-          startUrl,
-          candidateUrls,
-          defaultSub,
-          resumeTime,
-          onFatalError: () => {
-            destroyMediaArtplayer();
-            showMediaMsg("This server isn't playing right now. Please try another server.", true);
-          }
-        });
-
-        mediaArtInstance = new window.Artplayer(artOpts);
-        attachCaptions(mediaArtInstance, subtitles, defaultSub);
-        const current = mediaArtInstance;
-        if (data.provider === 'kari' && !sources.some(s => parseQualityHeight(s.quality) >= 2160)) {
-          const controller = new AbortController();
-          current.once('destroy', () => controller.abort());
-          current.once('restart', () => controller.abort());
-          current.once('video:playing', () => {
-            const choices = sources.slice();
-            const seen = new Set(choices.map(s => s.url));
-            async function refresh(suffix) {
-              try {
-                const response = await fetch('/api/media/watch?' + qs + suffix, {
-                  signal: controller.signal, cache: 'no-store'
-                });
-                if (!response.ok) return;
-                const data = await response.json();
-                if (controller.signal.aborted || current !== mediaArtInstance || !Array.isArray(data.sources)) return;
-                const count = choices.length;
-                for (const source of data.sources) {
-                  if (!source.url || seen.has(source.url)) continue;
-                  seen.add(source.url);
-                  choices.push(source);
-                }
-                if (choices.length === count) return;
-                current.quality = choices.sort(providerOrder).map(s => ({
-                  default: s === primary, html: sourceMenuLabel(s),
-                  url: s.directUrl && !s.hasReferer ? s.directUrl : s.url
-                }));
-              } catch { /* Keep the existing menu on cancellation or provider failure. */ }
-            }
-            refresh('&all=1');
-            const retry = setTimeout(() => {
-              if (!controller.signal.aborted && !choices.some(s => parseQualityHeight(s.quality) >= 2160)) refresh('');
-            }, 4000);
-            controller.signal.addEventListener('abort', () => clearTimeout(retry), { once: true });
-          });
-        }
-        attachArtCommonEvents(mediaArtInstance, resumeTime, {
-          onError: () => {
-            destroyMediaArtplayer();
-            showMediaMsg("This server isn't playing right now. Please try another server.", true);
-          }
-        });
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-        destroyMediaArtplayer();
-        showMediaMsg("This server isn't playing right now. Please try another server.", true);
-      }
-    }
-
-    if (mirror) {
-      try {
-        const savedMirror = localStorage.getItem(MIRROR_KEY);
-        if (savedMirror && [...mirror.options].some(o => o.value === savedMirror)) mirror.value = savedMirror;
-      } catch {}
-      mirror.addEventListener('change', () => {
-        try { localStorage.setItem(MIRROR_KEY, mirror.value); } catch {}
-        load(true);
-      });
-    }
-
-    if (backupPillBtn && mirror) {
-      backupPillBtn.addEventListener('click', () => {
-        const opts = [...mirror.options];
-        const idx = opts.findIndex(o => o.value === mirror.value);
-        const nextOpt = opts[(idx + 1) % opts.length];
-        if (nextOpt) {
-          mirror.value = nextOpt.value;
-          try { localStorage.setItem(MIRROR_KEY, mirror.value); } catch {}
-          load(true);
-        }
-      });
-    }
-
-    function buildPStreamEmbedUrl(path, resumeSeconds, audioLang) {
-      const u = new URL(`https://embed.pstream.cfd${path}`);
-      u.searchParams.set('autoplay', '1');
-      // Let P-Stream auto-advance smoothly inside its SPA when Auto-next is ON (preserves fullscreen!)
-      u.searchParams.set('autonext', cfg.isSeries && autoNext ? '1' : '0');
-      if (cfg.isSeries) u.searchParams.set('episodes', '1');
-      u.searchParams.set('title', '0');
-      u.searchParams.set('logo', '0');
-      u.searchParams.set('overlay', '1');
-      u.searchParams.set('markers', '1');
-      u.searchParams.set('boost', '1');
-      u.searchParams.set('seek', '1');
-      u.searchParams.set('fill', '1');
-      u.searchParams.set('cast', '1');
-      u.searchParams.set('party', '1');
-      u.searchParams.set('lang', 'en');
-      if (audioLang) u.searchParams.set('audio', audioLang);
-      if (resumeSeconds && resumeSeconds > 0) u.searchParams.set('t', resumeSeconds);
-      try {
-        const partyCode = new URLSearchParams(window.location.search).get('code');
-        if (partyCode) u.searchParams.set('code', partyCode);
-      } catch {}
-      return u.href;
-    }
-
-    const url = (sn = state.s, ep = state.e) => {
-      const t = (sn === state.s && ep === state.e) ? resumeAt() : null;
-      if (isAnimePlayer && animeProvider === 'pstream') {
-        const audioParam = animeAudio === 'dub' ? 'en' : 'ja';
-        const epNum = Math.max(1, Number(ep) || 1);
-        return buildPStreamEmbedUrl(`/anime/${encodeURIComponent(cfg.id)}/${epNum}`, t, audioParam);
-      }
-      const domain = (mirror && cfg.players && cfg.players[mirror.value]) ? mirror.value : (cfg.domain || 'www.vidy.st');
-      if (domain === 'embed.pstream.cfd') {
-        const pCfg = cfg.players[domain];
-        const path = pCfg.path.replace('{id}', encodeURIComponent(pCfg.id)).replace('{s}', sn).replace('{e}', ep).split('?')[0];
-        return buildPStreamEmbedUrl(path, t, null);
-      }
-      const pCfg = (cfg.players && cfg.players[domain]) || { id: cfg.id, path: cfg.path, events: domain.includes('vidy') };
-      const u = new URL(`https://${domain}` + pCfg.path
-        .replace('{id}', encodeURIComponent(pCfg.id)).replace('{s}', sn).replace('{e}', ep));
-      if (pCfg.startParam) {
-        if (pCfg.startParam === 'progress') {
-          u.searchParams.set('progress', (t && t > 0) ? t : 0);
-        } else if (t && t > 0) {
-          u.searchParams.set(pCfg.startParam, t);
-        }
-      }
-      return u.href;
-    };
-    const animeMount = document.getElementById('anime-artplayer');
-    const animeMsg = document.getElementById('anime-player-msg');
-    const animeAudioBox = document.getElementById('anime-audio');
-    const animeServerSel = document.getElementById('anime-server');
-    const isAnimePlayer = Boolean(cfg.anime && animeMount);
-
-    const ANIME_SERVER_KEY = `cinebase.animeServer.${cfg.key}`;
-    let animeAudio = localStorage.getItem('cinebase.animeAudio') === 'dub' ? 'dub' : 'sub';
-    let animeProvider = localStorage.getItem(ANIME_SERVER_KEY) || 'vidy';
-    const animeBackupPill = document.getElementById('btn-anime-backup');
-    if (animeBackupPill) {
-      animeBackupPill.addEventListener('click', () => {
-        if (animeProvider === 'vidy') animeProvider = 'pstream';
-        else if (animeProvider === 'pstream') animeProvider = 'auto';
-        else if (animeServerSel) {
-          const opts = [...animeServerSel.options];
-          const idx = opts.findIndex(o => o.value === animeProvider);
-          animeProvider = opts[(idx + 1) % opts.length]?.value || 'auto';
-        } else {
-          animeProvider = 'auto';
-        }
-        try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
-        if (animeServerSel) animeServerSel.value = animeProvider;
-        load(true);
-      });
-    }
-    let artInstance = null;
-    let animeAbort = null;
-
-    function showAnimeMsg(text, allowRetry = false) {
-      if (!animeMsg) return;
-      animeMsg.replaceChildren();
-      const p = document.createElement('p');
-      p.textContent = text;
-      animeMsg.append(p);
-      if (allowRetry) {
-        const actions = document.createElement('div');
-        actions.className = 'anime-msg-actions';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'sbtn sbtn-play';
-        btn.textContent = 'Retry';
-        btn.addEventListener('click', () => load(true));
-        actions.append(btn);
-        if (mainIframe()) {
-          const vidyBtn = document.createElement('button');
-          vidyBtn.type = 'button';
-          vidyBtn.className = 'sbtn sbtn-glass';
-          vidyBtn.textContent = 'Play on Vidy';
-          vidyBtn.addEventListener('click', () => {
-            animeProvider = 'vidy';
-            try { localStorage.setItem(ANIME_SERVER_KEY, 'vidy'); } catch {}
-            if (animeServerSel) animeServerSel.value = 'vidy';
-            load(true);
-          });
-          actions.append(vidyBtn);
-        }
-        animeMsg.append(actions);
-      }
-      animeMsg.hidden = false;
-    }
-
-    function hideAnimeMsg() {
-      if (animeMsg) animeMsg.hidden = true;
-    }
-
-    if (animeAudioBox) {
-      animeAudioBox.querySelectorAll('button[data-audio]').forEach(btn => {
-        btn.classList.toggle('on', btn.dataset.audio === animeAudio);
-        btn.addEventListener('click', () => {
-          const nextAudio = btn.dataset.audio === 'dub' ? 'dub' : 'sub';
-          if (nextAudio === animeAudio) return;
-          animeAudio = nextAudio;
-          try { localStorage.setItem('cinebase.animeAudio', animeAudio); } catch {}
-          animeAudioBox.querySelectorAll('button[data-audio]').forEach(b => b.classList.toggle('on', b.dataset.audio === animeAudio));
-          if (animeProvider !== 'vidy') load(true);
-        });
-      });
-    }
-
-    if (animeServerSel) {
-      animeServerSel.value = animeProvider;
-      animeServerSel.addEventListener('change', () => {
-        animeProvider = animeServerSel.value;
-        try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
-        load(true);
-      });
-    }
-
-    function destroyArtplayer() {
-      if (artInstance) {
-        try { artInstance.destroy(false); } catch {}
-        artInstance = null;
-      }
-      if (animeMount) animeMount.replaceChildren();
-    }
-
-    function fallbackToVidy() {
-      destroyArtplayer();
-      showAnimeMsg("This server isn't playing right now. Please try another server.", true);
-    }
-
-    async function loadAnimeEpisode(epNum) {
-      if (!isAnimePlayer) return;
-      if (animeAbort) animeAbort.abort();
-      animeAbort = new AbortController();
-      const mf = mainIframe();
-      if (mf) {
-        mf.hidden = true;
-        if (mf.src && mf.src !== 'about:blank') mf.src = 'about:blank';
-      }
-      if (animeMount) animeMount.hidden = false;
-      const pBtn = document.getElementById('p-popout');
-      if (pBtn) pBtn.hidden = true;
-      showAnimeMsg('Finding the best server...', false);
-
-      try {
-        const qs = new URLSearchParams({ audio: animeAudio });
-        if (cfg.title) qs.set('title', cfg.title);
-        if (cfg.year) qs.set('year', String(cfg.year));
-        if (cfg.tmdbId) qs.set('tmdbId', String(cfg.tmdbId));
-        if (animeProvider && animeProvider !== 'vidy') qs.set('provider', animeProvider);
-        const res = await fetch(`/api/anime/watch/${encodeURIComponent(cfg.id)}/${encodeURIComponent(epNum)}?${qs.toString()}`, {
-          signal: animeAbort.signal
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !Array.isArray(data.sources) || !data.sources.length) {
-          throw new Error(data.error || 'No stream sources available for this episode.');
-        }
-
-        if (animeServerSel && Array.isArray(data.providers)) {
-          const keepAuto = animeProvider === 'auto';
-          animeServerSel.replaceChildren();
-          const vidyOpt = document.createElement('option');
-          vidyOpt.value = 'vidy';
-          vidyOpt.textContent = 'Vidy (Default)';
-          animeServerSel.append(vidyOpt);
-          const pstreamProv = data.providers.find(p => p.id === 'pstream');
-          if (pstreamProv) {
-            const pOpt = document.createElement('option');
-            pOpt.value = pstreamProv.id;
-            pOpt.textContent = pstreamProv.label;
-            animeServerSel.append(pOpt);
-          }
-          const autoOpt = document.createElement('option');
-          autoOpt.value = 'auto';
-          autoOpt.textContent = 'Artplayer (Auto)';
-          animeServerSel.append(autoOpt);
-          data.providers.forEach(p => {
-            if (p.id === 'pstream') return;
-            const opt = document.createElement('option');
-            opt.value = p.id;
-            opt.textContent = p.id === data.provider ? `${p.label} ★` : p.label;
-            animeServerSel.append(opt);
-          });
-          animeServerSel.value = keepAuto ? 'auto' : (data.provider || 'auto');
-        }
-
-        const sources = data.sources.slice().sort(providerOrder);
-        const primary = pickPreferredSource(sources);
-        const subtitles = Array.isArray(data.subtitles) ? data.subtitles.slice().sort(providerOrder) : [];
-        const defaultSub = subtitles.find(s => s.default) || subtitles[0] || null;
-
-        if (typeof window.Artplayer === 'undefined') {
-          throw new Error('Video player failed to initialize. Please refresh the page.');
-        }
-
-        destroyArtplayer();
-        hideAnimeMsg();
-
-        const resumeTime = resumeAt();
-        const candidateUrls = buildCandidateUrls(sources, primary);
-        const startUrl = candidateUrls[0] || primary.url;
-
-        const artOpts = buildArtBaseOptions({
-          container: animeMount,
-          primary,
-          sources,
-          startUrl,
-          candidateUrls,
-          defaultSub,
-          resumeTime,
-          onFatalError: errData => {
-            const detail = [data.providerLabel, errData.type, errData.details, errData.response?.code].filter(Boolean).join(' · ');
-            fallbackToVidy(`Stream failed (${detail || 'playback error'})`);
-          },
-          extra: { autoSize: false, autoMini: false, screenshot: false }
-        });
-
-        artInstance = new window.Artplayer(artOpts);
-        attachCaptions(artInstance, subtitles, defaultSub);
-        attachArtCommonEvents(artInstance, resumeTime, {
-          onError: () => fallbackToVidy('Video playback error'),
-          onReadyExtra: () => {
-            if (cfg.isSeries && data.provider && typeof window._cinebasePrefetchAnime === 'function') {
-              window._cinebasePrefetchAnime(data.provider);
-            }
-          }
-        });
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-        fallbackToVidy(err?.message || 'Anivexa unavailable');
-      }
-    }
-
-    const load = (force = false) => {
-      const isAnimeIframe = isAnimePlayer && (animeProvider === 'vidy' || animeProvider === 'pstream');
-      if (isAnimePlayer && !isAnimeIframe) {
-        loadAnimeEpisode(state.e);
-        return;
-      }
-      if (isAnimeIframe) {
-        if (animeAbort) animeAbort.abort();
-        destroyArtplayer();
-        hideAnimeMsg();
-        if (animeMount) animeMount.hidden = true;
-        const mf = mainIframe();
-        if (mf) mf.hidden = false;
-        const pBtn = document.getElementById('p-popout');
-        if (pBtn) pBtn.hidden = false;
-      }
-      if (!isAnimePlayer && mirror && mirror.value === 'artplayer') {
-        loadMediaArtplayer();
-        return;
-      }
-      if (!isAnimePlayer && mediaMount) {
-        if (mediaAbort) mediaAbort.abort();
-        destroyMediaArtplayer();
-        hideMediaMsg();
-        mediaMount.hidden = true;
-        const mf = mainIframe();
-        if (mf) mf.hidden = false;
-        const pBtn = document.getElementById('p-popout');
-        if (pBtn) pBtn.hidden = false;
-      }
-      const u = url();
-      if (pipWin && !pipFrame) { try { pipWin.location.href = u; } catch {} return; } // plain pop-up
-      let f = frame();
-      if (!f) return;
-      f = applyAdSandbox(f, u);
-      if (pipFrame && f !== pipFrame) pipFrame = f;
-      f.referrerPolicy = u.includes('embed.pstream.cfd') ? 'no-referrer-when-downgrade' : 'no-referrer';
-      if (force || f.src !== u) f.src = u;
-    };
-
-    // Playback events posted by Vidy / P-Stream players. Only trust our own iframe.
-    let lastSaved = 0;
-    let lastServerSync = 0;
-    let pstreamNextTimer = null;
-
-    // Synchronize playback progress to active profile's watch history on backend
-    function syncHistoryToServer(time, dur) {
-      if (!Number.isFinite(time)) return;
-      const now = Date.now();
-      if (now - lastServerSync < 10000 && time > 0) return; // throttle 10s
-      lastServerSync = now;
-      const titleEl = document.querySelector('.d-info h1');
-      const posterImg = document.querySelector('.d-poster img');
-      const mediaType = cfg.anime ? 'anime' : (cfg.isSeries ? 'series' : 'movie');
-      const payload = {
-        media_type: mediaType,
-        media_id: String(cfg.id || cfg.key),
-        title: titleEl ? titleEl.childNodes[0].textContent.trim() : (cfg.title || 'Untitled'),
-        poster_url: posterImg ? posterImg.src : '',
-        href: window.location.pathname,
-        season: cfg.isSeries ? state.s : null,
-        episode: cfg.isSeries ? state.e : null,
-        progress_seconds: Math.floor(time || 0),
-        duration_seconds: Math.floor(dur || 0)
-      };
-      try {
-        fetch('/api/history', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          keepalive: true
-        }).catch(() => {});
-      } catch {}
-    }
-
-    function onPlayerMessage(e) {
-      const activeF = frame();
-      if (!activeF || e.source !== activeF.contentWindow) return;
-      let msg = e.data;
-      if (typeof msg === 'string') {
-        try { msg = JSON.parse(msg); } catch { return; }
-      }
-      if (!msg || typeof msg !== 'object') return;
-
-      // Do NOT process MEDIA_DATA for episode navigation — MEDIA_DATA is a bulk localStorage dump
-      // where last_episode_watched can be stale and falsely revert state.e to 1.
-      if (msg.type === 'MEDIA_DATA') return;
-      // Accept { type: 'PLAYER_EVENT', data: {...} }, { type: 'pstream', event: '...', media: {...}, time, duration }, and direct { event: '...' }
-      const isPStreamEvt = msg.type === 'pstream';
-      const isPlayerEvt = isPStreamEvt || msg.type === 'PLAYER_EVENT' || typeof msg.event === 'string' || typeof msg.data?.event === 'string';
-      if (!isPlayerEvt) return;
-
-      const data = (msg.data && typeof msg.data === 'object') ? msg.data : msg;
-      const isAnime = Boolean(cfg.anime || data.type === 'anime' || msg.media?.kind === 'anime');
-      let epNum;
-      let snNum;
-
-      if (isPStreamEvt) {
-        epNum = msg.media?.episode != null ? Number(msg.media.episode) : NaN;
-        if (isAnime && Number.isFinite(epNum) && epNum > 0) {
-          const tab = cfg.seasons?.find(x => epNum >= (x.start || 1) && (!x.episodes || epNum <= (x.start || 1) + x.episodes - 1));
-          snNum = tab ? tab.n : 1;
-        } else {
-          snNum = msg.media?.season != null ? Number(msg.media.season) : NaN;
-        }
-      } else if (isAnime) {
-        // Vidy's anime URL structure is /anime/:id/:episode (there is no season param).
-        // Inside Vidy's video player (chunk 5114), param 1 (episode) is assigned to `season`, while `episode` defaults to 1.
-        // Therefore, for anime events from Vidy, `data.season` is the real episode number, whereas `data.episode` is always 1!
-        const rawSeason = data.season != null ? data.season : msg.season;
-        const rawEpisode = data.episode != null ? data.episode : msg.episode;
-        const parsedSeason = rawSeason != null ? Number(rawSeason) : NaN;
-        const parsedEpisode = rawEpisode != null ? Number(rawEpisode) : NaN;
-        epNum = Number.isFinite(parsedSeason) && parsedSeason > 0
-          ? parsedSeason
-          : (Number.isFinite(parsedEpisode) && parsedEpisode > 0 ? parsedEpisode : state.e);
-
-        const tab = cfg.seasons?.find(x => epNum >= (x.start || 1) && (!x.episodes || epNum <= (x.start || 1) + x.episodes - 1));
-        snNum = tab ? tab.n : 1;
-      } else {
-        const rawEpisode = data.episode != null ? data.episode : msg.episode;
-        const rawSeason = data.season != null ? data.season : msg.season;
-        epNum = rawEpisode != null ? Number(rawEpisode) : NaN;
-        snNum = rawSeason != null ? Number(rawSeason) : NaN;
-      }
-
-      const event = data.event || msg.event;
-      if (isPStreamEvt && (event === 'error' || event === 'status')) return;
-
-      // 1. If we commanded a manual navigation, ignore any stale messages from old episodes until target loads
-      if (pendingNav) {
-        if (Date.now() < pendingNav.deadline) {
-          if (Number.isFinite(epNum) && epNum === pendingNav.e && (!snNum || snNum === pendingNav.s)) {
-            pendingNav = null; // Target episode arrived!
-          } else {
-            return; // Drop stale messages from old episode while target is loading
-          }
-        } else {
-          pendingNav = null;
-          // Deadline expired: do not let an event from an old episode revert state.e
-          if (Number.isFinite(epNum) && epNum !== state.e) return;
-        }
-      }
-
-      // 2. Synchronize when user navigates inside Vidy or P-Stream (Next Episode button, Episodes drawer, etc.)
-      if (cfg.isSeries && Number.isFinite(epNum) && epNum > 0) {
-        const diffEp = epNum !== state.e;
-        const diffSn = Number.isFinite(snNum) && snNum > 0 && snNum !== state.s;
-        if (diffEp || diffSn) {
-          // Clear previously finished episode's saved position so re-watching starts at 0:00
-          try { localStorage.removeItem(posKey(state.s, state.e)); } catch {}
-          const targetSn = diffSn ? snNum : state.s;
-          clearTimeout(pstreamNextTimer);
-          if (isPStreamEvt && typeof window._cinebaseSyncEpisodeUI === 'function') {
-            // P-Stream already transitioned internally inside its React player — sync UI/counter smoothly without reloading iframe
-            window._cinebaseSyncEpisodeUI(targetSn, epNum);
-          } else {
-            play(targetSn, epNum);
-          }
-          return;
-        }
-      }
-
-      const rawTime = data.currentTime != null ? data.currentTime : (msg.currentTime != null ? msg.currentTime : msg.time);
-      const currentTime = rawTime != null ? Number(rawTime) : NaN;
-      const rawDur = data.duration != null ? data.duration : msg.duration;
-      const duration = rawDur != null ? Number(rawDur) : NaN;
-
-      // 3. Save watch progress periodically during playback
-      if (Number.isFinite(currentTime)) {
-        const isNearEnd = Number.isFinite(duration) && duration > 60 && (currentTime >= duration - 90 || currentTime / duration >= 0.90);
-        const isFinished = Number.isFinite(duration) && duration > 60 && currentTime >= duration - 1;
-
-        if (isFinished && cfg.isSeries && autoNext && !pendingNav && !isPStreamEvt) {
-          // Episode reached the end on non-SPA iframe player -> clear saved position and advance cleanly
-          try { localStorage.removeItem(posKey(snNum || state.s, epNum || state.e)); } catch {}
-          lastSaved = 0;
-          const nxt = step(1);
-          if (nxt) {
-            play(nxt.s, nxt.e);
-            return;
-          }
-        } else if (isNearEnd) {
-          // If within credits / end, clear saved position so future visits start from 0:00
-          try { localStorage.removeItem(posKey(snNum || state.s, epNum || state.e)); } catch {}
-          lastSaved = 0;
-          syncHistoryToServer(duration || currentTime, duration);
-        } else if (Math.abs(currentTime - lastSaved) >= 5) {
-          lastSaved = currentTime;
-          try {
-            localStorage.setItem(posKey(snNum || state.s, epNum || state.e), JSON.stringify({
-              t: currentTime,
-              d: Number.isFinite(duration) && duration > 0 ? duration : null
-            }));
-          } catch {}
-          syncHistoryToServer(currentTime, duration);
-        }
-      }
-
-      // 4. When episode finishes, advance to next episode if autoNext is on
-      if (event === 'ended') {
-        try { localStorage.removeItem(posKey(snNum || state.s, epNum || state.e)); } catch {}
-        lastSaved = 0;
-        syncHistoryToServer(duration || 0, duration || 0);
-        if (cfg.isSeries && autoNext && !pendingNav) {
-          const nxt = step(1);
-          if (nxt) {
-            if (isPStreamEvt) {
-              // Give P-Stream's SPA auto-next ~4s to transition without leaving fullscreen; fall back to reload only if needed
-              clearTimeout(pstreamNextTimer);
-              pstreamNextTimer = setTimeout(() => {
-                if (!pendingNav && state.e === (epNum || state.e)) play(nxt.s, nxt.e);
-              }, 4000);
-            } else {
-              play(nxt.s, nxt.e);
-            }
-          }
-        }
-      }
-    }
-    addEventListener('message', onPlayerMessage);
-    window.addEventListener('beforeunload', () => {
-      if (lastSaved > 0) syncHistoryToServer(lastSaved, 0);
-    });
-
-    const popBtn = document.getElementById('p-popout');
-    const fsBtn = document.getElementById('p-fullscreen');
-    if (fsBtn) {
-      fsBtn.addEventListener('click', togglePlayerFullscreen);
-      document.addEventListener('fullscreenchange', syncFullscreenBtn);
-      document.addEventListener('webkitfullscreenchange', syncFullscreenBtn);
-    }
-
-    // Keyboard 'F' shortcut for full screen
-    window.addEventListener('keydown', (e) => {
-      if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        const tag = document.activeElement?.tagName?.toLowerCase();
-        if (tag !== 'input' && tag !== 'textarea' && tag !== 'select') {
-          e.preventDefault();
-          togglePlayerFullscreen();
-        }
-      }
-    });
-    const popped = document.getElementById('p-popped');
-    let pollClosed;
-
-    function bringBack() {
-      if (!pipWin) return;
-      const w = pipWin;
-      pipWin = null;
-      pipFrame = null;
-      clearInterval(pollClosed);
-      player.classList.remove('popped');
-      popped.hidden = true;
-      popBtn.textContent = '⧉ Pop out';
-      load(); // back in the page, resuming from the saved position
-      try { if (!w.closed) w.close(); } catch {}
-    }
-
-    async function popOut() {
-      if (pipWin) return bringBack();
-      const u = url();
-      if ('documentPictureInPicture' in window) {
-        try {
-          pipWin = await documentPictureInPicture.requestWindow({ width: 640, height: 360 });
-        } catch { pipWin = null; }
-      }
-      if (pipWin) {
-        const d = pipWin.document;
-        d.title = document.querySelector('.d-info h1')?.childNodes[0]?.textContent.trim() || 'CineBase';
-        const style = d.createElement('style');
-        style.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}';
-        d.head.append(style);
-        const curFrame = mainIframe();
-        pipFrame = d.createElement('iframe');
-        for (const a of ['allow', 'referrerpolicy', 'allowfullscreen', 'title']) {
-          if (curFrame?.hasAttribute(a)) pipFrame.setAttribute(a, curFrame.getAttribute(a));
-        }
-        pipFrame = applyAdSandbox(pipFrame, u);
-        pipFrame.src = u;
-        d.body.append(pipFrame);
-        pipWin.addEventListener('message', onPlayerMessage); // the player now reports to the pop-out window
-        pipWin.addEventListener('pagehide', bringBack);
-      } else {
-        // No Document PiP (Firefox, Safari): a normal small window — not always on top
-        pipWin = window.open(u, 'cinebase-player', 'popup,width=720,height=405');
-        if (!pipWin) { popBtn.textContent = 'Allow pop-ups to pop out'; return; }
-        pollClosed = setInterval(() => { if (pipWin?.closed) bringBack(); }, 700);
-      }
-      const mf = mainIframe();
-      if (mf) mf.src = 'about:blank'; // stop the page copy so audio doesn't play twice
-      player.classList.add('popped');
-      popped.hidden = false;
-      popBtn.textContent = '⤓ Bring back';
-    }
-
-    if (popBtn && mainIframe()) popBtn.addEventListener('click', popOut);
-    const bringBackBtn = document.getElementById('p-bringback');
-    if (bringBackBtn) bringBackBtn.addEventListener('click', bringBack);
-    addEventListener('pagehide', () => { try { pipWin?.close(); } catch {} });
-
-    if (cfg.isSeries) {
-      const seasons = cfg.seasons;
-      const tabs = [...document.querySelectorAll('.season-tab')];
-      const list = document.getElementById('ep-list');
-      const now = document.getElementById('ep-now');
-      const prev = document.getElementById('ep-prev'), next = document.getElementById('ep-next');
-      const quickPrev = document.getElementById('p-quick-prev'), quickNext = document.getElementById('p-quick-next');
-      const quickSelect = document.getElementById('p-quick-select');
-      const cache = {}; // season number -> episodes from TMDB / AniList (or null if unavailable)
-      if (cfg.initialEpisodes && Array.isArray(cfg.initialEpisodes) && cfg.initialEpisodes.length) {
-        cache[1] = cfg.initialEpisodes;
-      }
-      let shown = null; // season whose episodes are listed
-
-      const sIdx = s => seasons.findIndex(x => x.n === s);
-      const count = s => cache[s]?.length || seasons[sIdx(s)]?.episodes || null;
-      const first = s => seasons[sIdx(s)]?.start || 1; // anime tabs start at 101, 201, …
-      const last = s => (count(s) ? first(s) + count(s) - 1 : null);
-      const aired = (s, e) => { const ep = cache[s]?.find(x => x.n === e); return !ep || ep.aired; };
-      const fmtDate = d => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-      const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-
-      async function episodes(s) {
-        if (s in cache) return cache[s];
-        if (!cfg.epBase) return (cache[s] = null);
-        try {
-          const r = await fetch(`${cfg.epBase}${s}`);
-          cache[s] = r.ok ? await r.json() : null;
-        } catch { cache[s] = null; }
-        return cache[s];
-      }
-
-      function card(s, ep) {
-        const b = el('button', 'ep-card');
-        b.type = 'button';
-        b.dataset.e = ep.n;
-        if (ep.overview) b.title = ep.overview;
-        const thumb = el('span', 'ep-thumb');
-        if (ep.still) {
-          const img = el('img');
-          img.src = ep.still;
-          img.alt = '';
-          img.loading = 'lazy';
-          img.decoding = 'async';
-          img.onerror = () => img.remove();
-          thumb.append(img);
-        }
-        thumb.append(el('span', 'ep-badge', `E${ep.n}`), el('span', 'ep-playing', '▶ Playing'));
-        const info = el('span', 'ep-info');
-        const meta = ep.aired === false
-          ? (ep.air_date ? `Airs ${fmtDate(ep.air_date)}` : 'Not aired yet')
-          : [ep.runtime && `${ep.runtime} min`, ep.air_date && fmtDate(ep.air_date)].filter(Boolean).join(' · ');
-        info.append(el('b', null, ep.name), el('small', null, meta));
-        b.append(thumb, info);
-        if (ep.aired === false) { b.disabled = true; b.classList.add('upcoming'); }
-        else b.addEventListener('click', () => play(s, ep.n));
-        return b;
-      }
-
-      // Neighbouring episode, crossing into the next/previous season when counts are known
-      function step(dir) {
-        const end = last(state.s);
-        if (dir > 0) {
-          if (!end || state.e < end) return aired(state.s, state.e + 1) ? { s: state.s, e: state.e + 1 } : null;
-          const ns = seasons[sIdx(state.s) + 1];
-          return ns ? { s: ns.n, e: first(ns.n) } : null;
-        }
-        if (state.e > first(state.s)) return { s: state.s, e: state.e - 1 };
-        const ps = seasons[sIdx(state.s) - 1];
-        return ps ? { s: ps.n, e: last(ps.n) || first(ps.n) } : null;
-      }
-
-      function syncQuickSelect() {
-        if (!quickSelect) return;
-        quickSelect.replaceChildren();
-        seasons.forEach(sn => {
-          const c = count(sn.n) || (cfg.anime ? Math.max(24, state.e) : 10);
-          const st = first(sn.n);
-          const container = seasons.length > 1 ? el('optgroup') : quickSelect;
-          if (seasons.length > 1) container.label = sn.name || `Season ${sn.n}`;
-          for (let e = st; e < st + c; e++) {
-            const epData = cache[sn.n]?.find(x => x.n === e);
-            const opt = el('option', null, cfg.anime
-              ? `Ep ${e}${epData?.name && epData.name !== `Episode ${e}` ? ` · ${epData.name}` : ''}`
-              : `S${sn.n} E${e}${epData?.name && epData.name !== `Episode ${e}` ? ` · ${epData.name}` : ''}`);
-            opt.value = `${sn.n}:${e}`;
-            container.append(opt);
-          }
-          if (seasons.length > 1) quickSelect.append(container);
-        });
-        const currentVal = `${state.s}:${state.e}`;
-        quickSelect.value = currentVal;
-        if (quickSelect.value !== currentVal) {
-          const opt = el('option', null, cfg.anime ? `Ep ${state.e}` : `S${state.s} E${state.e}`);
-          opt.value = currentVal;
-          quickSelect.append(opt);
-          quickSelect.value = currentVal;
-        }
-      }
-
-      function mark() {
-        list.querySelectorAll('.ep-card').forEach(c => {
-          const on = shown === state.s && +c.dataset.e === state.e;
-          c.classList.toggle('on', on);
-          c.setAttribute('aria-current', on ? 'true' : 'false');
-          if (on) list.scrollTo({ left: c.offsetLeft - list.offsetLeft - 8, behavior: 'smooth' }); // horizontal only
-        });
-        const name = cache[state.s]?.find(x => x.n === state.e)?.name;
-        const label = cfg.anime ? `Episode ${state.e}` : `Season ${state.s} · Episode ${state.e}`;
-        now.textContent = label + (name && name !== `Episode ${state.e}` ? ` — ${name}` : '');
-        if (jump) jump.value = state.e;
-        if (quickSelect) quickSelect.value = `${state.s}:${state.e}`;
-        const canPrev = !!step(-1);
-        const canNext = !!step(1);
-        prev.disabled = !canPrev;
-        next.disabled = !canNext;
-        if (quickPrev) quickPrev.disabled = !canPrev;
-        if (quickNext) quickNext.disabled = !canNext;
-      }
-
-      function renderCards(s, eps) {
-        const items = eps?.length
-          ? eps
-          : Array.from({ length: count(s) || (cfg.anime ? Math.max(24, state.e) : 10) }, (_, i) => ({ n: first(s) + i, name: `Episode ${first(s) + i}` }));
-        list.replaceChildren(...(items.length ? items.map(ep => card(s, ep)) : [el('p', 'ep-msg', cfg.anime ? 'Episode list unavailable — enter an episode number or use Prev / Next.' : 'Episode list unavailable — use Prev / Next.')]));
-      }
-
-      async function showSeason(s) {
-        shown = s;
-        tabs.forEach(t => {
-          const on = +t.dataset.season === s;
-          t.setAttribute('aria-selected', String(on));
-          if (on) t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        });
-
-        // 1. Render cards instantly from cache or known counts (0ms delay)
-        renderCards(s, cache[s]);
-        syncQuickSelect();
-        mark();
-
-        // 2. Fetch full metadata in background (enriching titles, stills, air dates)
-        const eps = await episodes(s);
-        if (shown !== s) return; // switched again while loading
-        if (eps?.length) {
-          renderCards(s, eps);
-          syncQuickSelect();
-          mark();
-        }
-      }
-
-      let prefetchTimer = null;
-      function schedulePrefetch() {
-        if (!cfg.isSeries || isAnimePlayer) return;
-        clearTimeout(prefetchTimer);
-        prefetchTimer = setTimeout(() => {
-          const nxt = step(1);
-          if (!nxt) return;
-          if (mirror && mirror.value === 'artplayer') {
-            const qs = new URLSearchParams({
-              title: cfg.title || '',
-              year: String(cfg.year || ''),
-              tmdbId: String(cfg.tmdbId || cfg.id || ''),
-              type: 'Series',
-              season: String(nxt.s || 1),
-              episode: String(nxt.e || 1)
-            });
-            fetch(`/api/media/watch?${qs.toString()}`).catch(() => {});
-            return;
-          }
-          try {
-            const nextHref = url(nxt.s, nxt.e);
-            let link = document.getElementById('p-prefetch-next');
-            if (!link) {
-              link = document.createElement('link');
-              link.id = 'p-prefetch-next';
-              link.rel = 'prefetch';
-              link.as = 'document';
-              document.head.appendChild(link);
-            }
-            link.href = nextHref;
-          } catch {}
-        }, 3500);
-      }
-
-      window._cinebasePrefetchAnime = (winningProvider) => {
-        const nxt = step(1);
-        if (!nxt || !winningProvider || winningProvider === 'vidy') return;
-        clearTimeout(prefetchTimer);
-        prefetchTimer = setTimeout(() => {
-          const qs = new URLSearchParams({ audio: animeAudio, provider: winningProvider });
-          fetch(`/api/anime/watch/${encodeURIComponent(cfg.id)}/${encodeURIComponent(nxt.e)}?${qs.toString()}`).catch(() => {});
-        }, 5000);
-      };
-
-      window._cinebaseStepNext = () => {
-        const nxt = step(1);
-        if (nxt) play(nxt.s, nxt.e);
-      };
-
-      function commitEpisode(s, e, { reload = true } = {}) {
-        clearTimeout(pstreamNextTimer);
-        s = Number(s); e = Number(e);
-        if (cfg.anime) {
-          const tab = seasons.find(x => e >= first(x.n) && (!last(x.n) || e <= last(x.n)));
-          s = tab ? tab.n : (seasons[0]?.n || 1);
-        }
-        state.s = s; state.e = e;
-        lastSaved = 0;
-        try { localStorage.setItem(EP_KEY, JSON.stringify(state)); } catch {}
-        pendingNav = reload ? { s, e, deadline: Date.now() + 25000 } : null;
-        if (reload) load(true);
-        if (shown !== s) showSeason(s); else mark();
-        schedulePrefetch();
-      }
-
-      window._cinebaseSyncEpisodeUI = (s, e) => commitEpisode(s, e, { reload: false });
-      function play(s, e) { commitEpisode(s, e, { reload: true }); }
-
-      tabs.forEach(t => t.addEventListener('click', () => showSeason(+t.dataset.season)));
-      // Anime: jump straight to any episode number (long shows / unknown counts)
-      const jump = document.getElementById('ep-jump');
-      jump?.addEventListener('change', () => {
-        const e = Math.max(1, parseInt(jump.value, 10) || 1);
-        const tab = seasons.find(x => e >= first(x.n) && (!last(x.n) || e <= last(x.n))) || seasons[seasons.length - 1];
-        play(tab.n, e);
-      });
-      prev.addEventListener('click', () => { const t = step(-1); if (t) play(t.s, t.e); });
-      next.addEventListener('click', () => { const t = step(1); if (t) play(t.s, t.e); });
-      if (quickPrev) quickPrev.addEventListener('click', () => { const t = step(-1); if (t) play(t.s, t.e); });
-      if (quickNext) quickNext.addEventListener('click', () => { const t = step(1); if (t) play(t.s, t.e); });
-      if (quickSelect) {
-        quickSelect.addEventListener('change', () => {
-          const [s, e] = quickSelect.value.split(':').map(Number);
-          if (s && e) play(s, e);
-        });
-      }
-
-      // Resume where this viewer left off
-      try {
-        const saved = JSON.parse(localStorage.getItem(EP_KEY) || 'null');
-        if (saved && sIdx(saved.s) >= 0 && saved.e >= 1) Object.assign(state, { s: saved.s, e: saved.e });
-      } catch {}
-      if (cfg.anime) {
-        const tab = seasons.find(x => state.e >= first(x.n) && (!last(x.n) || state.e <= last(x.n)));
-        state.s = tab ? tab.n : (seasons[0]?.n || 1);
-      } else {
-        if (sIdx(state.s) < 0 && seasons.length) state.s = seasons[0].n;
-        if (state.e < first(state.s)) state.e = first(state.s);
-      }
-      if (state.s !== 1 || state.e !== 1) {
-        pendingNav = { s: state.s, e: state.e, deadline: Date.now() + 15000 };
-      }
-      showSeason(state.s);
-      schedulePrefetch();
-    }
-
-    load();
+    adsToggle.checked = localStorage.getItem('cinebase.showAds') !== 'true';
+    adsToggle.addEventListener('change', () => localStorage.setItem('cinebase.showAds', adsToggle.checked ? 'false' : 'true'));
   }
 
   // Cast / Person detail page interactions (Follow + Bio read more + Filmography tabs, sorting, expand)

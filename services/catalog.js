@@ -1,14 +1,12 @@
-// Catalog data assembly shared by the web pages (routes/site.js renders it with EJS)
-// and the JSON API (routes/api-v1.js). Nothing here touches req/res.
+// Catalog data for the JSON API (routes/api-v1.js). Nothing here touches req/res.
+// Screens that look like a page of the website use that page's own code instead (routes/*.js, `data`).
 //
 // Errors from TMDB / AniList are re-thrown with `err.source = 'tmdb' | 'anilist'` so callers
 // can pick the right "service unavailable" message. Functions return null for "not found".
 const db = require('../db');
 const tmdb = require('./tmdb');
 const anilist = require('./anilist');
-const vidsrc = require('./vidsrc');
-const anivexa = require('./anivexa');
-const mediaStreams = require('./media-streams');
+const providers = require('./provider-resolver');
 
 const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key';
 const DISCOVER_SORTS = { popular: 'Most popular', rating: 'Top rated', newest: 'Newest' };
@@ -67,10 +65,7 @@ async function getPublicHomeRows() {
 
   if (rows.length) {
     // TMDB covers the big rows; show what's specific to this CineBase
-    rows.push(
-      { name: 'Your CineBase', link: '/browse?sort=new', items: await localCards(`SELECT ${CARD_COLS} FROM titles ORDER BY id DESC LIMIT 20`) },
-      { name: 'On Your Plex', link: '/browse?source=plex', items: await localCards(`SELECT ${CARD_COLS} FROM titles WHERE plex_rating_key IS NOT NULL ORDER BY updated_at DESC LIMIT 20`) }
-    );
+    rows.push({ name: 'On Your Plex', link: '/browse?source=plex', items: await localCards(`SELECT ${CARD_COLS} FROM titles WHERE plex_rating_key IS NOT NULL ORDER BY updated_at DESC LIMIT 20`) });
   } else {
     const localHero = (await db.all('SELECT * FROM titles WHERE backdrop_url IS NOT NULL AND rating IS NOT NULL ORDER BY rating DESC LIMIT 5'));
     hero = withHref(localHero.length ? localHero : (await db.all('SELECT * FROM titles ORDER BY rating DESC LIMIT 5')));
@@ -270,91 +265,14 @@ async function suggest(q) {
   } catch (e) { return tag('tmdb')(e); }
 }
 
-// ---------------------------------------------------------------- TITLE DETAIL
-
-// source: 'movie' | 'tv' (TMDB id), 'anime' (AniList id), 'local' (CineBase titles.id).
-// Returns { item, player, similar, cast, castTitle?, related?, animeHref?, source } or null if not found.
-async function getTitleDetail(source, id) {
-  id = String(id || '');
-  if (source === 'anime') {
-    if (!/^\d+$/.test(id)) return null;
-    let data;
-    try { data = await anilist.titlePage(id); }
-    catch (e) { if (e.status === 404) return null; return tag('anilist')(e); }
-    const player = vidsrc.player(data.item, { seasons: data.seasons, initialEpisodes: data.initialEpisodes });
-    return {
-      item: data.item, player, similar: data.similar, cast: data.cast, castTitle: 'Characters',
-      related: data.related, source: { media: 'anime', localId: null }
-    };
-  }
-
-  if (source === 'local') {
-    const item = (await db.get('SELECT * FROM titles WHERE id = ?', id));
-    if (!item) return null;
-    const similar = (await db.all(`SELECT ${CARD_COLS} FROM titles WHERE genre = ? AND id != ? ORDER BY rating DESC LIMIT 12`, item.genre, item.id));
-    // Titles linked to AniList or TMDB get the cast row and, for series, the full season/episode picker
-    let seasons = null, cast = [], initialEpisodes = null;
-    if (item.anilist_id) {
-      try {
-        const extra = await anilist.titlePage(item.anilist_id);
-        seasons = extra.seasons;
-        cast = extra.cast;
-        initialEpisodes = extra.initialEpisodes;
-        if (!item.poster_url && extra.item.poster_url) item.poster_url = extra.item.poster_url;
-        if (!item.backdrop_url && extra.item.backdrop_url) item.backdrop_url = extra.item.backdrop_url;
-        if (!item.episode_count && extra.item.episode_count) item.episode_count = extra.item.episode_count;
-      } catch (e) { console.error('AniList extras failed:', e.message); }
-    } else if (item.tmdb_id && tmdb.enabled()) {
-      try {
-        const extra = await tmdb.titlePage(item.type === 'Series' ? 'tv' : 'movie', item.tmdb_id);
-        seasons = extra.seasons;
-        cast = extra.cast;
-      } catch (e) { console.error('TMDB extras failed:', e.message); }
-    }
-    const player = vidsrc.player(item, { seasons, tvId: item.anilist_id ? null : (seasons ? item.tmdb_id : null), initialEpisodes });
-    return { item, player, similar, cast, source: null };
-  }
-
-  if (source === 'movie' || source === 'tv') {
-    const media = source;
-    if (!tmdb.enabled() || !/^\d+$/.test(id)) return null;
-    let data;
-    try { data = await tmdb.titlePage(media, id); }
-    catch (e) { if (e.status === 404) return null; return tag('tmdb')(e); }
-    const t = data.item;
-    // Same title already in CineBase? Link it (Plex button, admin shortcut)
-    const local = (await db.get('SELECT id, plex_rating_key FROM titles WHERE tmdb_id = ? AND type = ?', t.tmdb_id, t.type))
-      || (t.imdb_id ? (await db.get('SELECT id, plex_rating_key FROM titles WHERE imdb_id = ?', t.imdb_id)) : null);
-    const blank = v => (v === '' ? null : v);
-    const item = {
-      ...t,
-      id: local?.id ?? t.tmdb_id,
-      imdb_id: blank(t.imdb_id),
-      rating: blank(t.rating),
-      seasons: blank(t.seasons),
-      duration_min: blank(t.duration_min),
-      plex_rating_key: local?.plex_rating_key || null
-    };
-    const player = vidsrc.player(item, { seasons: data.seasons, tvId: media === 'tv' ? t.tmdb_id : null });
-    let animeHref = null;
-    if (data.isAnime) {
-      try { const aid = await anilist.match(t.title, t.release_year); if (aid) animeHref = `/a/${aid}#watch`; }
-      catch (e) { console.error('AniList match failed:', e.message); }
-    }
-    return {
-      item, player, similar: data.similar, cast: data.cast, animeHref,
-      source: { media, tmdbId: t.tmdb_id, localId: local?.id || null }
-    };
-  }
-  return null;
-}
+// ---------------------------------------------------------------- PLAYERS
 
 // Flat, client-agnostic list of playback choices in priority order (Vidy -> Server 1 -> Direct Auto -> others).
 // 'embed' options are iframe/WebView players; 'direct' means "ask /api/v1/streams/* for an HLS/MP4 URL".
 function playerOptions(player) {
   if (!player) return [];
   const fill = (tpl, id) => tpl.replace('{id}', encodeURIComponent(id));
-  return (player.options || []).map(o => {
+  const mapped = (player.options || []).map(o => {
     if (o.domain === 'artplayer') return { key: 'direct', label: 'Direct (Auto)', kind: 'direct', id: o.id };
     return {
       key: o.domain,
@@ -365,7 +283,11 @@ function playerOptions(player) {
       urlTemplate: `https://${o.domain}${fill(o.path || '', o.id)}`,
       startParam: o.startParam || null
     };
-  }).concat(player.isAnime ? [{ key: 'direct', label: 'Direct (Auto)', kind: 'direct', id: player.cfg?.id || null }] : []);
+  });
+  const hasDirect = mapped.some(o => o.kind === 'direct');
+  return player.isAnime && !hasDirect
+    ? mapped.concat([{ key: 'direct', label: 'Direct (Auto)', kind: 'direct', id: player.cfg?.id || null }])
+    : mapped;
 }
 
 // ---------------------------------------------------------------- EPISODES / PEOPLE
@@ -401,6 +323,10 @@ async function getPersonDetail(source, id) {
 // ---------------------------------------------------------------- DIRECT STREAMS
 
 const str = v => (typeof v === 'string' ? v.trim() : '');
+const langParam = v => {
+  const s = str(v).toLowerCase();
+  return s && s.length <= 12 && /^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$/.test(s) ? s : '';
+};
 const badRequest = msg => Object.assign(new Error(msg), { status: 400 });
 
 // Movie/series direct sources (Stremio-compatible addons). Throws status 400 on bad input.
@@ -410,9 +336,23 @@ async function getMediaStreams(query = {}) {
   const type = query.type === 'Series' || query.type === 'tv' ? 'Series' : 'Movie';
   const season = parseInt(query.season, 10) || 1;
   const episode = parseInt(query.episode, 10) || 1;
-  const params = { title, year: str(query.year), tmdbId: str(query.tmdbId), type, season, episode };
-  const kari = await require('./kari-tv').media(params, query).catch(() => null);
-  return kari || mediaStreams.getMediaStreams(params);
+  const imdbRaw = str(query.imdbId);
+  const imdbId = /^tt\d+$/i.test(imdbRaw) ? imdbRaw : '';
+  const openSubtitles = (query.openSubtitles === '0' || query.openSubtitles === 'false' || query.openSubtitles === false) ? false : undefined;
+  return providers.getMediaStreams({
+    title,
+    year: str(query.year),
+    tmdbId: str(query.tmdbId),
+    imdbId,
+    type,
+    season,
+    episode,
+    preferredQuality: str(query.quality),
+    audioLang: langParam(query.audioLang),
+    subLang: langParam(query.subLang),
+    openSubtitles,
+    all: query.all === '1'
+  });
 }
 
 // Anime direct sources (Anivexa servers). Throws status 400 on bad input.
@@ -431,7 +371,29 @@ async function getAnimeStreams(anilistId, ep, query = {}) {
       year = year || String(info?.item?.release_year || '');
     } catch {}
   }
-  return anivexa.getWatchSources(anilistId, ep, audio, provider, { title, year, tmdbId: str(query.tmdbId) });
+  return providers.getAnimeSources(anilistId, ep, audio, provider, {
+    title,
+    year,
+    tmdbId: str(query.tmdbId),
+    preferredQuality: str(query.quality),
+    subLang: langParam(query.subLang)
+  });
+}
+
+async function getSubtitles(query = {}) {
+  const modeRaw = str(query.mode || query.type).toLowerCase();
+  const mode = modeRaw === 'anime' ? 'anime' : (modeRaw === 'tv' || modeRaw === 'series' ? 'tv' : 'movies');
+  return providers.getSubtitles({
+    mode,
+    title: str(query.title).slice(0, 180),
+    tmdbId: /^\d+$/.test(str(query.tmdbId)) ? str(query.tmdbId) : '',
+    season: Math.max(1, parseInt(query.season, 10) || 1),
+    episode: Math.max(1, parseInt(query.episode, 10) || 1),
+    lang: langParam(query.lang),
+    subLang: langParam(query.subLang),
+    id: str(query.id).slice(0, 200),
+    resolver: str(query.resolver).slice(0, 80)
+  });
 }
 
 async function isPersonFollowed(profileId, source, id) {
@@ -448,8 +410,8 @@ module.exports = {
   getPublicHomeRows, getPersonalProfileRows,
   getDiscoverCatalog, getCategories,
   searchCatalog, suggest,
-  getTitleDetail, playerOptions,
+  playerOptions,
   getSeasonEpisodes, getAnimeEpisodes,
   getPersonDetail, isPersonFollowed,
-  getMediaStreams, getAnimeStreams
+  getMediaStreams, getAnimeStreams, getSubtitles
 };

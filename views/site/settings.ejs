@@ -1,0 +1,58 @@
+<%- include('_head') %>
+<% const isAdmin = user && user.role === 'admin'; %>
+<main class="b-page settings-page">
+  <div class="b-head"><h1 class="b-title">Settings</h1><p class="b-count">Saved on this device.</p></div>
+
+  <section class="panel">
+    <h2>Theme</h2>
+    <p>Midnight takes its colours from the artwork on screen. The others paint the whole site in their own colour. You can also switch from the gear menu.</p>
+    <div class="theme-grid">
+      <%- include('_theme_buttons', { dots: false }) %>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Display</h2>
+    <label class="pref"><span><b>Reduce motion</b><small>Turns off zooms, fades and moving backgrounds.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-motion"><span class="s-ad-slider"></span></span></label>
+    <label class="pref"><span><b>Turn off ads</b><small>Blocks pop-ups and redirects from the embedded players.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-ads" checked><span class="s-ad-slider"></span></span></label>
+    <% if (christmas) { %>
+    <label class="pref"><span><b>Christmas effects</b><small>Snow and lights on this device.</small></span><span class="s-ad-switch"><input type="checkbox" id="cj-pref-xmas" checked><span class="s-ad-slider"></span></span></label>
+    <div class="pref pref-seg pref-snow">
+      <label for="cj-pref-snow"><b>Snow intensity</b><small id="cj-pref-snow-note">How strongly the snow shows on this device. There is no snow while Reduce motion is on.</small></label>
+      <span class="snow-ctl"><input type="range" id="cj-pref-snow" min="10" max="100" step="5" value="45" aria-describedby="cj-pref-snow-note"><output id="cj-pref-snow-val" for="cj-pref-snow">45%</output></span>
+    </div>
+    <% } %>
+  </section>
+
+  <section class="panel" id="login-appearance">
+    <h2>Sign-in screen</h2>
+    <p>Choose how the sign-in page looks on this device.</p>
+    <div class="pref pref-seg">
+      <span><b>Layout</b><small>Interactive poster card deck or full-bleed backdrop when available.</small></span>
+      <div class="seg" role="group" aria-label="Sign-in layout">
+        <button type="button" class="seg-b" data-cj-login-layout="stack" aria-pressed="true">Cards</button>
+        <button type="button" class="seg-b" data-cj-login-layout="backdrop" aria-pressed="false">Backdrop</button>
+      </div>
+    </div>
+    <div class="pref pref-seg">
+      <span><b>Background gradient</b><small>Mix all five colours, pick a random one each visit, or follow your theme.</small></span>
+      <div class="seg" role="group" aria-label="Sign-in gradient">
+        <button type="button" class="seg-b" data-cj-login-gradient="blend" aria-pressed="true">All 5 blend</button>
+        <button type="button" class="seg-b" data-cj-login-gradient="random" aria-pressed="false">Random</button>
+        <button type="button" class="seg-b" data-cj-login-gradient="theme" aria-pressed="false">My theme</button>
+      </div>
+    </div>
+  </section>
+
+  <% if (isAdmin) { %>
+  <section class="panel" id="christmas">
+    <h2>Christmas mode <span class="tag">Admin</span></h2>
+    <p>Turns on snow, lights, the Santa hat and a Christmas films row for everyone. Each person can still switch the effects off for themselves here.</p>
+    <label class="pref"><span><b>Christmas mode for the whole site</b><small id="xmas-state"><%= christmas ? 'On for everyone' : 'Off' %></small></span><span class="s-ad-switch"><input type="checkbox" id="admin-xmas" <%= christmas ? 'checked' : '' %>><span class="s-ad-slider"></span></span></label>
+  </section>
+  <% } %>
+
+  <%# Profile & privacy: views/site/_profile_privacy.ejs (private viewing, statistics, recommendations) %>
+  <%- include('_profile_privacy') %>
+</main>
+<%- include('_foot') %>

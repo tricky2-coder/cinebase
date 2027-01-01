@@ -18,7 +18,7 @@
    - **Option B (Automatic Ad-Shielded WebView Fallback):** If extraction times out or uses encrypted MSE blobs, automatically promote an ad-blocked, popup-locked WebView with D-pad/media-key controls.
 4. **Single Backend & Monorepo Layout**
    - Extend the existing Express/Vercel backend ([server.js](file:///C:/Users/ashut/Downloads/cinebase/server.js), [api/index.js](file:///C:/Users/ashut/Downloads/cinebase/api/index.js)) with versioned JSON endpoints under `/api/v1/*` and Turso storage ([db.js](file:///C:/Users/ashut/Downloads/cinebase/db.js)).
-   - House the Android TV project cleanly in `apps/android/` inside this repository.
+   - House the Android TV project cleanly in `apps/tv-android/` inside this repository.
 5. **Phased Delivery**
    - **V1 Core:** Left Navigation Rail (`Search`, `Home`, `Movies`, `Series`, `Anime`, `My List`), `Who's Watching` + PIN Lock + QR Pairing, `Title Detail` + Episodes + Cast preview, and the **Hybrid ExoPlayer/WebView Player** with Resume Sync & Auto-Next Episode.
    - **V1.1:** Person/VA Detail screens, Cast Follow + Release Notification Feed, and Android TV Launcher **Watch Next / Continue Watching** channel integration.
@@ -69,8 +69,6 @@ Add two lightweight tables alongside `users`, `profiles`, `watchlists`, and `wat
 | `GET /api/v1/streams/media` & `/anime/:id/:ep` | `private, max-age=300` | Wraps `mediaStreams.getMediaStreams` & `anivexa.getWatchSources` cleanly for Bearer clients |
 | `GET/POST/DELETE /api/v1/watchlist*` & `/history*` | `private, no-store` | Reuses validated logic from [routes/profiles.js](file:///C:/Users/ashut/Downloads/cinebase/routes/profiles.js) under `requireApiUser` |
 
-> **Decision (2026-11-30): catalog endpoints require sign-in.** The site is login-only, so `/home`, `/discover`, `/categories`, `/search`, `/suggest`, `/title`, `/episodes` and `/person` need a Bearer token or session cookie and send `private, max-age=<N>` (N from the table above). The `public, s-maxage` policies apply only if `API_PUBLIC_CATALOG=1` is set. The TV app relies on its local Room cache for fast start instead of the CDN.
-
 > **Important Security Note:** Revisit the `ERR_ERL_KEY_GEN_IPV6` startup warning observed in [routes/profiles.js](file:///C:/Users/ashut/Downloads/cinebase/routes/profiles.js#L20) (`pinLimiter` `keyGenerator`) using `ipKeyGenerator(req.ip)` from `express-rate-limit` so IPv6 rate-limiting stays clean on `/api/v1/profiles/:id/switch` as well.
 
 ---
@@ -82,7 +80,7 @@ Streaming TV sticks (Google TV / Fire TV / Android TV boxes) typically have slow
 ### 3.1 Instant Launch & Zero Network Wait
 1. **Local Disk Snapshot (Room DB):** Cache the last Home rows, Hero metadata, and Continue Watching locally. Cold-starting the TV app renders a complete scrollable screen in **<100ms**, then reconciles quietly against `GET /api/v1/home` + `/api/v1/me/bootstrap`.
 2. **R8 Full Mode + Baseline Profiles:** Generate a Jetpack Compose **Baseline Profile** covering app launch, D-pad rail switching, fast horizontal row scrolling, and Player initialization so ART pre-compiles hot UI paths into native code inside the APK.
-3. **Edge-Split Payloads** *(only with `API_PUBLIC_CATALOG=1`; default is sign-in only, see §2.4)*: Keep `/api/v1/home` completely unauthenticated so **Vercel Edge CDN (`s-maxage=300`)** serves catalog JSON in ~30–60ms without waiting for a serverless Node cold start or Turso query, while `/api/v1/me/bootstrap` merges Continue Watching asynchronously.
+3. **Edge-Split Payloads:** Keep `/api/v1/home` completely unauthenticated so **Vercel Edge CDN (`s-maxage=300`)** serves catalog JSON in ~30–60ms without waiting for a serverless Node cold start or Turso query, while `/api/v1/me/bootstrap` merges Continue Watching asynchronously.
 
 ### 3.2 60fps D-Pad Focus Engine & Rendering (`androidx.tv:tv-material`)
 1. **GPU-Only Focus Animations:** On card focus (`onFocusChanged`), animate *only* `graphicsLayer { scaleX; scaleY; alpha }` (e.g., `1.0f -> 1.07f`, `120ms` `FastOutSlowInEasing`) and a crisp border highlight. **Never** animate layout bounds (`Modifier.size` / `padding` / elevation shadows on low-end GPUs), preventing per-frame re-measure spikes.
@@ -114,10 +112,10 @@ Streaming TV sticks (Google TV / Fire TV / Android TV boxes) typically have slow
 
 ---
 
-## 4. Android TV Module Structure (`apps/android/`)
+## 4. Android TV Module Structure (`apps/tv-android/`)
 
 ```text
-apps/android/
+apps/tv-android/
 ├── core/
 │   ├── model/        # Kotlinx-serialized DTOs shared by TV & future Android mobile
 │   ├── network/      # Ktor/OkHttp, Bearer + Refresh Authenticator, /api/v1 client
@@ -138,23 +136,23 @@ apps/android/
 
 ## 5. Phased Execution Roadmap
 
-### Phase 1 — Backend `/api/v1/*` & Device Auth Foundation (Node.js / Express) — ✅ DONE 2026-11-30 (see handoff.md §6)
+### Phase 1 — Backend `/api/v1/*` & Device Auth Foundation (Node.js / Express)
 1. Extract shared data loaders into `services/catalog.js` and verify zero regression in existing web EJS routes.
 2. Add `device_auth_codes` & `api_tokens` tables to [db.js](file:///C:/Users/ashut/Downloads/cinebase/db.js) (both Turso and `node:sqlite`).
 3. Implement token auth middleware + `/pair` web flow + `routes/api-v1.js` + fix `ERR_ERL_KEY_GEN_IPV6` in [routes/profiles.js](file:///C:/Users/ashut/Downloads/cinebase/routes/profiles.js).
 4. Write automated `scripts/verify-api-v1.js` alongside `scripts/verify-prod.js`.
 
-### Phase 2 — Android TV Skeleton, Auth & 60fps Browse UX (`apps/android/`) — 🚧 code written 2026-11-30, first Android build + device test pending (see handoff.md §6)
+### Phase 2 — Android TV Skeleton, Auth & 60fps Browse UX (`apps/tv-android/`)
 1. Scaffold multi-module Gradle project (`minSdk 26`, `targetSdk 35`, Jetpack Compose for TV `tv-material`, Media3, Coil, Room, Ktor/OkHttp).
 2. Implement QR / 6-digit Pairing screen + Username/Password fallback + Netflix-style Profile & PIN picker.
 3. Implement Left Navigation Rail + Cached Home Hero/Rows + Discover Tabs (`Movies`, `Series`, `Anime`, `My List`) + Voice/D-pad Search + Title Detail & Episode picker with full focus restoration.
 
-### Phase 3 — Hybrid Playback Engine & Auto-Next — 🚧 code complete 2026-11-30 (steps 1–2); Baseline Profiles (step 3) pending a device; see handoff.md §6
+### Phase 3 — Hybrid Playback Engine & Auto-Next
 1. Implement Media3 `ExoPlayer` screen with custom D-pad OSD, subtitle/track switcher, and `watch_history` sync.
 2. Build the 5s Headless WebView Stream Sniffer for `Vidy` & `Server 1` (`embed.pstream.cfd`) with automatic Ad-Shielded WebView fallback and pre-buffered Auto-Next Episode countdown.
 3. Tune **Baseline Profiles**, Coil sizing/prefetching, and R8 release build profiling.
 
-### Phase 4 — V1.1 & Multi-Device Expansion — 🚧 code complete 2026-12-01: steps 1–2 on TV (Watch Next is Android TV / Google TV only), step 3 as the Android phone app `:app-mobile`; iOS deferred (Android phone only, decided 2026-12-01)
+### Phase 4 — V1.1 & Multi-Device Expansion
 1. Port Person/VA detail pages, Cast Follow toggle, and Notification Feed (`/api/v1/people/*`, `/api/v1/notifications`) to TV.
 2. Publish `Watch Next` / `Continue Watching` cards directly onto the Android TV OS Home Launcher.
 3. Add `:app-mobile` (Android phone) & begin SwiftUI + `AVPlayer` iOS app against the locked `/api/v1/*` API.
@@ -174,3 +172,41 @@ apps/android/
 ---
 
 *Please review this plan and confirm if you'd like me to proceed with **Phase 1 (Backend `/api/v1/*` + QR Auth)** first, or if you'd like any adjustments to the architecture or scope.*
+
+---
+
+## 7. Hybrid Provider Resolver, Skip Markers & `movy.sx`-Style Player UI (Web + TV/Mobile Ready)
+
+Inspired by the clean, MIT-licensed architecture patterns in `Dhairya3391/kari` (excluding any anti-bot/CAPTCHA bypass scrapers), CineBase uses a **hybrid resolver**: Option A runs directly inside Node.js/Express (zero extra hosting, works on Vercel/local dev), and Option B is an **optional, always-on Go sidecar** (`services/provider-sidecar/`) sharing the exact same JSON contract.
+
+### 7.1 Locked Decisions
+1. **Default Player (Web):** Keep **`Vidy (Default)`** as the fallback-safe default for now while upgrading **`Artplayer (Auto)`** and **Anime Servers 2–11** with the `movy.sx`-style UI, Skip Intro/Outro/Recap, and ranked direct streams. Designed so switching the default to `Artplayer (Auto)` later is a single-line config toggle.
+2. **Skip Intro / Outro / Recap UX:** Floating **"Skip Intro / Skip Outro / Skip Recap"** pill + seekbar colored segment markers, plus an optional **Auto-skip** toggle (`localStorage`, **OFF** by default).
+3. **Stream Ranking & Grace Window:** Replace `Promise.any` with parallel fan-out + a short grace window (`~1000ms` after the first healthy response). Rank streams by:
+   - Saved quality (`cinebase.quality`) or **`1080p -> 720p -> 4K -> highest`**
+   - Audio language preference (anime `sub` keeps original Japanese audio; `dub` prefers English)
+   - Soft-subtitle availability bonus
+   - Provider health score (EWMA latency + failure rate + cooldown circuit breaker)
+4. **Scope & Placement:** All 3 phases live in this repo on `redirect-fix`:
+   - **Option A (Node.js):** `services/provider-health.js`, `services/stream-ranker.js`, `services/skip-markers.js`, `services/jellyfin.js`, `services/provider-resolver.js` + upgraded `services/media-streams.js` & `services/anivexa.js`
+   - **Player UI:** `movy.sx`-style `Artplayer` overlay (floating center Play/Pause + `-10s` / `+10s`, Skip Intro pill & seekbar markers, zero sticky mobile tap highlight, preserving the `de0e6ce` mobile fullscreen auto-hide fix)
+   - **Option B (Optional Go Sidecar):** `services/provider-sidecar/` (stdlib Go HTTP server exposing `/v1/streams`, `/v1/skip`, `/v1/health`, protected by `X-CineBase-Key`, with `Dockerfile` + Render config), wired with automatic timeout fallback to Option A when `PROVIDER_SERVICE_URL` is configured.
+
+### 7.2 Shared Sidecar / Node API Contract
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/media/watch` | Movies/Series ranked direct streams (Go sidecar if `PROVIDER_SERVICE_URL` healthy -> Node Stremio + optional Jellyfin fallback) |
+| `GET /api/anime/watch/:anilistId/:ep` | Anime ranked direct streams (Go sidecar if configured -> Node Anivexa + `ANIME_API_URL` fallback) |
+| `GET /api/skip` | Intro/outro/recap timestamps from **AniSkip**, **AnimeSkip** (optional key), and **IntroDB**, TTL-cached |
+| `GET /api/providers/health` | Per-provider latency, success/failure counts, and circuit-breaker cooldown status |
+
+### 7.3 New Optional Environment Variables
+| Variable | Purpose |
+| --- | --- |
+| `STREAM_API_URL` | Comma-separated Stremio-compatible addons (existing) |
+| `ANIVEXA_URL` / `ANIME_API_URL` | Anime HLS API instances (existing) |
+| `JELLYFIN_URL` / `JELLYFIN_API_KEY` | Optional self-hosted Jellyfin direct stream provider |
+| `PROVIDER_SERVICE_URL` / `PROVIDER_SERVICE_KEY` | Optional always-on Go sidecar base URL & shared `X-CineBase-Key` secret |
+| `ANIME_SKIP_CLIENT_ID` | Optional AnimeSkip GraphQL client ID (AniSkip & IntroDB require no key) |
+
+> **Security Scope:** Both Option A and Option B strictly integrate legitimate, configured, self-hosted, or public community APIs (Stremio addons, Jellyfin, Plex, Anivexa, AniSkip, AnimeSkip, IntroDB). No CAPTCHA/anti-bot bypass or sealed-gate scrapers are included.

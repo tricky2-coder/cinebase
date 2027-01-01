@@ -1,0 +1,18 @@
+<%- include('_head') %>
+<main class="b-page search-page">
+  <section class="search-hero">
+    <h1>What are you in the mood for?</h1>
+    <form class="search-bar" id="search-form" action="/search" method="GET" role="search">
+      <%- icon('search', 20) %>
+      <input type="search" name="q" id="search-q" value="<%= q %>" placeholder="Movies, shows, anime, people…" aria-label="Search" autofocus autocomplete="off" enterkeyhint="search" maxlength="100"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-suggest">
+      <% if (typeof type !== 'undefined' && type !== 'all') { %><input type="hidden" name="type" value="<%= type %>" id="search-type"><% } %>
+      <button type="button" class="search-clear" id="search-clear" aria-label="Clear search"<% if (!q) { %> hidden<% } %>><%- icon('close', 16) %></button>
+      <div class="s-suggest" id="search-suggest" role="listbox" aria-label="Suggestions" hidden></div>
+    </form>
+    <%# Recent searches belong to the profile that made them %>
+    <div class="recents" id="search-recents" aria-label="Recent searches" data-profile="<%= typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : 0 %>" hidden></div>
+  </section>
+  <div id="search-results" aria-live="polite"><%- include('_search_results') %></div>
+</main>
+<%- include('_foot') %>

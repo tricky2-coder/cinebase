@@ -77,10 +77,11 @@ async function requireApiProfile(req, res, next) {
   const { profileId, userId } = req.apiAuth;
   if (!profileId) return res.status(409).json({ error: 'profile_required' });
   if (req.apiAuth.via === 'bearer') {
-    const p = await db.get('SELECT id, is_kids FROM profiles WHERE id = ? AND user_id = ?', profileId, userId);
+    const p = await db.get('SELECT id, name, avatar, is_kids FROM profiles WHERE id = ? AND user_id = ?', profileId, userId);
     if (!p) return res.status(409).json({ error: 'profile_required' });
     req.apiAuth.isKids = Boolean(p.is_kids);
-  }
+    req.apiAuth.profile = p;
+  } else req.apiAuth.profile = req.session.activeProfile;
   next();
 }
 

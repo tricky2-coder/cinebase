@@ -121,3 +121,19 @@ test('search puts people above the titles only when they are known or named in f
   assert.deepEqual(names('jane small', [who('Jane Small', 5), who('Jane Smallwood', 5)]), ['Jane Small']);
   assert.deepEqual(names('nair', [who('Mira Nair', undefined, null, 'Library')]), ['Mira Nair']);
 });
+
+test('Dub plays the English sound of an anime stream that holds both, Sub the original', () => {
+  const { animeTrack } = require('../public/js/stream-language');
+  const both = [{ id: 0, name: 'Japanese', lang: 'jpn', default: true }, { id: 1, name: 'English', lang: 'eng' }];
+  assert.equal(animeTrack(both, 'dub').id, 1);
+  assert.equal(animeTrack(both, 'sub').id, 0);
+  assert.equal(animeTrack([{ id: 0, name: 'English', lang: 'en', default: true }, { id: 1, name: 'Chinese', lang: 'zh' }], 'sub').id, 1);
+  assert.equal(animeTrack([both[0], { id: 1, name: 'German', lang: 'de' }], 'dub'), null);
+  assert.equal(animeTrack([both[0]], 'dub'), null);
+});
+
+test('only Continue Watching has a pop-up for the mouse', () => {
+  const cards = read('public/js/cards.js');
+  assert.doesNotMatch(cards, /pv-title/);
+  assert.match(cards, /\[data-cw/);
+});

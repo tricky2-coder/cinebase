@@ -5,9 +5,7 @@
   const conn = navigator.connection;
   const saveData = Boolean(conn?.saveData || /2g/.test(conn?.effectiveType || ''));
   const scrolling = () => document.documentElement.classList.contains('cb-scrolling');
-  // TMDB pictures come in fixed widths: a pop-up about 380px wide needs w780 (w300 on Data Saver), never w1280
-  const sized = url => (url || '').replace(/\/t\/p\/(w1280|original)\//, `/t/p/${saveData ? 'w300' : 'w780'}/`);
-  // Settings → Display can turn the hover pop-ups off on this device
+  // Settings → Display can turn the hover pop-up off on this device
   const previewsOff = () => window.cbPrefs ? !window.cbPrefs.get('hoverPreviews') : false;
   // A pop-up opens over the row, so it must never cover the row's scroll arrows: it stays 12px clear of each
   // arrow that is showing, and narrows if it has to. Returns where it may go, in zoomed page pixels.
@@ -435,12 +433,9 @@
     addEventListener('pagehide', () => closePreview(true));
   }
 
-  // ---------- Title cards: a pop-up for a resting mouse, a sheet for a long press ----------
+  // ---------- Title cards: a sheet for a long press ----------
   // Rating, year, genre, runtime and kind, with Play, My List and More info, for every poster card (rows, Top 10, grids).
-  // The mouse has to rest on a card for a moment, and never while the page or a rail scrolls, so sweeping across a row
-  // opens nothing. Shift+F10 or the context-menu key opens it for the focused card and moves focus into it.
-  // One node, built once and reused; its picture loads only when it opens (w780, or w300 on Data Saver).
-  // On touch screens a long press opens the same choices as a sheet at the bottom; a tap still opens the title page.
+  // Touch screens only: a mouse gets no pop-up over posters, the owner wants that for Continue Watching alone (above).
   const CARD_SEL = 'a.card-p[href]';
   const SVG = {
     play: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>',
@@ -485,154 +480,6 @@
     btn.disabled = false;
   });
   const isTitleCard = card => card && !card.closest('[data-cw], .is-editing, [data-no-pop]');
-
-  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    const OPEN_AFTER = 520, SWITCH_AFTER = 160, CLOSE_AFTER = 120;
-    const pop = document.createElement('div');
-    pop.className = 'pv pv-title';
-    pop.hidden = true;
-    pop.innerHTML =
-      '<div class="pv-inner">' +
-        '<a class="pv-media" tabindex="-1" aria-hidden="true"><img class="pv-bg-fill" alt="" hidden><img class="pv-bg" alt=""></a>' +
-        '<div class="pv-body">' +
-          '<a class="pv-name"></a>' +
-          '<p class="pv-facts"><span class="p-score p-star"></span><span class="pv-meta"></span></p>' +
-          '<div class="pv-cta">' +
-            `<a class="sbtn sbtn-play pv-play">${SVG.play}<span>Play</span></a>` +
-            '<button type="button" class="sbtn sbtn-glass pv-add-btn"></button>' +
-            `<a class="sbtn sbtn-glass pv-info-btn" aria-label="More info" title="More info">${SVG.info}</a>` +
-          '</div>' +
-        '</div>' +
-      '</div>';
-    const $ = s => pop.querySelector(s);
-    const media = $('.pv-media'), bg = $('.pv-bg'), bgFill = $('.pv-bg-fill'), nameA = $('.pv-name'), score = $('.p-score'), metaEl = $('.pv-meta');
-    const playA = $('.pv-play'), addBtn = $('.pv-add-btn'), infoA = $('.pv-info-btn');
-    let timer = 0, closeT = 0, hideT = 0, current = null, item = null, open = false, ver = 0, byKeys = false;
-    const zoom = () => Number(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
-    bindList(addBtn, false, () => item);
-
-    const fill = card => {
-      const it = item = infoOf(card);
-      const mine = ++ver;
-      nameA.textContent = it.name;
-      nameA.href = media.href = infoA.href = it.href;
-      score.hidden = !it.rating;
-      score.textContent = it.rating && Number(it.rating).toFixed(1);
-      metaEl.textContent = it.meta;
-      playA.hidden = !it.watch;
-      if (it.watch) playA.href = it.watch;
-      playA.setAttribute('aria-label', `Play ${it.name}`);
-      askList(addBtn, it, false, () => mine === ver);
-      if (it.art) pop.style.setProperty('--pv-art', it.art); else pop.style.removeProperty('--pv-art');
-      // The poster that is already on screen fills in at once; the wide picture fades in over it
-      bgFill.hidden = !it.poster;
-      if (it.poster) bgFill.src = it.poster;
-      const url = sized(it.img) || it.poster;
-      bg.classList.remove('on', 'is-portrait');
-      const ready = () => {
-        if (mine !== ver || !bg.naturalWidth) return;
-        const upright = bg.naturalHeight > bg.naturalWidth * 1.05;
-        bg.classList.toggle('is-portrait', upright);
-        bgFill.hidden = !upright;
-        bg.classList.add('on');
-      };
-      bg.onload = ready;
-      bg.onerror = () => { if (mine === ver && it.poster && bg.getAttribute('src') !== it.poster) bg.src = it.poster; };
-      if (!url) bg.removeAttribute('src');
-      else if (bg.getAttribute('src') === url && bg.complete) ready();
-      else bg.src = url;
-    };
-    const place = card => {
-      const z = zoom();
-      const box = (card.querySelector('.poster') || card).getBoundingClientRect();
-      const bx = box.left / z, by = box.top / z, bw = box.width / z, bh = box.height / z, vw = innerWidth / z, vh = innerHeight / z;
-      const room = roomBeside(card, z, Math.round(Math.min(Math.max(bw * 1.65, 300), 360, vw - 24)), 260);
-      const width = room.width;
-      const left = placeBeside(bx + bw / 2, width, room.lo, room.hi); // never past either edge or over an arrow
-      markRow(room.body);
-      pop.style.zoom = z;
-      pop.style.width = `${width}px`;
-      pop.style.left = `${left}px`;
-      pop.hidden = false;
-      const h = pop.offsetHeight;
-      const top = Math.round(Math.min(Math.max(by + bh / 2 - h / 2, 76), vh - h - 12)); // below the header, above the bottom
-      pop.style.top = `${top}px`;
-      pop.style.transformOrigin = `${Math.round(bx + bw / 2 - left)}px ${Math.round(by + bh / 2 - top)}px`;
-    };
-    const show = (card, keys = false) => {
-      if (!card.isConnected || document.hidden || (!keys && (scrolling() || previewsOff()))) return;
-      clearTimeout(hideT);
-      clearTimeout(closeT);
-      const wasOpen = open;
-      current?.classList.remove('pv-open');
-      current = card;
-      card.classList.add('pv-open');
-      byKeys = keys;
-      fill(card);
-      pop.classList.toggle('pv-calm', calm());
-      pop.classList.toggle('is-glide', wasOpen && !calm());
-      if (!pop.isConnected) document.body.append(pop);
-      place(card);
-      open = true;
-      if (!wasOpen) void pop.offsetWidth;
-      pop.classList.add('in');
-      if (keys) (playA.hidden ? infoA : playA).focus({ preventScroll: true });
-    };
-    const hide = (instant = false) => {
-      clearTimeout(timer);
-      clearTimeout(closeT);
-      const card = current;
-      current?.classList.remove('pv-open');
-      current = null;
-      if (!open) return;
-      open = false;
-      ver++;
-      markRow(null);
-      pop.classList.remove('in');
-      if (byKeys && pop.contains(document.activeElement)) card?.focus({ preventScroll: true });
-      byKeys = false;
-      if (instant === true || calm()) pop.hidden = true;
-      else hideT = setTimeout(() => { if (!open) pop.hidden = true; }, 170);
-    };
-
-    document.addEventListener('mouseover', e => {
-      if (pop.contains(e.target)) { clearTimeout(closeT); return; }
-      const card = e.target.closest?.(CARD_SEL);
-      if (!card) return;
-      if (card === current) { clearTimeout(closeT); return; }
-      clearTimeout(timer);
-      if (!isTitleCard(card) || scrolling()) return; // a card passing under a still mouse is not a choice
-      if (open && !byKeys) clearTimeout(closeT); // moving to the next card: the pop-up glides over instead of closing
-      timer = setTimeout(() => show(card), open ? SWITCH_AFTER : OPEN_AFTER);
-    });
-    document.addEventListener('mouseout', e => {
-      const to = e.relatedTarget;
-      const card = e.target.closest?.(CARD_SEL);
-      if (card && card.contains(to)) return;
-      if (card && card !== current) clearTimeout(timer);
-      const leaving = card === current || pop.contains(e.target);
-      if (open && !byKeys && leaving && !pop.contains(to) && !current?.contains(to)) closeT = setTimeout(hide, CLOSE_AFTER);
-    });
-    // Keyboard: Shift+F10 or the context-menu key on a focused card; Escape or Tab past the last button closes
-    document.addEventListener('keydown', e => {
-      const card = e.target.closest?.(CARD_SEL);
-      if (card && isTitleCard(card) && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) { e.preventDefault(); show(card, true); return; }
-      if (!open) return;
-      if (e.key === 'Escape') { hide(true); return; }
-      if (e.key === 'Tab' && byKeys && pop.contains(e.target)) {
-        const stops = [...pop.querySelectorAll('.pv-cta > :not([hidden])')];
-        const i = stops.indexOf(e.target);
-        if ((e.shiftKey && i <= 0) || (!e.shiftKey && i === stops.length - 1)) { e.preventDefault(); hide(true); }
-      }
-    });
-    document.addEventListener('contextmenu', e => { if (byKeys && open && (pop.contains(e.target) || e.target === current)) e.preventDefault(); });
-    document.addEventListener('focusin', e => { if (open && byKeys && !pop.contains(e.target)) hide(true); });
-    addEventListener('scroll', () => { clearTimeout(timer); if (open && !byKeys) hide(true); }, { passive: true, capture: true });
-    document.addEventListener('pointerdown', e => { if (e.target.closest?.('.row-body > .arrow')) hide(true); }, true);
-    addEventListener('resize', () => hide(true), { passive: true });
-    addEventListener('pagehide', () => hide(true));
-    document.addEventListener('visibilitychange', () => { if (document.hidden) hide(true); });
-  }
 
   // Touch: hold a card for half a second. Moving the finger (a scroll) cancels it; the release does not open the title.
   if (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches) {

@@ -247,7 +247,9 @@
       p.append(list);
       return;
     }
-    p.append(head(nameOfSeason(epSeason), E.seasons().length > 1 ? () => { seasonList = true; redraw(); } : null));
+    const top = head(nameOfSeason(epSeason), E.seasons().length > 1 ? () => { seasonList = true; redraw(); } : null);
+    top.classList.add('sk-eps-head');
+    p.append(top);
     if (E.anime) {
       const jump = el('label', 'sk-jump', 'Go to ');
       const input = el('input');
@@ -256,7 +258,7 @@
       input.addEventListener('change', () => { const e = Math.max(1, parseInt(input.value, 10) || 1); closePop(); E.play(epSeason, e); });
       input.addEventListener('keydown', e => e.stopPropagation());
       jump.append(input);
-      p.append(jump);
+      top.append(jump);
     }
     const list = el('div', 'sk-scroll sk-eps');
     const items = E.cached(epSeason);
@@ -269,23 +271,39 @@
       const b = el('button', `sk-ep${playing ? ' is-now' : ''}${ep.aired === false ? ' is-soon' : ''}`);
       b.type = 'button';
       b.disabled = ep.aired === false;
-      const top = el('span', 'sk-ep-top');
-      top.append(el('b', 'sk-ep-n', String(ep.n)), el('span', 'sk-ep-name', ep.name || `Episode ${ep.n}`));
-      const bar = el('span', 'sk-ep-bar'), fill = el('i');
-      fill.style.width = `${playedPct(epSeason, ep.n)}%`;
-      bar.append(fill);
-      top.append(bar);
-      const more = el('span', 'sk-ep-more');
-      const pic = el('span', 'sk-ep-pic');
-      if (ep.still) { const img = el('img'); img.src = ep.still.replace('/t/p/w500/', '/t/p/w300/'); img.alt = ''; img.loading = 'lazy'; pic.append(img); }
-      if (playing) { const eq = el('span', 'sk-eq'); eq.append(el('i'), el('i'), el('i')); pic.append(eq, el('span', 'sk-now', 'Now Playing')); }
-      more.append(pic, el('span', 'sk-ep-text', ep.aired === false ? 'Not out yet' : ep.overview || ''));
-      b.append(top, more);
+      const line = el('span', 'sk-ep-top');
+      line.append(el('b', 'sk-ep-n', String(ep.n)), el('span', 'sk-ep-name', ep.name || `Episode ${ep.n}`));
+      const nowPlaying = () => { const eq = el('span', 'sk-eq'); eq.append(el('i'), el('i'), el('i')); return [eq, el('span', 'sk-now', 'Now Playing')]; };
+      // How far it was watched, or how long it is: an empty bar on every line says nothing
+      const pct = playedPct(epSeason, ep.n);
+      if (playing && !ep.still) { const tag = el('span', 'sk-ep-tag'); tag.append(...nowPlaying()); line.append(tag); }
+      else if (pct) { const bar = el('span', 'sk-ep-bar'), fill = el('i'); fill.style.width = `${pct}%`; bar.append(fill); line.append(bar); }
+      else if (ep.aired === false || ep.runtime) line.append(el('span', 'sk-ep-time', ep.aired === false ? 'Not out yet' : `${ep.runtime}m`));
+      b.append(line);
+      // Only an episode with a picture or a story opens; many anime episodes have neither
+      if (ep.still || ep.overview) {
+        const more = el('span', 'sk-ep-more');
+        if (ep.still) {
+          const pic = el('span', 'sk-ep-pic'), img = el('img');
+          img.src = ep.still.replace('/t/p/w500/', '/t/p/w300/');
+          img.alt = '';
+          img.loading = 'lazy';
+          img.onerror = () => img.remove();
+          pic.append(img);
+          if (playing) pic.append(...nowPlaying());
+          more.append(pic);
+        }
+        if (ep.overview) more.append(el('span', 'sk-ep-text', ep.overview));
+        b.append(more);
+      }
       if (!b.disabled) b.addEventListener('click', e => { e.stopPropagation(); closePop(); E.play(epSeason, ep.n); });
       list.append(b);
     }
     p.append(list);
-    requestAnimationFrame(() => list.querySelector('.is-now')?.scrollIntoView({ block: 'nearest' }));
+    requestAnimationFrame(() => { // the one playing in the middle; the list only, never the page
+      const on = list.querySelector('.is-now');
+      if (on) list.scrollTop = on.offsetTop - list.offsetTop - (list.clientHeight - on.offsetHeight) / 2;
+    });
   }
 
   // Netflix: the next episode, on hovering the next button

@@ -192,7 +192,19 @@
     return keys.length > 0 && !keys.some(w => plain.includes(w));
   }
 
-  const api = { foreignSubtitle, withMaster, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
+  // An anime stream often holds the Japanese and the English sound, with Japanese first. `want`: a language code, 'dub'
+  // (English) or 'sub' (the original: Japanese, else what is no English). Of one language the default track leads, as
+  // another can be the description for the blind. null: nothing to choose, or that language isn't there.
+  function animeTrack(tracks, want) {
+    const list = (tracks || []).map(t => ({ t, code: languageCode(t.lang) || languageCode(t.name) }));
+    if (list.length < 2) return null;
+    const best = test => { const all = list.filter(x => test(x.code)); return (all.find(x => x.t.default) || all[0])?.t || null; };
+    if (want === 'dub') return best(c => c === 'en');
+    if (want === 'sub') return best(c => c === 'ja') || best(c => c && c !== 'en');
+    return best(c => c === want);
+  }
+
+  const api = { animeTrack, foreignSubtitle, withMaster, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

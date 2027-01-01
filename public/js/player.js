@@ -507,6 +507,19 @@
       return (Number(ep?.runtime) || Number(cfg.runtime) || 0) * 60;
     }
 
+    // Sub or Dub, in a stream that holds both. A track picked by hand in the player's settings goes before it, until
+    // Sub or Dub is chosen again.
+    let animeTrackLang = '';
+    function pickAnimeTrack(hls, art) {
+      const list = hls.audioTracks || [];
+      const track = (animeTrackLang && animeTrack(list, animeTrackLang)) || animeTrack(list, animeAudio);
+      if (track) {
+        if (track.id !== hls.audioTrack) hls.audioTrack = track.id;
+      } else if (animeAudio === 'dub' && list.length > 1 && list.every(t => languageCode(t.lang) || languageCode(t.name))) {
+        noticeAfterSize(art, 'This stream has no English dub. Try another server.');
+      }
+    }
+
     function createHlsM3u8Handler(candidateUrls, onFatalError, film) {
       return function playM3u8(video, m3u8Url, art) {
         if (art.isDestroy) return; // one second after an error Artplayer loads again, even when it is gone
@@ -554,7 +567,7 @@
           hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
             // New releases often come only as a copy filmed in a cinema; its sound tracks say so ("DKS CAM", "1xbet CAM")
             if (film && (hls.audioTracks || []).some(t => /\b(hd)?cam(rip)?\b/i.test(`${t.name || ''} ${t.lang || ''}`))) film.markCam?.();
-            film?.pickTrack(hls);
+            if (cfg.anime) pickAnimeTrack(hls, art); else film?.pickTrack(hls);
             art.emit?.('cb:hls-audio-updated', hls);
           });
           if (window.Hls.Events.AUDIO_TRACK_SWITCHED) {
@@ -718,11 +731,19 @@
           });
           // A stream without sound: some providers hand over only the video part of a playlist (Bingr, 31 Dec 2026).
           // With another source the film goes on there, as with one that doesn't play; without, it plays on and says so.
-          if (film) hls.on(window.Hls.Events.BUFFER_CODECS, (_, tracks) => {
+          if (film || cfg.anime) hls.on(window.Hls.Events.BUFFER_CODECS, (_, tracks) => {
             if (!tracks?.video || tracks.audio || tracks.audiovideo) return;
             setTimeout(() => {
               // Audio in its own rendition comes later; a level that names an audio codec has some too
               if (art.hls !== hls || art.isDestroy || (hls.audioTracks || []).length || hls.levels?.some(l => l.audioCodec)) return;
+              if (!film) { // anime: its other addresses, in the order of the list
+                console.warn('Player: no sound in this stream');
+                if (attemptIdx + 1 < candidateUrls.length) {
+                  if (art.notice) art.notice.show = 'That stream has no sound. Trying another…';
+                  goOn(new Error('No sound'));
+                } else noticeAfterSize(art, 'This stream has no sound. Try another server.');
+                return;
+              }
               serverPicks?.record(film.provider?.(), 'fail');
               console.warn('Player: no sound in', film.provider?.() || 'this stream', film.hasOther?.() ? '- going on with another' : '- no other to go to');
               if (film.hasOther?.()) {
@@ -2919,7 +2940,7 @@
                       label,
                       note: 'Track',
                       active: art.hls.audioTrack === t.id,
-                      pick: () => { art.hls.audioTrack = t.id; }
+                      pick: () => { animeTrackLang = code; art.hls.audioTrack = t.id; }
                     });
                   }
                 }
@@ -3087,7 +3108,7 @@
           const tracks = art.hls?.audioTracks || [];
           if (tracks.length > 1) for (const t of tracks) {
             const code = languageCode(t.lang) || languageCode(t.name);
-            items.push({ label: t.name || (code ? languageName(code) : `Track ${t.id + 1}`), note: 'Track', active: art.hls.audioTrack === t.id, pick: () => { art.hls.audioTrack = t.id; } });
+            items.push({ label: t.name || (code ? languageName(code) : `Track ${t.id + 1}`), note: 'Track', active: art.hls.audioTrack === t.id, pick: () => { animeTrackLang = code; art.hls.audioTrack = t.id; } });
           }
           return items;
         };
@@ -3283,7 +3304,7 @@
       const best = rated.filter(x => x.s > 0);
       return (best.length ? best : rated.slice(0, 1)).map(x => x.r);
     }
-    const { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
+    const { animeTrack, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
     const AUDIO_KEY = `cinebase.audio.${cfg.key}`; // the language chosen for this title, if any
     // The language chosen for this title, else the one chosen in Settings → Playback for all of them
     const chosenLanguage = () => { try { return localStorage.getItem(AUDIO_KEY) || localStorage.getItem('cinebase.preferredAudioLang') || ''; } catch { return ''; } };
@@ -4487,6 +4508,7 @@
             return;
           }
           const nextAudio = btn.dataset.audio === 'dub' ? 'dub' : 'sub';
+          animeTrackLang = '';
           if (nextAudio === animeAudio) return;
           animeAudio = nextAudio;
           try { localStorage.setItem('cinebase.animeAudio', animeAudio); } catch {}

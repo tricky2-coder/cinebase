@@ -490,7 +490,6 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .card-p:focus-visible .poster { box-shadow: 0 0 0 3px var(--cj-accent); }
 /* Continue Watching has its own pop-up */
 [data-cw] .p-hover { display: none; }
-.card-p.pv-open .poster { transform: none; }
 
 /* Providers */
 .cj-providers-track { grid-auto-columns: 96px; gap: 12px; }
@@ -561,22 +560,12 @@ body.site .cj-prov-tile:focus-visible { outline: none; }
 .pv-cta .pv-add-btn { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 999px; }
 .pv-cta .pv-add-btn.is-saved { color: var(--cj-accent); border-color: var(--cj-accent); }
 
-/* Title card pop-up (cards.js): the same glass, tinted by the card's own colour when it has one, no blurred copy of the picture */
-.pv-title .pv-inner { background: linear-gradient(180deg, color-mix(in srgb, var(--pv-art, var(--art)) 16%, rgb(var(--glass))) 0%, color-mix(in srgb, var(--cj-accent) 6%, rgb(var(--glass))) 100%); }
-.pv-title .pv-media { display: block; background: rgb(255 255 255 / .05); }
-.pv-title .pv-media .pv-bg-fill { opacity: .9; }
-.pv-title .pv-body { gap: 8px; padding-top: 6px; }
+/* Name and facts line, also used by the long-press sheet (cards.js) */
 .pv-name { display: block; font: 700 16px/1.25 'Inter', system-ui, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
 .pv-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .pv-facts { display: flex; align-items: center; gap: 8px; min-height: 18px; margin: 0; font-size: 13px; line-height: 18px; color: rgb(255 255 255 / .78); white-space: nowrap; overflow: hidden; }
 .pv-facts .pv-meta, .pv-facts .cb-sheet-meta { overflow: hidden; text-overflow: ellipsis; }
 .pv-facts .p-score[hidden] { display: none; }
-.pv-title .pv-cta .sbtn-play[hidden] { display: none; }
-.pv-title .pv-cta .pv-info-btn { flex: none; width: 36px; padding: 0; }
-.pv-title .pv-cta .sbtn-play:only-of-type { flex: 1; }
-.pv-title :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-html[data-cj-lite] .pv-title .sbtn-glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(255 255 255 / .16); }
-html[data-cj-lite] .pv-title, html[data-cj-lite] .pv-title.is-glide { transition: opacity .1s ease; transform: none; }
 
 /* Touch: the same choices as a sheet at the bottom, within reach of a thumb (cards.js, long press) */
 html.cb-sheet-open { overflow: hidden; }

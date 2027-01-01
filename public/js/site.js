@@ -2181,8 +2181,6 @@
           const hls = new window.Hls({
             enableWorker: true,
             lowLatencyMode: false,
-            // Fetch and demux long VOD segments incrementally where supported.
-            progressive: true,
             backBufferLength: 45,
             autoStartLoad: false,
             abrEwmaDefaultEstimate: 10000000, // Start HD (10 Mbps estimate) instead of low-bitrate 360p
@@ -2291,6 +2289,22 @@
             onFatalError(errData);
           });
 
+          // Some manifests resolve but never deliver a decodable frame.
+          let deadline;
+          const clearDeadline = () => clearTimeout(deadline);
+          hls.on(window.Hls.Events.MANIFEST_LOADING, () => {
+            clearDeadline();
+            if (attemptIdx + 1 >= candidateUrls.length) return;
+            deadline = setTimeout(() => {
+              if (art.hls !== hls || video.readyState >= 2 || video.videoWidth) return;
+              hls.loadSource(candidateUrls[++attemptIdx]);
+            }, 7500);
+          });
+          video.addEventListener('loadeddata', clearDeadline);
+          hls.on(window.Hls.Events.DESTROYING, () => {
+            clearDeadline();
+            video.removeEventListener('loadeddata', clearDeadline);
+          });
           hls.loadSource(m3u8Url);
           hls.attachMedia(video);
           art.hls = hls;

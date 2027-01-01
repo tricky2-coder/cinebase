@@ -137,3 +137,12 @@ test('only Continue Watching has a pop-up for the mouse', () => {
   assert.doesNotMatch(cards, /pv-title/);
   assert.match(cards, /\[data-cw/);
 });
+
+test('subtitle markup is not shown as text', () => {
+  const { plainCaption } = require('../public/js/stream-language');
+  assert.equal(plainCaption('<b>The Third Plate</b>\n<b>Two</b>'), 'The Third Plate\nTwo');
+  assert.equal(plainCaption('<font color="#fff">Hi</font> <i>there</i><br/><v Erina>Soma!</v>'), 'Hi there\nSoma!');
+  assert.equal(plainCaption('{\\an8}<c.yellow>Up</c> <00:01.500>top'), 'Up top');
+  assert.equal(plainCaption('I <3 you, 5 < 6 & 7 > 2 {really}'), 'I <3 you, 5 < 6 & 7 > 2 {really}');
+  assert.equal(plainCaption('Salt &amp; pepper &#39;now&#39; &amp;lt;'), "Salt & pepper 'now' &lt;");
+});

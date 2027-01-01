@@ -204,7 +204,21 @@
     return best(c => c === want);
   }
 
-  const api = { animeTrack, foreignSubtitle, withMaster, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
+  // A subtitle line without its markup: <b>, <i>, <font …>, <c.yellow>, <v Name>, karaoke times and {\an8} are
+  // instructions, not words. Anything else in angle brackets ("I <3 you") stays. The player escapes what it draws.
+  const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lrm: '', rlm: '' };
+  const plainCaption = text => String(text ?? '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?(?:b|i|u|s|c|v|em|strong|font|span|lang|ruby|rt)(?=[\s.>/])[^<>]*>/gi, '')
+    .replace(/<\d{1,3}:\d{2}(?::\d{2})?\.\d{3}>/g, '')
+    .replace(/\{\\[^{}]*\}/g, '')
+    .replace(/&(?:#(\d{1,6})|#x([\da-f]{1,5})|([a-z]+));/gi, (all, dec, hex, name) => {
+      if (name) return ENTITIES[name.toLowerCase()] ?? all;
+      const code = dec ? Number(dec) : parseInt(hex, 16);
+      return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+    });
+
+  const api = { plainCaption, animeTrack, foreignSubtitle, withMaster, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

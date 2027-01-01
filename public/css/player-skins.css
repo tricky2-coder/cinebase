@@ -98,6 +98,8 @@ html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control
 html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):not(.art-control-cb-vol-slider):hover { background: transparent !important; transform: scale(1.2); }
 html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control svg { width: 32px !important; height: 32px !important; }
 html[data-player-style="netflix"] .art-video-player.cb-art-enhanced :is(.art-control-cb-quality, .art-control-cb-sub, .art-control-time, .art-control-pip) { display: none !important; }
+/* Anime keeps the size in the bar: its streams differ most, and it always had it here */
+html[data-player-style="netflix"] #anime-artplayer .art-video-player.cb-art-enhanced .art-control-cb-quality { display: inline-flex !important; }
 html[data-player-style="netflix"] .art-video-player.cb-art-enhanced :is(.art-control-sk-next, .art-control-sk-eps, .art-control-sk-talk, .art-control-sk-speed) { display: inline-flex !important; align-items: center; justify-content: center; min-width: 44px; cursor: pointer; }
 html[data-player-style="netflix"] .art-video-player.cb-art-enhanced .art-control-cb-vol-slider { opacity: 0; width: 0; overflow: hidden; transition: width .2s ease, opacity .2s ease; }
 html[data-player-style="netflix"] .art-video-player.cb-art-enhanced :is(.art-control-volume:hover, .art-control-volume:focus-within) + .art-control-cb-vol-slider,

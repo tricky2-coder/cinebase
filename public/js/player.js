@@ -1216,8 +1216,7 @@
         playsInline: true,
         subtitleOffset: false, // Our controls set the numeric delay on the player instance.
         controls: [...createArtSeekControls(), createArtWrapperFullscreenControl()],
-        // Proxy-first for anime multi-quality entries too; cb-quality replaces the duplicate native bar button.
-        quality: !film && sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: preferredSourceUrl(s) })) : [],
+        // No `quality` here: Artplayer would put its own button in the bar, next to ours (cb-quality)
         customType: {
           m3u8: createHlsM3u8Handler(candidateUrls, onFatalError, film)
         },
@@ -1264,6 +1263,16 @@
 
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film, sources = [], candidateUrls = null, currentSource = null, initialSubtitles = [], subtitleQuery = null, onSubtitleController = null } = {}) {
       guardCueLists(art.subtitle);
+      // Artplayer shows a line exactly as the file has it. Each line is cleaned once, just before it is first drawn.
+      const cleaned = new WeakSet();
+      art.on('subtitleBeforeUpdate', cues => {
+        for (const cue of cues || []) {
+          if (!cue || cleaned.has(cue)) continue;
+          cleaned.add(cue);
+          const text = window.cbStreams.plainCaption(cue.text);
+          if (text !== cue.text) try { cue.text = text; } catch {}
+        }
+      });
       art.on('video:seeked', () => {
         if (art.template.$track?.readyState === 2) art.subtitle.update();
       });
@@ -2793,13 +2802,18 @@
             }
           }
           const isSingleHls = Boolean(art.hls?.levels?.length === 1);
+          // The menu has its own Auto for a stream with several sizes: that one is not listed twice, and another
+          // stream without a size gets a name of its own
+          const ownAuto = (art.hls?.levels?.length || 0) > 1;
+          const sizeless = s => ownAuto && !heightOf(s) && /^auto$/i.test(String(s.quality || 'Auto'));
           return [...byKey.values()]
+            .filter(s => !(sizeless(s) && s === liveActive))
             .sort((a, b) => (heightOf(b) - heightOf(a)) || (sizeScore(b.quality) - sizeScore(a.quality)))
             .map(s => {
               const h = heightOf(s);
               const label = h ? `${h}p` : String(s.quality || 'Auto');
               return {
-                label,
+                label: sizeless(s) ? 'Other stream' : label,
                 active: s === liveActive && (!art.hls || art.hls.currentLevel === -1 || isSingleHls),
                 pick: () => {
                   let targetUrl = preferredSourceUrl(s);
@@ -3037,11 +3051,6 @@
           );
         };
 
-        // The size in the bar opens the same menu for films and anime.
-        if (artPlayerEl.querySelector('.art-control-quality')) {
-          try { art.controls.remove?.('quality'); } catch {}
-          artPlayerEl.querySelector('.art-control-quality')?.remove();
-        }
         // An outlined CC: the filled one read as a solid blob at bar size, above all in gold
         const CC_BAR_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.75" y="4.75" width="18.5" height="14.5" rx="3.25"/><path d="M10.4 10.05a2.3 2.3 0 1 0 0 3.9M17.2 10.05a2.3 2.3 0 1 0 0 3.9"/></svg>';
         art.controls.add({

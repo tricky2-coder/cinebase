@@ -2171,24 +2171,39 @@
       return ranked[0] || sources[0];
     }
 
-    function createHlsM3u8Handler(candidateUrls, onFatalError) {
+    function createHlsM3u8Handler(candidateUrls, onFatalError, resumeTime) {
+      let firstLoad = true;
       return function playM3u8(video, m3u8Url, art) {
         if (window.Hls && window.Hls.isSupported()) {
           if (art.hls) art.hls.destroy();
+          const position = firstLoad ? resumeTime : video.currentTime;
+          firstLoad = false;
           const hls = new window.Hls({
             enableWorker: true,
             lowLatencyMode: false,
+            // Fetch and demux long VOD segments incrementally where supported.
+            progressive: true,
+            backBufferLength: 45,
             autoStartLoad: false,
             abrEwmaDefaultEstimate: 10000000, // Start HD (10 Mbps estimate) instead of low-bitrate 360p
             abrMaxWithRealBitrate: true,
             startLevel: -1
+          });
+          // Keep extra headroom only for UHD, respecting data saver and small devices.
+          const normalAhead = hls.config.maxBufferLength;
+          hls.on(window.Hls.Events.FRAG_BUFFERED, (_, { frag }) => {
+            if (frag.type !== 'main') return;
+            const level = hls.levels[frag.level];
+            const uhd = level?.width >= 3600 || level?.height >= 2000 || video.videoWidth >= 3600;
+            const constrained = navigator.connection?.saveData || (navigator.deviceMemory || 8) <= 4;
+            hls.config.maxBufferLength = uhd && !constrained ? Math.max(45, normalAhead) : normalAhead;
           });
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
 
           hls.on(window.Hls.Events.MANIFEST_PARSED, (_, parsed) => {
             const levels = Array.isArray(parsed?.levels) ? parsed.levels : hls.levels || [];
             if (!levels.length) {
-              hls.startLoad();
+              hls.startLoad(position > 0 ? position : -1);
               return;
             }
             let saved = '';
@@ -2225,7 +2240,7 @@
               hls.nextLevel = bestIdx;
               hls.loadLevel = bestIdx;
             }
-            hls.startLoad();
+            hls.startLoad(position > 0 ? position : -1);
 
             if (levels.length > 1 && art.setting && typeof art.setting.update === 'function') {
               const items = levels
@@ -2372,7 +2387,7 @@
       return label.replace(/[<>&]/g, '');
     }
 
-    function buildArtBaseOptions({ container, primary, sources, startUrl, candidateUrls, defaultSub, onFatalError, extra }) {
+    function buildArtBaseOptions({ container, primary, sources, startUrl, candidateUrls, defaultSub, resumeTime, onFatalError, extra }) {
       const isCompact = window.innerWidth <= 560;
       const opts = {
         container,
@@ -2392,7 +2407,7 @@
         controls: [createArtWrapperFullscreenControl()],
         quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: sourceMenuLabel(s), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
         customType: {
-          m3u8: createHlsM3u8Handler(candidateUrls, onFatalError)
+          m3u8: createHlsM3u8Handler(candidateUrls, onFatalError, resumeTime)
         },
         ...extra
       };
@@ -2408,6 +2423,9 @@
     }
 
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra } = {}) {
+      art.on('video:seeked', () => {
+        if (art.template.$track?.readyState === 2) art.subtitle.update();
+      });
       art.on('quality', item => {
         if (item?.html) try { localStorage.setItem(QUALITY_KEY, item.html.split(' - ')[0]); } catch {}
       });
@@ -2529,6 +2547,7 @@
           startUrl,
           candidateUrls,
           defaultSub,
+          resumeTime,
           onFatalError: () => {
             destroyMediaArtplayer();
             showMediaMsg("This server isn't playing right now. Please try another server.", true);
@@ -2805,6 +2824,7 @@
           startUrl,
           candidateUrls,
           defaultSub,
+          resumeTime,
           onFatalError: errData => {
             const detail = [data.providerLabel, errData.type, errData.details, errData.response?.code].filter(Boolean).join(' · ');
             fallbackToVidy(`Stream failed (${detail || 'playback error'})`);

@@ -2575,20 +2575,35 @@
           const controller = new AbortController();
           current.once('destroy', () => controller.abort());
           current.once('restart', () => controller.abort());
-          current.once('video:playing', async () => {
-            try {
-              const response = await fetch('/api/media/watch?' + qs + '&all=1', { signal: controller.signal });
-              if (!response.ok) return;
-              const full = await response.json();
-              if (controller.signal.aborted || current !== mediaArtInstance || !Array.isArray(full.sources)) return;
-              const seen = new Set(sources.map(s => s.url));
-              const extra = full.sources.filter(s => s.url && !seen.has(s.url));
-              if (!extra.length) return;
-              current.quality = sources.concat(extra).sort(providerOrder).map(s => ({
-                default: s === primary, html: sourceMenuLabel(s),
-                url: s.directUrl && !s.hasReferer ? s.directUrl : s.url
-              }));
-            } catch { /* Keep the quick menu on cancellation or provider failure. */ }
+          current.once('video:playing', () => {
+            const choices = sources.slice();
+            const seen = new Set(choices.map(s => s.url));
+            async function refresh(suffix) {
+              try {
+                const response = await fetch('/api/media/watch?' + qs + suffix, {
+                  signal: controller.signal, cache: 'no-store'
+                });
+                if (!response.ok) return;
+                const data = await response.json();
+                if (controller.signal.aborted || current !== mediaArtInstance || !Array.isArray(data.sources)) return;
+                const count = choices.length;
+                for (const source of data.sources) {
+                  if (!source.url || seen.has(source.url)) continue;
+                  seen.add(source.url);
+                  choices.push(source);
+                }
+                if (choices.length === count) return;
+                current.quality = choices.sort(providerOrder).map(s => ({
+                  default: s === primary, html: sourceMenuLabel(s),
+                  url: s.directUrl && !s.hasReferer ? s.directUrl : s.url
+                }));
+              } catch { /* Keep the existing menu on cancellation or provider failure. */ }
+            }
+            refresh('&all=1');
+            const retry = setTimeout(() => {
+              if (!controller.signal.aborted && !choices.some(s => parseQualityHeight(s.quality) >= 2160)) refresh('');
+            }, 4000);
+            controller.signal.addEventListener('abort', () => clearTimeout(retry), { once: true });
           });
         }
         attachArtCommonEvents(mediaArtInstance, resumeTime, {

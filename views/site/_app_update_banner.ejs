@@ -1,0 +1,16 @@
+<% const _av = (typeof appVersions !== 'undefined' && appVersions) ? appVersions : null; %>
+<% if (_av && _av.tv && _av.mobile) {
+     const _bannerKey = `tv:${_av.tv.latestCode}|mobile:${_av.mobile.latestCode}`;
+%>
+<aside class="cb-app-banner" data-app-update-banner="<%= _bannerKey %>" role="region" aria-label="App updates available" hidden>
+  <span class="cb-app-banner-icon" aria-hidden="true"><%- icon('tv', 18) %></span>
+  <div class="cb-app-banner-copy">
+    <strong>Update available</strong>
+    <span>TV &amp; Android Phone apps now support 1-tap in-app updating. Downloader code: <code><%= _av.tv.downloaderCode %></code></span>
+  </div>
+  <div class="cb-app-banner-actions">
+    <a href="/download" class="cb-app-banner-cta">Get updates</a>
+    <button type="button" class="cb-app-banner-close" data-dismiss-app-banner="<%= _bannerKey %>" aria-label="Dismiss app update banner" title="Dismiss">×</button>
+  </div>
+</aside>
+<% } %>

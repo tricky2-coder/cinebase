@@ -36,6 +36,7 @@ fun AppRoot(container: AppContainer) {
                 // Re-keyed per profile so nothing (ViewModels, scroll positions) leaks between profiles
                 is SessionState.Ready -> androidx.compose.runtime.key(s.profile.id) { MainShell(container, s) }
             }
+            UpdateDialog(container.updater, container.baseUrl)
         }
     }
 }

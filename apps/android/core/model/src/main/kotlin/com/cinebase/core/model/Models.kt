@@ -1,7 +1,12 @@
 package com.cinebase.core.model
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 
 /** Shared JSON settings: tolerate unknown/missing fields so server additions never break old apps. */
@@ -527,3 +532,36 @@ data class NotificationsResponse(
 
 @Serializable
 data class UnreadCountResponse(val unreadCount: Int = 0)
+
+// ---------------------------------------------------------------- APP UPDATES
+
+/** Non-null lenient int serializer matching [LenientInt], defaulting invalid/null values to 0. */
+internal object LenientIntOrZero : KSerializer<Int> {
+    override val descriptor = PrimitiveSerialDescriptor("LenientIntOrZero", PrimitiveKind.INT)
+    override fun deserialize(decoder: Decoder): Int = LenientInt.deserialize(decoder) ?: 0
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(value)
+}
+
+/** Non-null lenient string serializer matching [LenientString], defaulting blank/null values to "". */
+internal object LenientStringOrEmpty : KSerializer<String> {
+    override val descriptor = PrimitiveSerialDescriptor("LenientStringOrEmpty", PrimitiveKind.STRING)
+    override fun deserialize(decoder: Decoder): String = LenientString.deserialize(decoder).orEmpty()
+    override fun serialize(encoder: Encoder, value: String) = encoder.encodeString(value)
+}
+
+@Serializable
+data class AppPlatformUpdate(
+    @Serializable(LenientIntOrZero::class) val latestCode: Int = 0,
+    @Serializable(LenientStringOrEmpty::class) val latestName: String = "",
+    @Serializable(LenientIntOrZero::class) val minSupportedCode: Int = 0,
+    @Serializable(LenientStringOrEmpty::class) val url: String = "",
+    @Serializable(LenientStringOrEmpty::class) val sha256: String = "",
+    @Serializable(LenientStringOrEmpty::class) val downloaderCode: String = "",
+    @Serializable(LenientStringOrEmpty::class) val notes: String = "",
+)
+
+@Serializable
+data class AppVersionResponse(
+    val tv: AppPlatformUpdate = AppPlatformUpdate(),
+    val mobile: AppPlatformUpdate = AppPlatformUpdate(),
+)

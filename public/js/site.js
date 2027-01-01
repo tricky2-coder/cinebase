@@ -1860,4 +1860,23 @@
       }
     }
   }
+
+  // Dismissible app update banner (hidden in HTML so returning users who dismissed it see no flash)
+  const appBanners = [...document.querySelectorAll('[data-app-update-banner]')];
+  if (appBanners.length) {
+    const BANNER_STORAGE_KEY = 'cb_app_update_banner_dismissed';
+    let dismissedKey = null;
+    try { dismissedKey = localStorage.getItem(BANNER_STORAGE_KEY); } catch {}
+    appBanners.forEach(banner => {
+      const key = banner.getAttribute('data-app-update-banner');
+      if (key && key !== dismissedKey) banner.hidden = false;
+    });
+    document.addEventListener('click', e => {
+      const btn = e.target.closest?.('[data-dismiss-app-banner]');
+      if (!btn) return;
+      const key = btn.getAttribute('data-dismiss-app-banner');
+      try { if (key) localStorage.setItem(BANNER_STORAGE_KEY, key); } catch {}
+      document.querySelectorAll('[data-app-update-banner]').forEach(el => { el.hidden = true; });
+    });
+  }
 })();

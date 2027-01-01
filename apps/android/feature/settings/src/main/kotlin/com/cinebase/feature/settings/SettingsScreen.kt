@@ -41,6 +41,9 @@ fun SettingsScreen(
     appVersion: String,
     reducedMotion: Boolean,
     onMotionChange: (Boolean) -> Unit,
+    updateStatus: String? = null,
+    hasUpdateBadge: Boolean = false,
+    onCheckUpdates: (() -> Unit)? = null,
 ) {
     val serverKey by prefs.preferredServerKey.collectAsStateWithLifecycle()
     val customServerKey = remember { serverKey.takeIf { PreferredServer.fromStored(it) == null } }
@@ -106,6 +109,21 @@ fun SettingsScreen(
                 supportingContent = { Text("Pause featured rotation and skip page transitions.") },
                 trailingContent = { Text(if (reducedMotion) "On" else "Off") },
             )
+            if (onCheckUpdates != null) {
+                ListItem(
+                    selected = false,
+                    onClick = onCheckUpdates,
+                    headlineContent = { Text("Check for updates") },
+                    supportingContent = { Text(if (hasUpdateBadge) "Update available" else (updateStatus ?: "Tap to check")) },
+                    trailingContent = {
+                        if (hasUpdateBadge) {
+                            Text("Update available", color = CineColors.Accent)
+                        } else {
+                            Text("Check")
+                        }
+                    },
+                )
+            }
             // Kids profiles can't sign the device out (a parent would have to pair it again)
             if (!profile.isKids) {
                 ListItem(
@@ -119,7 +137,7 @@ fun SettingsScreen(
             }
         }
         Text(
-            "Server: $serverUrl · Version $appVersion",
+            "Server: $serverUrl",
             color = CineColors.Muted,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(top = 24.dp),

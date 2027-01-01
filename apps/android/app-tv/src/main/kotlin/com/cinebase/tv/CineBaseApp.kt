@@ -8,6 +8,7 @@ import coil.decode.SvgDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.cinebase.core.data.AppPreferences
+import com.cinebase.core.data.AppUpdater
 import com.cinebase.core.data.CatalogRepository
 import com.cinebase.core.data.LibraryRepository
 import com.cinebase.core.data.PeopleRepository
@@ -59,6 +60,16 @@ class AppContainer(app: Application) {
     val progress = ProgressSync(api, db.pendingProgress(), appScope)
     val people = PeopleRepository(api)
     val session = SessionRepository(api, tokens, db.snapshots(), prefs, library, progress, people, scope = appScope).also { sessionRef = it }
+    val updater = AppUpdater(
+        context = app,
+        api = api,
+        httpClient = apiClient.externalHttpClient,
+        currentCode = BuildConfig.VERSION_CODE,
+        currentName = BuildConfig.VERSION_NAME,
+        isTv = true,
+        allowHttp = BuildConfig.DEBUG,
+        scope = appScope,
+    )
 
     fun resolve(pathOrUrl: String?): String? = apiClient.resolve(pathOrUrl)
 

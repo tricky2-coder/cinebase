@@ -114,6 +114,8 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
     val openRef: (TitleRef) -> Unit = { ref -> openRoute(titleRoute(ref)) }
     val openTitle: (CatalogItem) -> Unit = { item -> item.ref?.let(openRef) }
     val unread by container.people.unreadCount.collectAsStateWithLifecycle()
+    val hasUpdateBadge by container.updater.hasUpdateBadge.collectAsStateWithLifecycle()
+    val updateStatus by container.updater.lastCheckStatus.collectAsStateWithLifecycle()
 
     // A Watch Next card on the home screen was opened: show that title (Resume is on its page).
     // Not guarded like openRoute(): the app may still be resuming. Close a player left under it first,
@@ -159,6 +161,7 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                     }
                 }
                 var expanded by remember { mutableStateOf(false) }
+                var showFireworks by rememberSaveable { mutableStateOf(true) }
                 val openMenu = { tabs.getValue(tab).requestFocus(); Unit }
                 BackHandler(expanded || tab != Tab.HOME) {
                     if (expanded) {
@@ -198,6 +201,9 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                                         reduced = it
                                         prefs.edit().putBoolean("reduce_motion", it).apply()
                                     },
+                                    updateStatus = updateStatus,
+                                    hasUpdateBadge = hasUpdateBadge,
+                                    onCheckUpdates = { container.updater.checkNow() },
                                 )
                             }
                         }
@@ -261,12 +267,17 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                                         .width(21.dp).height(3.dp).background(CineColors.Accent))
                                     if (item == Tab.NOTIFICATIONS && unread > 0) Box(Modifier.align(Alignment.TopEnd)
                                         .padding(5.dp).size(7.dp).background(if (focused) Color.Black else CineColors.Accent, CircleShape))
+                                    if (item == Tab.SETTINGS && hasUpdateBadge) Box(Modifier.align(Alignment.TopEnd)
+                                        .padding(5.dp).size(7.dp).background(if (focused) Color.Black else CineColors.Accent, CircleShape))
                                 }
                                 Text(if (item == Tab.NOTIFICATIONS && unread > 0) "Notifications ($unread)" else item.label,
                                     color = ink, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1,
                                     modifier = Modifier.graphicsLayer { alpha = reveal; translationX = 12.dp.toPx() * (1f - reveal) })
                             }
                         }
+                    }
+                    if (showFireworks && tab == Tab.HOME) {
+                        NewYearFireworksOverlay(reducedMotion = reduced, onFinished = { showFireworks = false })
                     }
                 }
             }

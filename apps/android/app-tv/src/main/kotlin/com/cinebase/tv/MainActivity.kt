@@ -21,6 +21,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        container.updater.checkIfDue()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        container.updater.onHostResume()
+    }
+
     /** singleTask: a launcher card tapped while the app is open arrives here. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

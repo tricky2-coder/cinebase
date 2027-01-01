@@ -20,6 +20,7 @@ const providers = require('../services/provider-resolver');
 const pages = { ...require('./catalogue').data, ...require('./site').data };
 const listRoutes = require('./lists').json;
 const partyRoutes = require('./party').json;
+const { getAppVersions } = require('./download');
 const { createProxyHandler } = require('../services/hls-proxy');
 const { attachApiAuth, requireApiUser, requireApiProfile } = require('../middleware/auth');
 const { pinLimiter, loginLimiter, deviceCodeLimiter, devicePollLimiter, refreshLimiter } = require('../middleware/rate-limits');
@@ -27,6 +28,11 @@ const { pinLimiter, loginLimiter, deviceCodeLimiter, devicePollLimiter, refreshL
 const router = express.Router();
 const PUBLIC_CATALOG = process.env.API_PUBLIC_CATALOG === '1';
 const DUMMY_HASH = bcrypt.hashSync('cinebase-dummy-password', 10);
+
+// Public release metadata for TV and Android phone update checks (no sign-in required)
+router.get('/app-version', (req, res) => {
+  res.set('Cache-Control', 'no-store').json(getAppVersions());
+});
 
 router.use(attachApiAuth);
 

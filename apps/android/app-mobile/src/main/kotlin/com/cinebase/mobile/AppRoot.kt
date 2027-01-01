@@ -52,6 +52,7 @@ fun AppRoot(container: MobileContainer, resume: Boolean) {
             }
         }
     }
+    UpdateSheet(container.updater, container.baseUrl)
 }
 
 /** What has to start afresh when it changes. Every profile gets its own app: nothing of the last one stays. */

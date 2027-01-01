@@ -69,6 +69,7 @@ app.locals.watchHref = require('./services/vidsrc').watchHref;
 app.locals.animeServers = require('./services/anivexa').available();
 const kariClient = require('./services/kari-client');
 const providerResolver = require('./services/provider-resolver');
+const downloadRoutes = require('./routes/download');
 
 // Safe default view locals on every incoming request
 app.use((req, res, next) => {
@@ -82,6 +83,7 @@ app.use((req, res, next) => {
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
   res.locals.kariApiUrl = kariClient.browserUrl();
+  res.locals.appVersions = downloadRoutes.getAppVersions();
   res.locals.q = '';
   res.locals.query = {};
   next();
@@ -107,7 +109,7 @@ app.use(session({
 }));
 
 // Re-read the signed-in account on page/profile requests (skip redundant DB round-trips on high-frequency media/stream/proxy endpoints)
-const LIGHT_ENDPOINTS_RE = /^\/(?:rows$|calendar\/day\/|api\/v1\/streams\/proxy$|api\/v1\/subtitles$|api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/kari\/data$|api\/skip$|api\/subtitles$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$|api\/party\/\w+\/(?:sync|leave)$)/;
+const LIGHT_ENDPOINTS_RE = /^\/(?:rows$|calendar\/day\/|api\/v1\/app-version$|api\/v1\/streams\/proxy$|api\/v1\/subtitles$|api\/anime\/proxy|api\/anime\/watch|api\/media\/watch|api\/kari\/data$|api\/skip$|api\/subtitles$|api\/jellyfin\/|media\/plex-art|preview\/|episodes\/|suggest$|api\/party\/\w+\/(?:sync|leave)$|download(?:\/(?:tv|phone|mobile))?$)/;
 app.use(async (req, res, next) => {
   if (req.session.user && !LIGHT_ENDPOINTS_RE.test(req.path)) {
     const [fresh, profilesList] = await Promise.all([
@@ -155,6 +157,7 @@ app.use(async (req, res, next) => {
   res.locals.tmdbEnabled = tmdb.enabled();
   res.locals.plexEnabled = plex.enabled();
   res.locals.kariApiUrl = kariClient.browserUrl();
+  res.locals.appVersions = downloadRoutes.getAppVersions();
   res.locals.q = '';
   res.locals.query = req.query || {};
   delete req.session.justLoggedIn;
@@ -166,7 +169,7 @@ app.use('/', require('./routes/auth'));
 // JSON API for the iPhone, iPad and Apple TV apps. Must come before the routers that redirect anonymous visitors to /login.
 app.use('/api/v1', require('./routes/api-v1'));
 app.use('/', require('./routes/pair')); // approves an Apple TV's sign-in code
-app.use('/', require('./routes/download')); // the TV app's download page
+app.use('/', downloadRoutes); // the TV app's download page
 app.use('/dashboard', requireAdmin, require('./routes/dashboard'));
 app.use('/titles', requireAdmin, require('./routes/titles'));
 app.use('/users', requireAdmin, require('./routes/users'));

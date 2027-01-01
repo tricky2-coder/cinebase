@@ -2396,3 +2396,99 @@ html[data-ww-grad="blend"] body.site .ww-pin-prompt .ww-pin-digit:focus-visible 
 .is-watch .player:not(:fullscreen):not(.is-fs) .cb-art-top { display: none; }
 .is-watch .cb-set-row-left > span:last-child { overflow-wrap: anywhere; }
 .is-watch .cb-set-row-right { flex-shrink: 0; }
+
+/* Dismissible app update banner (Home & Settings) */
+.cb-app-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px 12px 16px;
+  border-radius: 16px;
+  background: var(--glass-bg, rgb(14 14 16 / .62));
+  border: 1px solid var(--glass-line, rgb(255 255 255 / .12));
+  box-shadow: var(--glass-edge, inset 0 1px 0 rgb(255 255 255 / .07)), 0 14px 32px rgb(0 0 0 / .28);
+  -webkit-backdrop-filter: var(--glass-blur, blur(20px) saturate(160%));
+  backdrop-filter: var(--glass-blur, blur(20px) saturate(160%));
+  color: var(--cj-ink, #fff);
+}
+.cb-app-banner[hidden] { display: none; }
+.rows > .cb-app-banner { margin: 0 var(--pad) 28px; }
+.settings-page > .cb-app-banner { margin: 0 0 24px; }
+.cb-app-banner-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--cj-accent, #95ff50) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cj-accent, #95ff50) 32%, transparent);
+  color: var(--cj-accent, #95ff50);
+}
+.cb-app-banner-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--cj-muted, rgb(255 255 255 / .72));
+}
+.cb-app-banner-copy strong { color: var(--cj-ink, #fff); font-weight: 650; }
+.cb-app-banner-copy b { color: var(--cj-ink, #fff); font-weight: 600; }
+.cb-app-banner-copy code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / .1);
+  color: var(--cj-ink, #fff);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.cb-app-banner-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cb-app-banner-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--cj-accent, #95ff50);
+  color: var(--cj-accent-ink, #071400);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: filter .15s ease, transform .15s ease;
+}
+.cb-app-banner-cta:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.cb-app-banner-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / .06);
+  color: var(--cj-muted, rgb(255 255 255 / .72));
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease;
+}
+.cb-app-banner-close:hover { background: rgb(255 255 255 / .14); color: #fff; }
+@media (max-width: 640px) {
+  .cb-app-banner { flex-wrap: wrap; align-items: flex-start; padding: 12px 44px 12px 14px; gap: 10px 12px; }
+  .cb-app-banner-copy { flex-direction: column; gap: 2px; font-size: 13px; }
+  .cb-app-banner-actions { width: 100%; padding-left: 48px; }
+  .cb-app-banner-close { position: absolute; top: 10px; right: 10px; }
+}

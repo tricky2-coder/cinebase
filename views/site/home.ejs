@@ -4,6 +4,7 @@
 
 <%# data-rows-key goes into /rows addresses, so a cached row of one profile is never shown to another %>
 <main class="rows<%= hero.length ? '' : ' rows-top' %>" data-rows-key="<%= (typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : 0) + (christmas ? 'x' : '') %>">
+  <%- include('_app_update_banner') %>
   <% const cw = personal.find(r => r.name === 'Continue Watching'); if (cw) { %><%- include('_continue', { r: cw }) %><% } %>
 
   <% if (providers.length) { %>

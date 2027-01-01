@@ -7,6 +7,7 @@ import coil.decode.SvgDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.cinebase.core.data.AppPreferences
+import com.cinebase.core.data.AppUpdater
 import com.cinebase.core.data.CatalogRepository
 import com.cinebase.core.data.LibraryRepository
 import com.cinebase.core.data.PeopleRepository
@@ -48,6 +49,16 @@ class MobileContainer(app: Application) {
     val people = PeopleRepository(api)
     val session = SessionRepository(api, tokens, db.snapshots(), prefs, library, progress, people, platform = "android-phone", opensOffline = true, scope = appScope)
         .also { sessionRef = it }
+    val updater = AppUpdater(
+        context = app,
+        api = api,
+        httpClient = apiClient.externalHttpClient,
+        currentCode = BuildConfig.VERSION_CODE,
+        currentName = BuildConfig.VERSION_NAME,
+        isTv = false,
+        allowHttp = BuildConfig.DEBUG,
+        scope = appScope,
+    )
 
     private var restored = false
     /** [resume] = Android had closed the app in the background and now brings it back as it was. */

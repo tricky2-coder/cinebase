@@ -37,9 +37,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -97,6 +100,8 @@ fun MainScreen(container: MobileContainer, state: SessionState.Ready) {
     val route = entry?.destination?.route
     val isTab = Tab.entries.any { it.route == route }
     val system = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val calm by container.mobile.calm.collectAsStateWithLifecycle()
+    var showFireworks by rememberSaveable { mutableStateOf(true) }
 
     // A link that opened the app (cinebase://m/123) waits until somebody is signed in and has picked a profile
     val link by container.pendingLink.collectAsStateWithLifecycle()
@@ -149,6 +154,9 @@ fun MainScreen(container: MobileContainer, state: SessionState.Ready) {
             }
             SnackbarHost(app.snackbar, Modifier.align(Alignment.BottomCenter).then(if (isTab) Modifier.padding(bottom = system + BAR) else Modifier.navigationBarsPadding()))
             AccountSheets()
+            if (showFireworks && route == Routes.HOME) {
+                NewYearFireworksOverlay(calm = calm, onFinished = { showFireworks = false })
+            }
         }
     }
 }

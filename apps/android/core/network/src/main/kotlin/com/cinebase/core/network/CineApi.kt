@@ -1,5 +1,6 @@
 package com.cinebase.core.network
 
+import com.cinebase.core.model.AppVersionResponse
 import com.cinebase.core.model.Bootstrap
 import com.cinebase.core.model.DeviceCodeResponse
 import com.cinebase.core.model.DiscoverResponse
@@ -86,6 +87,9 @@ data class HistoryRequest(
 
 /** Typed /api/v1 endpoints. Every call throws [ApiException] on a non-2xx response. */
 class CineApi(val client: ApiClient) {
+
+    /** Public unauthenticated endpoint returning latest TV and Phone release metadata. */
+    suspend fun appVersion(): AppVersionResponse = client.get("app-version", auth = false)
 
     // ---- auth (no Bearer needed)
     suspend fun requestDeviceCode(device: DeviceInfo): DeviceCodeResponse =

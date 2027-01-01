@@ -2,6 +2,7 @@
 <% const isAdmin = user && user.role === 'admin'; %>
 <main class="b-page settings-page">
   <div class="b-head"><h1 class="b-title">Settings</h1><p class="b-count">Saved on this device.</p></div>
+  <%- include('_app_update_banner') %>
 
   <section class="panel">
     <h2>Theme</h2>

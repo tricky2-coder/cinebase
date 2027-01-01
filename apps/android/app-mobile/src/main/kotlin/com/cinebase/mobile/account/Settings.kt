@@ -50,6 +50,9 @@ fun SettingsScreen() {
     val serverKey by container.prefs.preferredServerKey.collectAsStateWithLifecycle()
     val calm by container.mobile.calm.collectAsStateWithLifecycle()
     val snow by container.mobile.snow.collectAsStateWithLifecycle()
+    val hasUpdateBadge by container.updater.hasUpdateBadge.collectAsStateWithLifecycle()
+    val lastCheckStatus by container.updater.lastCheckStatus.collectAsStateWithLifecycle()
+    val updateState by container.updater.state.collectAsStateWithLifecycle()
     // Null until the server has told
     val christmas = viewModel { Loader { container.api.isChristmas() } }
     LaunchedEffect(Unit) { christmas.load() }
@@ -114,8 +117,33 @@ fun SettingsScreen() {
                     Line("Switch profile", { container.session.showProfilePicker() }, icon = Icons.Rounded.SwitchAccount, inset = 16.dp)
                     if (!kids) { Between(58.dp); Line("Sign out", { signingOut = true }, icon = Icons.AutoMirrored.Rounded.Logout, note = "Signed in as ${session.user.name.ifBlank { session.user.username }}", inset = 16.dp) }
                 }
+                val updateNote = when (updateState) {
+                    UpdateState.Checking -> "Checking…"
+                    UpdateState.UpToDate -> lastCheckStatus ?: "Up to date"
+                    else -> if (hasUpdateBadge) "Update available" else (lastCheckStatus ?: "Tap to check")
+                }
+                Part("Updates")
+                Group {
+                    Line(
+                        text = "Check for updates",
+                        onClick = container.updater::checkNow,
+                        icon = Icons.Rounded.SystemUpdate,
+                        note = updateNote,
+                        enabled = updateState !is UpdateState.Checking,
+                        inset = 16.dp,
+                    ) {
+                        if (updateState is UpdateState.Checking) {
+                            CircularProgressIndicator(Modifier.size(18.dp), color = theme.accent, strokeWidth = 2.dp)
+                        } else if (hasUpdateBadge) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(theme.accent))
+                                Text("Update available", style = MaterialTheme.typography.labelMedium, color = theme.accent, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
                 Text(
-                    "CineBase ${BuildConfig.VERSION_NAME}\n${container.baseUrl.substringAfter("://").substringBefore('?').trimEnd('/')}",
+                    "CineBase\n${container.baseUrl.substringAfter("://").substringBefore('?').trimEnd('/')}",
                     Modifier.fillMaxWidth().padding(horizontal = LocalSizes.current.margin, vertical = 24.dp), style = MaterialTheme.typography.bodySmall, color = Tones.Dim, textAlign = TextAlign.Center,
                 )
             }

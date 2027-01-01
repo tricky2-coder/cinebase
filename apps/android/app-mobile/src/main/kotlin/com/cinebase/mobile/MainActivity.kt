@@ -25,6 +25,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        container.updater.checkIfDue()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        container.updater.onHostResume()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         take(intent)

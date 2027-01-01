@@ -229,5 +229,8 @@ are not in git. Every update has to be signed with the same key, or TVs refuse i
 1. Raise `versionCode` and `versionName` in `app-tv/build.gradle.kts`.
 2. `./gradlew :app-tv:assembleRelease`
 3. For the phone, the same in `app-mobile` with `:app-mobile:assembleRelease`.
-4. Make a GitHub Release `tv-v<version>` and attach the APK as **`cinebase-tv.apk`**. The website's `/download` page
-   always links to the newest release, so the name has to stay the same.
+4. Make the GitHub Release. The names have to stay the same, because the website's `/download` page links to them:
+   - TV: `tv-v<version>` with **`cinebase-tv.apk`**, marked as the latest release (`/download` and the Downloader number
+     go to the latest one).
+   - Phone: `phone-v<version>` with **`cinebase-phone.apk`**, made with `--latest=false` so that it doesn't take the TV
+     app's place. Then put the new address in `PHONE_APK` in `routes/download.js`.

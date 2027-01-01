@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Get the TV app · CineBase</title>
+  <title>Get the apps · CineBase</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" rel="stylesheet">
@@ -18,6 +18,9 @@
     p { margin: 0 0 1rem; color: #b4b4c0; }
     .btn { display: inline-block; padding: .8rem 1.7rem; border-radius: 999px; background: #95ff50; color: #071400; font-weight: 700; text-decoration: none; }
     .btn:hover { background: #adff78; }
+    .btns { display: flex; flex-wrap: wrap; gap: .7rem; }
+    .second { background: none; color: #fff; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .35); }
+    .second:hover { background: rgb(255 255 255 / .1); }
     .btn:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
     section { padding: 1.8rem 0; border-top: 1px solid rgb(255 255 255 / .12); }
     ol { margin: 0; padding-left: 1.3rem; color: #d6d6de; }
@@ -36,15 +39,18 @@
 <main>
   <div class="top">
     <div>
-      <h1>CineBase on your TV</h1>
-      <p>For Android TV, Google TV, Nvidia Shield and Fire TV. It doesn't run on Samsung or LG TVs.</p>
-      <a class="btn" href="<%= apk %>">Download the TV app</a>
+      <h1>CineBase on your TV and phone</h1>
+      <p>The TV app is for Android TV, Google TV, Nvidia Shield and Fire TV. It doesn't run on Samsung or LG TVs. The phone app is for Android.</p>
+      <div class="btns">
+        <a class="btn" href="<%= apk %>">Download the TV app</a>
+        <a class="btn second" href="<%= phoneApk %>">Download the phone app</a>
+      </div>
     </div>
     <img src="/images/download/tv.png" width="640" height="360" alt="The CineBase tile on a TV home screen">
   </div>
 
   <section>
-    <h2>On the TV itself</h2>
+    <h2>TV app: on the TV itself</h2>
     <ol>
       <li>Install <b>Downloader by AFTVnews</b> from the TV's app store.</li>
       <li>Let Downloader install apps.
@@ -62,7 +68,7 @@
 
   <section class="phone">
     <div>
-      <h2>From an Android phone, without typing on the TV</h2>
+      <h2>TV app: sent from an Android phone</h2>
       <ol>
         <li>Open this page on your phone and download the TV app.</li>
         <li>Install <b>Send Files to TV</b> on the phone and the TV. Both need the same Wi-Fi.</li>
@@ -73,8 +79,17 @@
   </section>
 
   <section>
+    <h2>Phone app: on your Android phone</h2>
+    <ol>
+      <li>Open this page on the phone and tap <b>Download the phone app</b>.</li>
+      <li>Open the downloaded file. If Android asks, allow your browser to install apps.</li>
+      <li>Choose <b>Install</b>, open CineBase and sign in with your website account.</li>
+    </ol>
+  </section>
+
+  <section>
     <h2>"App not installed"?</h2>
-    <p>If an older test version of CineBase is on the TV, uninstall it first, then install this one. You only have to do that once.</p>
+    <p>If an older test version of CineBase is on the TV or phone, uninstall it first, then install this one. You only have to do that once.</p>
   </section>
 </main>
 </body>

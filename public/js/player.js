@@ -3646,7 +3646,7 @@
     // Discovery updates the menus. Only explicit choices or playback failures replace the picture.
     // A stalled media element can buffer a fragment without ever decoding video.
     // Cover native MP4, HLS and the final candidate, and retire stale timers.
-    function guardFirstFrame(instance, signal, failed) {
+    function guardFirstFrame(instance, signal, failed, deadline = 6500) {
       const video = instance.video;
       const clear = () => {
         clearTimeout(timer);
@@ -3656,7 +3656,7 @@
       const timer = setTimeout(() => {
         clear();
         if (!signal.aborted && !instance.isDestroy && !(video.readyState >= 2 && video.videoWidth)) failed();
-      }, 6500);
+      }, deadline);
       signal.addEventListener('abort', clear, { once: true });
       video.addEventListener('playing', clear, { once: true });
       instance.once('destroy', clear);
@@ -4001,7 +4001,7 @@
         art.once('video:playing', () => { if (art === instance) pictured = true; });
         clearGuard = guardFirstFrame(instance, signal, () => {
           if (art === instance && mediaArtInstance === instance) gaveUp();
-        });
+        }, cfg.isSeries && candidateUrls.length > 1 && /^(?:720|1080)p?$/i.test(primary.quality) ? 3800 : 6500);
         art.once('video:playing', () => {
           if (signal.aborted) return;
           if (complete) return;

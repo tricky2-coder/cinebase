@@ -212,6 +212,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
   .s-tabs::-webkit-scrollbar { display: none; }
   .s-tabs .pill { flex: none; }
   .s-people-list { grid-template-columns: 1fr; }
+  .s-people-lead .s-person:nth-child(n + 4) { display: none; } /* the rest are under People; the titles should be in reach */
   .b-moods { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -16px; margin-right: -16px; padding: 0 16px; }
   .b-moods::-webkit-scrollbar { display: none; }
   .b-moods > * { flex: none; }

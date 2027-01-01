@@ -29,7 +29,7 @@
     <div class="pp-tiles">
       <div class="pp-tile">
         <span class="pp-k">Titles watched</span><b><%= n(s.titles.total) %></b>
-        <small>Films <%= n(s.titles.movie) %> · Series <%= n(s.titles.series) %> · Anime <%= n(s.titles.anime) %><% if (s.titles.other) { %> · Other <%= n(s.titles.other) %><% } %></small>
+        <small>Films <%= n(s.titles.movie) %> · Shows <%= n(s.titles.series) %> · Anime <%= n(s.titles.anime) %><% if (s.titles.other) { %> · Other <%= n(s.titles.other) %><% } %></small>
       </div>
       <div class="pp-tile">
         <span class="pp-k">Viewing time</span><b>≥ <%= s.time.text %></b>
@@ -40,8 +40,8 @@
         <small>of <%= count(s.finishedFilms.of, 'film') %> in your history</small>
       </div>
       <div class="pp-tile">
-        <span class="pp-k">Series completed</span><b><%= cs.determined ? n(cs.count) : '–' %></b>
-        <small><%= !cs.of ? 'No series in your history' : cs.determined ? `${n(cs.determined)} of ${count(cs.of, 'series', 'series')} could be checked` : 'Could not be checked right now' %></small>
+        <span class="pp-k">Shows completed</span><b><%= cs.determined ? n(cs.count) : '–' %></b>
+        <small><%= !cs.of ? 'No shows in your history' : cs.determined ? `${n(cs.determined)} of ${count(cs.of, 'show', 'shows')} could be checked` : 'Could not be checked right now' %></small>
       </div>
     </div>
     <% if (cs.titles.length) { %>
@@ -70,11 +70,11 @@
       <dt>Titles watched</dt>
       <dd>Each title in this profile's viewing history (what Continue Watching shows) counts once, however many episodes were watched. Titles removed from the history, or played with private viewing on, are not counted.</dd>
       <dt>Viewing time</dt>
-      <dd>The saved place in each title added up, capped at its running time. Only the latest episode of a series is kept, so earlier episodes are missing and the real total is higher.</dd>
+      <dd>The saved place in each title added up, capped at its running time. Only the latest episode of a show is kept, so earlier episodes are missing and the real total is higher.</dd>
       <dt>Films finished</dt>
       <dd>Films where at least <%= finishedShare %>% of the running time was played. Films whose running time is not known cannot count as finished.</dd>
-      <dt>Series completed</dt>
-      <dd>Series that have ended, where the saved episode is the last one and at least <%= finishedShare %>% of it was played. Checked against TMDB and AniList for the 30 most recent titles<%= s.catalogue === false ? '; TMDB series cannot be checked on this server because the live catalogue is not set up' : '' %>.</dd>
+      <dt>Shows completed</dt>
+      <dd>Shows that have ended, where the saved episode is the last one and at least <%= finishedShare %>% of it was played. Checked against TMDB and AniList for the 30 most recent titles<%= s.catalogue === false ? '; TMDB shows cannot be checked on this server because the live catalogue is not set up' : '' %>.</dd>
       <dt>Top genres</dt>
       <dd>The genres of the titles in the history, from the CineBase catalogue, TMDB and AniList (30 most recent titles).</dd>
     </dl>

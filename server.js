@@ -63,6 +63,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
 }));
 app.locals.v = assetVersion; // for asset links in every view
 app.locals.icon = require('./services/icons');
+app.locals.score = r => (r !== '' && Number.isFinite(Number(r)) ? Number(r).toFixed(1) : r); // ratings always read 8.0, never 8
+app.locals.kindLabel = type => (type === 'Series' ? 'Show' : type); // the menu says Shows, so the cards do too
 app.locals.watchHref = require('./services/vidsrc').watchHref;
 app.locals.animeServers = require('./services/anivexa').available();
 const kariClient = require('./services/kari-client');

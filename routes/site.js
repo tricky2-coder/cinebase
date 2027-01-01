@@ -266,7 +266,7 @@ async function localCategories() {
   const tiles = (list, href) => list.map((name, i) => ({ id: 11 * (i + 2), name, href: href(name) }));
   return [
     { name: 'Movies', all: '/movies', items: tiles(of('Movie', 'genre'), g => `/movies?${new URLSearchParams({ genre: g })}`) },
-    { name: 'Series', all: '/series', items: tiles(of('Series', 'genre'), g => `/series?${new URLSearchParams({ genre: g })}`) },
+    { name: 'Shows', all: '/series', items: tiles(of('Series', 'genre'), g => `/series?${new URLSearchParams({ genre: g })}`) },
     { name: 'Anime', all: '/anime', items: [
       { id: 7, name: 'Anime Movies', href: '/anime/browse?format=MOVIE' },
       ...anilist.GENRES.map((g, i) => ({ id: 13 * (i + 3), name: g, href: `/anime/browse?genre=${encodeURIComponent(g)}` }))
@@ -284,7 +284,7 @@ router.get('/categories', async (req, res) => {
     const keep = list => list.filter(g => !SKIP_GENRES.has(g.name));
     const sections = [
       { name: 'Movies', all: '/movies', items: keep(movie).map(g => ({ id: g.id, name: g.name, href: `/movies?genre=${g.id}` })) },
-      { name: 'Series', all: '/series', items: keep(tv).map(g => ({ id: g.id, name: g.name, href: `/series?genre=${g.id}` })) },
+      { name: 'Shows', all: '/series', items: keep(tv).map(g => ({ id: g.id, name: g.name, href: `/series?genre=${g.id}` })) },
       { name: 'Anime', all: '/anime', items: [
         { id: 7, name: 'Anime Movies', href: '/anime/browse?format=MOVIE' },
         ...anilist.GENRES.map((g, i) => ({ id: 13 * (i + 3), name: g, href: `/anime/browse?genre=${encodeURIComponent(g)}` }))
@@ -397,7 +397,7 @@ router.get('/search', async (req, res) => {
       items = type === 'all' ? found.all : found.all.filter(c => c.kind === type);
       next = found.result.page < found.result.pages ? link({ page: found.result.page + 1 }) : null;
       // Someone whose name matches what was typed leads the list
-      if (type === 'all' && page === 1) people = found.people.filter(p => search.matchTier(term, p.name) >= 3).slice(0, 8);
+      if (type === 'all' && page === 1) people = items.length ? search.leadingPeople(term, found.people) : found.people.slice(0, 8);
     }
     const count = k => (k === 'people' ? found.people.length : k === 'anime' ? found.anime.length : k === 'all' ? found.all.length : found.all.filter(c => c.kind === k).length);
     const more = k => (k === 'anime' ? found.anime.length >= 12 : k !== 'people' && found.result.pages > 1);

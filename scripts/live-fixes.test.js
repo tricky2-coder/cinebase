@@ -111,3 +111,13 @@ test("a subtitle for another film, or a video playlist named as a subtitle, is l
   assert.equal(foreignSubtitle(sub('https://subs.example/Cars.2.2011.srt'), { title: 'Up', year: 2009 }), true);
   assert.equal(foreignSubtitle(sub('not a url'), doomsday), false);
 });
+
+test('search puts people above the titles only when they are known or named in full', () => {
+  const { leadingPeople } = require('../services/search');
+  const who = (name, votes, photo = 'x.jpg', source = 'TMDB') => ({ name, votes, photo, source });
+  const names = (q, people) => leadingPeople(q, people).map(p => p.name);
+  assert.deepEqual(names('batman', [who('batman', 0, null), who('Batman Hung', 40), who('Gary Batman', 3)]), []);
+  assert.deepEqual(names('spielberg', [who('Steven Spielberg', 90000), who('Max Spielberg', 12)]), ['Steven Spielberg']);
+  assert.deepEqual(names('jane small', [who('Jane Small', 5), who('Jane Smallwood', 5)]), ['Jane Small']);
+  assert.deepEqual(names('nair', [who('Mira Nair', undefined, null, 'Library')]), ['Mira Nair']);
+});

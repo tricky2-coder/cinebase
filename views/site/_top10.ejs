@@ -8,7 +8,7 @@
       <% items.slice(0, 10).forEach((c, i) => {
         const n = i + 1;
         const w = n === 10 ? 158 : n === 1 ? 72 : 92; // every rank is drawn at the same height; only the width differs
-        const kind = c.format_label || c.type;
+        const kind = c.format_label || kindLabel(c.type);
       %>
       <%
         const href = c.href || `/t/${c.id}`;
@@ -20,7 +20,7 @@
       <a class="t10 card-p" href="<%= href %>" aria-label="Number <%= n %>: <%= c.title_en || c.title %>" data-pv-title="<%= c.title_en || c.title %>" data-pv-meta="<%= pvMeta %>"<% if (c.rating) { %> data-pv-rating="<%= c.rating %>"<% } %><% if (c.backdrop_url || c.poster_url) { %> data-pv-img="<%= c.backdrop_url || c.poster_url %>"<% } %><% if (c.art_color) { %> data-art="<%= c.art_color %>"<% } %><% if (watch) { %> data-watch="<%= watch %>"<% } %><% if (mediaId) { %> data-pv-kind="<%= media %>" data-pv-id="<%= mediaId %>"<% } %>>
         <svg class="t10-num" viewBox="0 0 <%= w %> 142" style="--r:<%= (w / 142).toFixed(4) %>" aria-hidden="true"><text x="<%= w / 2 %>" y="138" text-anchor="middle"><%= n %></text></svg>
         <%- include('_poster', { c }) %>
-        <div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title_en || c.title %></b><small><% if (c.rating) { %><span class="p-score p-star"><%= c.rating %></span><% } %><% if (c.release_year) { %><span><%= c.release_year %></span><% } %><% if (kind) { %><span><%= kind %></span><% } %></small></div>
+        <div class="p-meta"><b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title_en || c.title %></b><small><% if (c.rating) { %><span class="p-score p-star"><%= score(c.rating) %></span><% } %><% if (c.release_year) { %><span><%= c.release_year %></span><% } %><% if (kind) { %><span><%= kind %></span><% } %></small></div>
       </a>
       <% }) %>
     </div>

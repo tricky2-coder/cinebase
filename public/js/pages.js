@@ -85,7 +85,7 @@
         const b = el('button', 'cb-result'), pic = el('span', 'cb-pic'), info = el('span');
         b.type = 'button';
         if (i.poster) { const img = el('img'); img.src = i.poster; img.alt = ''; img.loading = 'lazy'; pic.append(img); }
-        info.append(el('b', null, i.title), el('small', null, [i.type, i.year, i.rating ? `★ ${i.rating}` : ''].filter(Boolean).join(' · ')));
+        info.append(el('b', null, i.title), el('small', null, [i.type === 'Series' ? 'Show' : i.type, i.year, i.rating ? `★ ${Number(i.rating).toFixed(1)}` : ''].filter(Boolean).join(' · ')));
         b.append(pic, info, icon('plus', 20));
         b.onclick = () => onPick(i, { d, body, head, button: b, back: () => { body.replaceChildren(box, out); box.focus(); } });
         return b;

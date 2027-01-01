@@ -122,6 +122,19 @@ async function libraryPeople(q, limit = 6) {
     }));
 }
 
+// The people to show above the titles: somebody known, or somebody whose full name was typed. Strangers who only
+// share a word with a film ("batman") stay under the People tab.
+const KNOWN_VOTES = 1000;
+function leadingPeople(q, people) {
+  const fullName = norm(q).includes(' ');
+  return people.filter(p => {
+    const tier = matchTier(q, p.name);
+    if (tier < 3) return false;
+    if (p.source === 'Library') return true; // no pictures or votes there
+    return Boolean(p.photo) && (p.votes >= KNOWN_VOTES || (tier === 5 && fullName));
+  }).slice(0, 8);
+}
+
 const sameTitle = (a, b) => norm(a.title) === norm(b.title) && String(a.release_year || '') === String(b.release_year || '');
 const kindOf = c => (c.anilist_id || /^Anime/.test(c.type || '') ? 'anime' : c.type === 'Series' ? 'tv' : 'movie');
 
@@ -157,4 +170,4 @@ async function libraryNames() {
   return [...rows.map(r => r.title), ...people.map(p => p.name)];
 }
 
-module.exports = { norm, words, distance, matchTier, libraryTitles, libraryPeople, rank, correction, libraryNames, kindOf };
+module.exports = { norm, words, distance, matchTier, libraryTitles, libraryPeople, leadingPeople, rank, correction, libraryNames, kindOf };

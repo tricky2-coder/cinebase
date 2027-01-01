@@ -31,7 +31,7 @@
       <h2<% if (h.title_en) { %> data-an-title data-en="<%= h.title_en %>" data-jp="<%= h.title_jp %>"<% } %>><%= name %></h2>
       <% } %>
       <p class="cj-hero-meta">
-        <% if (h.rating) { %><span><%- icon('star', 17) %><%= h.rating %></span><% } %>
+        <% if (h.rating) { %><span><%- icon('star', 17) %><%= score(h.rating) %></span><% } %>
         <% if (h.release_year) { %><span><%- icon('calendar', 17) %><%= h.release_year %></span><% } %>
         <% if (h.genre) { %><span><%- genreIcon(h.genre) %><%= h.genre %></span><% } %>
         <% if (h.format_label) { %><span><%- icon('tv', 17) %><%= h.format_label %><%= h.episodes_total ? ` · ${h.episodes_total} episodes` : '' %></span><% } %>

@@ -517,7 +517,7 @@
       nameA.textContent = it.name;
       nameA.href = media.href = infoA.href = it.href;
       score.hidden = !it.rating;
-      score.textContent = it.rating;
+      score.textContent = it.rating && Number(it.rating).toFixed(1);
       metaEl.textContent = it.meta;
       playA.hidden = !it.watch;
       if (it.watch) playA.href = it.watch;
@@ -668,7 +668,7 @@
       const mine = ++ver;
       nameEl.textContent = it.name;
       score.hidden = !it.rating;
-      score.textContent = it.rating;
+      score.textContent = it.rating && Number(it.rating).toFixed(1);
       metaEl.textContent = it.meta;
       posterEl.hidden = !it.poster;
       if (it.poster) posterEl.src = it.poster; // already downloaded for the card

@@ -1742,7 +1742,7 @@
         }
         const subParts = [
           item.release_year,
-          item.media === 'tv' ? 'Series' : null,
+          item.media === 'tv' ? 'Show' : null,
           item.episode_count ? `${item.episode_count} ${item.episode_count === 1 ? 'episode' : 'episodes'}` : null
         ].filter(Boolean);
         if (subParts.length) {

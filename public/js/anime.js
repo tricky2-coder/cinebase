@@ -40,6 +40,12 @@
         if (badgeEl) badgeEl.textContent = 'AIRING NEXT';
       }
     });
+    // What is still to come leads the row; what has aired follows it, in the same order
+    if (foundNext) {
+      const track = todayCards[0].parentElement;
+      track.append(...todayCards.filter(card => card.classList.contains('is-aired')));
+      track.scrollLeft = 0; // scroll snap would follow the card that used to be first
+    }
   }
 
   // 3. Dedicated Weekly Schedule (/anime/schedule) — 7-day tabs, filters & 3 real-time states
@@ -164,7 +170,7 @@
         const li = el('li', { id: `an-s-${i}` }, el('a', { href: r.href, tabIndex: -1 },
           r.poster ? el('img', { src: r.poster, alt: '', loading: 'lazy' }) : '',
           el('span', {}, el('b', { textContent: (jp ? r.title_jp : r.title_en) || r.title_en || r.title_jp }),
-            el('small', { textContent: [r.rating && `★ ${r.rating}`, r.year, r.format, r.episodes && `${r.episodes} ep`].filter(Boolean).join(' · ') }))));
+            el('small', { textContent: [r.rating && `★ ${Number(r.rating).toFixed(1)}`, r.year, r.format, r.episodes && `${r.episodes} ep`].filter(Boolean).join(' · ') }))));
         li.setAttribute('role', 'option');
         return li;
       }) : [el('li', { className: 'an-none', textContent: 'No anime found.' })]));

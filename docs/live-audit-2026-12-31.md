@@ -13,7 +13,7 @@ Two of the commit messages say "1 Jan 2027"; the date was 31 December 2026.
 - `3e35a7a`: this file.
 - `5f334a6` to `673fab1`: faults 16–22, found in the signed-in check (section "Signed-in check").
 
-Kari: pull request [tricky2-coder/kari-api#1](https://github.com/tricky2-coder/kari-api/pull/1) (branch `cinebase/manifest-proxy-url`), CI green, not merged.
+Kari: pull request [tricky2-coder/kari-api#1](https://github.com/tricky2-coder/kari-api/pull/1) (branch `cinebase/manifest-proxy-url`), CI green, merged into `main` as `04653f1` on 1 Jan 2027; not deployed yet.
 
 ## Faults found and fixed
 
@@ -82,7 +82,7 @@ The first test sign-in ran out (fault 14). After the owner signed in again, the 
 ## Kari (kari-api)
 
 - **Branch:** `cinebase/manifest-proxy-url` (`ba5b887`, then `cb9ed12` for gofmt), in pull request #1; `main` not touched. It adds `manifestProxyUrl` to every source split from an HLS master: the master through the same proxy and headers, or its own ticket when `TicketProxy` is on. mpv clients are unchanged.
-- **Tests:** `cmd/api/manifest_proxy_test.go` has two tests. They passed in CI on 1 Jan 2027, with the rest of the suite, vet/build/lint and the vulnerability scan. The first run failed only gofmt: a doc comment inside the struct split its alignment; fixed in `cb9ed12`. Next: review, merge, deploy to Oracle. Until then CineBase builds the master link itself (rows 1 and 2), so nothing waits on Kari.
+- **Tests:** `cmd/api/manifest_proxy_test.go` has two tests. They passed in CI on 1 Jan 2027, with the rest of the suite, vet/build/lint and the vulnerability scan. The first run failed only gofmt: a doc comment inside the struct split its alignment; fixed in `cb9ed12`. Merged as `04653f1`; next, deploy to Oracle. Until then CineBase builds the master link itself (rows 1 and 2), so nothing waits on Kari.
 - **Still for Kari:**
   - Drop `/slowdown` URLs and short bumper playlists, such as Vyla's `bumper.m3u8`, before they reach clients.
   - One anime episode came with 279 subtitle tracks, many the same file twice. Avengers: Doomsday came with 1,820 subtitle entries, 760 from Vyla. Deduping by URL in Kari would shrink every answer.

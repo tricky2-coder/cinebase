@@ -393,6 +393,9 @@
           const hls = new window.Hls({
             enableWorker: true,
             lowLatencyMode: false,
+            // Fetch and demux long VOD segments incrementally where supported.
+            progressive: true,
+            backBufferLength: 45,
             autoStartLoad: false,
             abrEwmaDefaultEstimate: 10000000, // Start HD (10 Mbps estimate) instead of low-bitrate 360p
             abrMaxWithRealBitrate: true,
@@ -417,6 +420,15 @@
             refused++;
             return refused > (plays ? 2 : 0);
           };
+          // Keep extra headroom only for UHD, respecting data saver and small devices.
+          const normalAhead = hls.config.maxBufferLength;
+          hls.on(window.Hls.Events.FRAG_BUFFERED, (_, { frag }) => {
+            if (frag.type !== 'main') return;
+            const level = hls.levels[frag.level];
+            const uhd = level?.width >= 3600 || level?.height >= 2000 || video.videoWidth >= 3600;
+            const constrained = navigator.connection?.saveData || (navigator.deviceMemory || 8) <= 4;
+            hls.config.maxBufferLength = uhd && !constrained ? Math.max(45, normalAhead) : normalAhead;
+          });
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
           hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
             film?.pickTrack(hls);
@@ -1033,6 +1045,9 @@
 
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film, sources = [], candidateUrls = null, currentSource = null, initialSubtitles = [], subtitleQuery = null, onSubtitleController = null } = {}) {
       guardCueLists(art.subtitle);
+      art.on('video:seeked', () => {
+        if (art.template.$track?.readyState === 2) art.subtitle.update();
+      });
       let activeAnimeSource = currentSource || sources[0] || null;
       for (const [name, event] of [['play', 'play'], ['pause', 'pause'], ['seeked', 'seeked'], ['timeupdate', 'time'], ['ended', 'ended']]) {
         art.on(`video:${name}`, () => tellParty(event, art.currentTime, art.duration));
@@ -3330,14 +3345,20 @@
           const unchecked = sure.filter(s => !s.plays && s.url).slice(0, 6);
           if (unchecked.length) {
             let waiting = true;
+            // Do not wait on slower backups once the first eligible choice passes.
+            let ready;
+            const preferredReady = new Promise(resolve => { ready = resolve; });
             const probes = unchecked.map(async s => {
               const seen = await look(s.url, within(2500));
               if (!waiting) return;
               if (seen.plays) learn(s, seen);
               else dead.add(streamKey(s));
+              const best = sure.find(x => alive(x) && languageTier(x, savedQuality()) < right);
+              if (best?.plays && !providerTier(best)) ready(best);
             });
-            await Promise.race([Promise.all(probes), pause(1800)]);
+            const preferred = await Promise.race([preferredReady, Promise.all(probes).then(() => null), pause(1800)]);
             waiting = false;
+            if (preferred) return { ...data, sources: sure.filter(alive), preferredStart: preferred };
           }
           const verified = sure.filter(alive);
           if (verified.some(s => languageTier(s, savedQuality()) < right)) {

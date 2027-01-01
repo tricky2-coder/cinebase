@@ -259,3 +259,18 @@ test('source menu reorders late additions without changing playback or the activ
   assert.equal(items[2].active, true);
   assert.equal(links[0].label, 'Vidora');
 });
+
+test('preferred verified episode can start while slow backups remain selectable', async () => {
+  const first = { url:'one', quality:'1080p' }, backup = { url:'two', quality:'720p' };
+  const never = () => new Promise(() => {});
+  const quick = playerFunction('quick', {
+    wanted:{tmdbId:1}, query:'tv', askQuick:async()=>({ sources:[first, backup] }),
+    add(){}, recordSubtitles(){}, straighten:async()=>{}, chosenLanguage:()=>'', cfg:{language:'en'},
+    languageCode:x=>x, alive:()=>true, rankOf:()=>0, heightOf:()=>1080, byPref:()=>0,
+    savedQuality:()=>'', languageTier:()=>0, within:()=>null, providerTier:()=>0,
+    look:url=>url==='one'?Promise.resolve({plays:true}):never(), learn:s=>{s.plays=true}, pause:never
+  });
+  const result = await quick();
+  assert.equal(result.preferredStart, first);
+  assert.equal(result.sources[1], backup);
+});

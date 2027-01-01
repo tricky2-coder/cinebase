@@ -30,7 +30,7 @@ The iPhone/iPad and Android phone apps talk to cinebase-ui unless told otherwise
    - A sign-in lasting past 8 hours of use (fault 14).
 
    Everything else in `docs/live-audit-2026-12-31.md` was checked signed in.
-6. **`kari-api` branch `cinebase/manifest-proxy-url`** (`ba5b887`) adds `manifestProxyUrl` so non-mpv players get Bingr's sound. Its tests have not run (Go is blocked on the laptop it was written on; CI runs only on PRs to main): run `go test ./cmd/api`, merge, deploy. CineBase works without it.
+6. **`kari-api` pull request [#1](https://github.com/tricky2-coder/kari-api/pull/1)** (branch `cinebase/manifest-proxy-url`, `cb9ed12`) adds `manifestProxyUrl` so non-mpv players get Bingr's sound. CI passed on 1 Jan 2027 (tests, vet/build/lint, vulnerability scan). Next: review, merge, deploy to Oracle. CineBase works without it.
 7. Everything else is in section 6.
 
 What was built and fixed in the player and the server, and why: section 4b.

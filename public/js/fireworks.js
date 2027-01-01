@@ -1,4 +1,5 @@
-// Grand New Year homepage fireworks: runs ONLY on the home page right after selecting a profile.
+// Grand New Year homepage fireworks: runs ONLY on the home page right after selecting a profile,
+// and only from 31 December to 7 January (the viewer's own date).
 // Never plays on /login or while Who's Watching is open. Transparent canvas, zero pointer blocking,
 // and cleans itself up completely after ~5.2 seconds.
 (() => {
@@ -15,9 +16,12 @@
   const wwIsOpen = () => root.dataset.wwOpen === '1' || document.body.classList.contains('ww-active');
   const shouldCalm = () => calm.matches || root.dataset.cjMotion === 'reduce';
 
+  const isNewYear = d => (d.getMonth() === 11 && d.getDate() === 31) || (d.getMonth() === 0 && d.getDate() <= 7);
+
   let activeCleanup = null;
 
   function launchShow() {
+    if (!isNewYear(new Date())) return;
     if (!isHome() || wwIsOpen()) return;
     if (shouldCalm()) return;
 

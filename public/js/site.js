@@ -2171,7 +2171,7 @@
       return ranked[0] || sources[0];
     }
 
-    function createHlsM3u8Handler(candidateUrls, onFatalError, resumeTime) {
+    function createHlsM3u8Handler(candidateUrls, onFatalError, resumeTime, initialQuality) {
       let firstLoad = true;
       return function playM3u8(video, m3u8Url, art) {
         if (window.Hls && window.Hls.isSupported()) {
@@ -2298,7 +2298,7 @@
             deadline = setTimeout(() => {
               if (art.hls !== hls || video.readyState >= 2 || video.videoWidth) return;
               hls.loadSource(candidateUrls[++attemptIdx]);
-            }, 7500);
+            }, cfg.isSeries && m3u8Url === candidateUrls[0] && attemptIdx === 0 && /^(720|1080)p?$/i.test(initialQuality) ? 3800 : 7500);
           });
           video.addEventListener('loadeddata', clearDeadline);
           hls.on(window.Hls.Events.DESTROYING, () => {
@@ -2421,7 +2421,7 @@
         controls: [createArtWrapperFullscreenControl()],
         quality: sources.length > 1 ? sources.map(s => ({ default: s === primary, html: sourceMenuLabel(s), url: (s.directUrl && !s.hasReferer) ? s.directUrl : s.url })) : [],
         customType: {
-          m3u8: createHlsM3u8Handler(candidateUrls, onFatalError, resumeTime)
+          m3u8: createHlsM3u8Handler(candidateUrls, onFatalError, resumeTime, primary.quality)
         },
         ...extra
       };
@@ -2570,6 +2570,27 @@
 
         mediaArtInstance = new window.Artplayer(artOpts);
         attachCaptions(mediaArtInstance, subtitles, defaultSub);
+        const current = mediaArtInstance;
+        if (data.provider === 'kari' && !sources.some(s => parseQualityHeight(s.quality) >= 2160)) {
+          const controller = new AbortController();
+          current.once('destroy', () => controller.abort());
+          current.once('restart', () => controller.abort());
+          current.once('video:playing', async () => {
+            try {
+              const response = await fetch('/api/media/watch?' + qs + '&all=1', { signal: controller.signal });
+              if (!response.ok) return;
+              const full = await response.json();
+              if (controller.signal.aborted || current !== mediaArtInstance || !Array.isArray(full.sources)) return;
+              const seen = new Set(sources.map(s => s.url));
+              const extra = full.sources.filter(s => s.url && !seen.has(s.url));
+              if (!extra.length) return;
+              current.quality = sources.concat(extra).sort(providerOrder).map(s => ({
+                default: s === primary, html: sourceMenuLabel(s),
+                url: s.directUrl && !s.hasReferer ? s.directUrl : s.url
+              }));
+            } catch { /* Keep the quick menu on cancellation or provider failure. */ }
+          });
+        }
         attachArtCommonEvents(mediaArtInstance, resumeTime, {
           onError: () => {
             destroyMediaArtplayer();

@@ -19,8 +19,8 @@
       <% if (i.poster_url) { %><img src="<%= i.poster_url.replace('/w342/', '/w185/') %>" alt="" width="62" height="93" loading="lazy" decoding="async"><% } else { %><span class="cal-noimg"></span><% } %>
       <span class="cal-text">
         <b><%= i.title %></b>
-        <small><%= [i.episode, i.episode_name].filter(Boolean).join(' · ') || i.genre || i.type %></small>
-        <small class="cal-extra"><% if (i.airingAt) { %><span class="cal-time" data-time="<%= i.airingAt %>"></span><% } else if (i.network) { %><%= i.network %><% } %><% if (i.rating) { %><span class="p-star">★ <%= i.rating %></span><% } %></small>
+        <small><%= [i.episode, i.episode_name].filter(Boolean).join(' · ') || i.genre || kindLabel(i.type) %></small>
+        <small class="cal-extra"><% if (i.airingAt) { %><span class="cal-time" data-time="<%= i.airingAt %>"></span><% } else if (i.network) { %><%= i.network %><% } %><% if (i.rating) { %><span class="p-star">★ <%= score(i.rating) %></span><% } %></small>
       </span>
     </a>
     <% }) %>

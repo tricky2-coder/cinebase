@@ -212,6 +212,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
   .s-tabs::-webkit-scrollbar { display: none; }
   .s-tabs .pill { flex: none; }
   .s-people-list { grid-template-columns: 1fr; }
+  .s-people-lead .s-person:nth-child(n + 4) { display: none; } /* the rest are under People; the titles should be in reach */
   .b-moods { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -16px; margin-right: -16px; padding: 0 16px; }
   .b-moods::-webkit-scrollbar { display: none; }
   .b-moods > * { flex: none; }
@@ -501,7 +502,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
 }
 @media (hover: hover) and (pointer: fine) {
   .art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):not(.art-control-cb-vol-slider):hover {
-    background: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.08);
   }
 }
 .art-video-player.cb-art-enhanced .art-control-cb-vol-slider:hover,
@@ -510,7 +511,7 @@ select { color-scheme: dark; accent-color: var(--gold); }
   transform: none !important;
 }
 .art-video-player.cb-art-enhanced .art-control:not(.art-control-progress):not(.art-control-time):not(.art-control-cb-vol-slider):active {
-  background: rgba(255, 255, 255, 0.16);
+  background-color: rgba(255, 255, 255, 0.16);
   transform: scale(0.94);
 }
 .cb-bar-seek-btn {
@@ -857,38 +858,74 @@ select { color-scheme: dark; accent-color: var(--gold); }
   padding: 2px 8px 6px;
 }
 .cb-set-timing { gap: 6px; }
+/* Subtitles page: a taller track list, the source in grey beside each language, timing as a stepper */
+.cb-set-scroll.cb-sub-tracks { max-height: min(38vh, 250px); }
+.cb-sub-from { margin-left: -4px; font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, 0.48); white-space: nowrap; }
+.cb-set-row.active .cb-sub-from { color: rgba(245, 179, 1, 0.7); }
+.cb-set-row-left > span:not(.cb-sub-from) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-set-row.cb-sub-timing { cursor: default; padding-block: 6px; }
+.cb-set-row.cb-sub-timing:hover, .cb-set-row.cb-sub-timing:active { background: transparent; }
+.cb-sub-timing .cb-set-chips { padding: 0; flex-wrap: nowrap; }
+.cb-set-chip:disabled { opacity: .5; cursor: default; }
+/* Server tiers (public/js/server-tiers.js): a coloured dot per server */
+.cb-tier-dot { width: 10px !important; height: 10px !important; opacity: 1 !important; color: #38bdf8; }
+.cb-tier-dot[data-tier="reliable"] { color: #22c55e; }
+.cb-tier-dot[data-tier="unreliable"] { color: #f59e0b; }
+.cb-tier-dot[data-tier="not-working"] { color: #ef4444; }
+/* Style page: a sample line in the same font, glow and box as the real subtitles (see .art-subtitle) */
+.cb-sub-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 92px;
+  margin: 4px 4px 10px;
+  padding: 14px 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(165deg, #33404f 0%, #7f8f9c 52%, #d8cfbb 100%);
+  font-family: Consolas, "Lucida Console", Menlo, Monaco, "DejaVu Sans Mono", "Liberation Mono", "Droid Sans Mono", monospace;
+  font-weight: 700;
+  font-size: calc(17px * var(--cb-sub-scale, 1));
+  line-height: normal;
+  text-align: center;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+.cb-sub-preview-line { display: inline-block; }
+.cb-sub-preview.cb-sub-bg-shadow { text-shadow: 0 0 0.125em #000, 0 0 0.125em #000, 0 0 0.04em #000; }
+.cb-sub-preview.cb-sub-bg-box .cb-sub-preview-line { background: rgba(0, 0, 0, 0.75); padding: 0.04em 0.35em; border-radius: 0.12em; }
 .art-video-player.cb-art-enhanced .art-control-cb-sub {
   position: relative;
   color: rgba(255, 255, 255, 0.9);
 }
 .art-video-player.cb-art-enhanced .art-control-cb-sub svg {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   display: block;
-  fill: currentColor !important;
+  fill: none !important;
+  stroke: currentColor;
 }
 .art-video-player.cb-art-enhanced .art-control-cb-sub.cb-sub-active {
   color: #f5b301;
+  /* The line under CC is a background: ::after is the tooltip (hint.css), and styling it put a gold blob over the icon */
+  background: linear-gradient(#f5b301, #f5b301) 50% calc(100% - 4px) / 14px 2px no-repeat;
 }
-.art-video-player.cb-art-enhanced .art-control-cb-sub.cb-sub-active::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 4px;
-  width: 14px;
-  height: 2px;
-  border-radius: 999px;
-  background: #f5b301;
-  transform: translateX(-50%);
-}
+/* Subtitles follow Netflix's web player: a bold monospaced sans (Consolas first, as Netflix lists it),
+   normal line spacing with no gap between lines, and a soft black glow. Size is set in player.js. */
 .art-video-player.cb-art-enhanced .art-subtitle {
-  font-weight: 600;
-  line-height: 1.38;
+  font-family: Consolas, "Lucida Console", Menlo, Monaco, "DejaVu Sans Mono", "Liberation Mono", "Droid Sans Mono", monospace;
+  font-weight: 700;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+  line-height: normal;
+  gap: 0;
   padding: 0 clamp(10px, 3vw, 28px);
+  -webkit-font-smoothing: antialiased;
 }
 .art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-shadow {
   background: transparent;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95);
+  /* Netflix's 7px glow at its 56px text, scaled in em and doubled so white text holds up on bright scenes. */
+  text-shadow: 0 0 0.125em #000, 0 0 0.125em #000, 0 0 0.04em #000;
 }
 .art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-shadow .art-subtitle-line {
   background: transparent;
@@ -899,16 +936,15 @@ select { color-scheme: dark; accent-color: var(--gold); }
 }
 .art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-box .art-subtitle-line {
   display: inline-block;
-  background: rgba(10, 12, 16, 0.78);
-  padding: 3px 10px;
-  border-radius: 6px;
-  margin: 1px 0;
-  line-height: 1.35;
+  background: rgba(0, 0, 0, 0.75);
+  padding: 0.04em 0.35em;
+  border-radius: 0.12em;
+  margin: 0;
 }
 .art-video-player.cb-art-enhanced .art-subtitle.cb-sub-bg-box:not(:has(.art-subtitle-line)):not(:empty) {
-  background: rgba(10, 12, 16, 0.78);
-  padding: 4px 12px;
-  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  padding: 0.04em 0.35em;
+  border-radius: 0.12em;
   width: fit-content;
   margin: 0 auto;
 }

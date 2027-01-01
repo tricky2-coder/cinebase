@@ -7,9 +7,13 @@ const health = require('./provider-health');
 const kariData = require('./kari-data');
 const { rankSources, parseQualityHeight } = require('./stream-ranker');
 const { isSafeProxyUrl, ALLOWED_SEC_FETCH_SITE } = require('./hls-proxy');
-const { providerOrder, providerTier, languageCode, languageRank, quickQuery, look } = require('../public/js/stream-language');
+const { providerOrder, providerTier, languageCode, languageRank, quickQuery, look, withMaster, foreignSubtitle } = require('../public/js/stream-language');
+const ranking = require('./server-ranking');
 
 const KARI_ID = 'kari-api';
+// Sources of an unreliable or not working provider (services/server-ranking.js) go after the others. Among good
+// ones language and quality still decide, as before; with no reports or pins this changes nothing.
+const tierOrder = (a, b) => ranking.badness(a?.resolver) - ranking.badness(b?.resolver);
 const CACHE_TTL = 5 * 60 * 1000;
 const SKIP_TTL = 6 * 60 * 60 * 1000;
 const MAX_MATCHES = 3;
@@ -294,7 +298,7 @@ function qualityTier(source, preferredQuality) {
 const languageTier = (source, preferredQuality) => (source.languageRank < 2 && !fits(source, preferredQuality) ? 2 : source.languageRank);
 // Of equally good ones first what plays without Kari, then what plays through it, last what nobody has looked at
 const byWorth = q => (a, b) =>
-  providerOrder(a, b) ||
+  providerOrder(a, b) || tierOrder(a, b) ||
   languageTier(a, q) - languageTier(b, q)
   || fits(b, q) - fits(a, q)
   || qualityTier(a, q) - qualityTier(b, q)
@@ -329,7 +333,9 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
     !String(s.url || '').toLowerCase().includes('.mpd')
   );
 
-  const sources = playable.map(s => {
+  const seenUrls = new Set();
+  const sources = playable.map(raw => {
+    const s = withMaster(raw); // a video-only variant would play without sound (public/js/stream-language.js)
     const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
     // Without a proxy of Kari's own, a stream that wants headers has to go through ours
     const proxied = absolutizeProxyUrl(s.proxyUrl, base)
@@ -352,7 +358,7 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
       // The same stream at its own host, with the headers that host wants to see. Apps can send them, a browser can't.
       withHeaders: hasHeaders && /^https:/i.test(s.url || '') ? { url: s.url, headers: s.headers } : null,
       isM3U8,
-      ...(data.startupSnapshot && s === data.sources[0] && s.proxyUrl && { verifiedStart: true }),
+      ...(data.startupSnapshot && raw === data.sources[0] && s.proxyUrl && { verifiedStart: true }),
       isMP4: s.type === "mp4" || /\.mp4(?:[?#]|$)/i.test(s.url || ""),
       quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
       resolver: s.resolver,
@@ -366,11 +372,12 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
       marks: isAnime ? null : { preferredAudio, language: sourceLang, audioLabel, audio: audioInfo },
       languageRank: isAnime ? 2 : languageRank(s, language) // anime has its own choice: sub or dub
     };
-  });
+  }).filter(src => !seenUrls.has(src.url) && seenUrls.add(src.url)); // variants of one master are one stream
 
   if (!sources.length) return null;
 
-  const collectedSubs = normalizeSubtitles(rawSubs, base);
+  // A video playlist sent as a subtitle (Movy.sx) only fails when it is picked
+  const collectedSubs = normalizeSubtitles(rawSubs.filter(sub => !foreignSubtitle(sub)), base);
 
   // First what is surely in the right language, last what is surely in another one
   const rankedSources = rankSources(sources, {
@@ -379,7 +386,7 @@ function normalizeStreamPayload(data, { base, audio, isAnime, preferredQuality, 
     isAnime,
     hasSubtitles: collectedSubs.length > 0,
     providerId: KARI_ID
-  }).sort((a, b) => providerOrder(a, b) || languageTier(a, preferredQuality) - languageTier(b, preferredQuality));
+  }).sort((a, b) => providerOrder(a, b) || tierOrder(a, b) || languageTier(a, preferredQuality) - languageTier(b, preferredQuality));
 
   const skipTimes = normalizeSkipTimes(data?.skipTimes, 'kari');
 

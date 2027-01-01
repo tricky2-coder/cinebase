@@ -34,7 +34,7 @@
       <p class="t-meta" data-viewer="<%= typeof activeProfile !== 'undefined' && activeProfile ? activeProfile.id : '' %>">
         <% if (item.release_year) { %><span><%= item.release_year %></span><% } %>
         <% if (facts.certificate) { %><span class="t-cert"><%= facts.certificate %></span><% } %>
-        <% if (item.rating != null) { const from = typeof ratingSource !== 'undefined' ? ratingSource : ''; %><span class="t-score"<% if (from) { %> title="<%= from === 'CineBase library' ? 'Rating saved in this CineBase library' : `Average user score on ${from}` %>"<% } %>><%- icon('star', 15) %><%= item.rating %><% if (from) { %><small class="t-src"><span class="sr-only">rating from </span><%= from === 'CineBase library' ? 'Library' : from %></small><% } %></span><% } %>
+        <% if (item.rating != null) { const from = typeof ratingSource !== 'undefined' ? ratingSource : ''; %><span class="t-score"<% if (from) { %> title="<%= from === 'CineBase library' ? 'Rating saved in this CineBase library' : `Average user score on ${from}` %>"<% } %>><%- icon('star', 15) %><%= score(item.rating) %><% if (from) { %><small class="t-src"><span class="sr-only">rating from </span><%= from === 'CineBase library' ? 'Library' : from %></small><% } %></span><% } %>
         <% if (item.duration_min) { %><span><%= time(item.duration_min) %><%= isSeries ? ' per episode' : '' %></span><% } %>
         <% if (item.kind) { %><span><%= item.kind %></span><% } %>
       </p>

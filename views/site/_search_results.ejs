@@ -32,7 +32,7 @@
 </nav>
 <% } %>
 <% if (folks.length) { %>
-<section class="search-group s-people" aria-label="People">
+<section class="search-group s-people<%= kind === 'all' && items.length ? ' s-people-lead' : '' %>" aria-label="People">
   <h2 class="b-sub">People</h2>
   <div class="s-people-list">
     <% folks.forEach(p => { %>

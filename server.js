@@ -63,6 +63,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
 }));
 app.locals.v = assetVersion; // for asset links in every view
 app.locals.icon = require('./services/icons');
+app.locals.score = r => (r !== '' && Number.isFinite(Number(r)) ? Number(r).toFixed(1) : r); // ratings always read 8.0, never 8
+app.locals.kindLabel = type => (type === 'Series' ? 'Show' : type); // the menu says Shows, so the cards do too
 app.locals.watchHref = require('./services/vidsrc').watchHref;
 app.locals.animeServers = require('./services/anivexa').available();
 const kariClient = require('./services/kari-client');
@@ -93,6 +95,9 @@ app.use(session({
   secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
   resave: false,
   saveUninitialized: false,
+  // Eight hours from the last visit, not from signing in: otherwise a sign-in runs out in the middle of a film, and from
+  // then on the player's saves of your place land on the sign-in page. The store writes the new expiry at most every 15 min.
+  rolling: true,
   cookie: {
     httpOnly: true,
     sameSite: 'lax',

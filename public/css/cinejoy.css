@@ -189,6 +189,14 @@ html[data-cj-motion="reduce"] .sk-track::after, html[data-cj-lite] .sk-track::af
 .cj-hdr::before { content: ''; position: absolute; inset: 0 0 auto; z-index: -1; height: calc(100% + 64px); pointer-events: none; opacity: 0; background: linear-gradient(rgb(0 0 0 / .5), rgb(0 0 0 / .22) 52%, transparent); transition: opacity .38s ease; }
 body:has(#hero, .t-hero) .cj-hdr::before { opacity: 1; }
 .cj-hdr.solid::before, body:has(#hero, .t-hero) .cj-hdr.solid::before { opacity: .6; } /* once scrolled, on every page: text passing under the logo */
+/* ...and it blurs and darkens away there, so titles and posters never read through the logo and the back arrow */
+.cj-hdr::after {
+  content: ''; position: absolute; inset: 0 0 auto; z-index: -1; height: calc(100% + 30px); pointer-events: none; opacity: 0; transition: opacity .38s ease;
+  background: linear-gradient(color-mix(in srgb, var(--cj-bg) 62%, transparent), color-mix(in srgb, var(--cj-bg) 44%, transparent) 60%, transparent);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent);
+}
+.cj-hdr.solid::after { opacity: 1; }
 .cj-hdr > * { pointer-events: auto; }
 .cj-hdr-left, .cj-hdr-right { position: relative; display: flex; align-items: center; gap: 14px; }
 .cj-hdr .cb-mark { filter: drop-shadow(0 1px 6px rgb(0 0 0 / .45)); transform-origin: left center; transition: transform .38s var(--move); }
@@ -426,7 +434,7 @@ html[data-cj-theme]:not([data-cj-theme="default"]) .row-head .drop-btn { color: 
 .arrow.l { left: max(0px, var(--pad) / 2 - 18px); }
 .arrow.r { right: max(0px, var(--pad) / 2 - 18px); } /* never past the edge: a page wider than the screen loses its page animation */
 .arrow:hover { filter: brightness(1.35); transform: scale(1.08); }
-.row-body:hover .arrow, .arrow:focus-visible { opacity: 1; }
+.row-body:is(:hover, .has-pv) .arrow, .arrow:focus-visible { opacity: 1; } /* .has-pv: cards.js, while its pop-up is open */
 .at-start > .arrow.l, .at-end > .arrow.r, .arrow:disabled { opacity: 0 !important; pointer-events: none; } /* site.js also disables them, so Tab skips them */
 @media (hover: none) { .arrow { display: none; } }
 
@@ -482,7 +490,6 @@ body.site .card-p:focus-visible { outline: none; } /* the poster gets the ring i
 .card-p:focus-visible .poster { box-shadow: 0 0 0 3px var(--cj-accent); }
 /* Continue Watching has its own pop-up */
 [data-cw] .p-hover { display: none; }
-.card-p.pv-open .poster { transform: none; }
 
 /* Providers */
 .cj-providers-track { grid-auto-columns: 96px; gap: 12px; }
@@ -553,22 +560,12 @@ body.site .cj-prov-tile:focus-visible { outline: none; }
 .pv-cta .pv-add-btn { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 999px; }
 .pv-cta .pv-add-btn.is-saved { color: var(--cj-accent); border-color: var(--cj-accent); }
 
-/* Title card pop-up (cards.js): the same glass, tinted by the card's own colour when it has one, no blurred copy of the picture */
-.pv-title .pv-inner { background: linear-gradient(180deg, color-mix(in srgb, var(--pv-art, var(--art)) 16%, rgb(var(--glass))) 0%, color-mix(in srgb, var(--cj-accent) 6%, rgb(var(--glass))) 100%); }
-.pv-title .pv-media { display: block; background: rgb(255 255 255 / .05); }
-.pv-title .pv-media .pv-bg-fill { opacity: .9; }
-.pv-title .pv-body { gap: 8px; padding-top: 6px; }
+/* Name and facts line, also used by the long-press sheet (cards.js) */
 .pv-name { display: block; font: 700 16px/1.25 'Inter', system-ui, sans-serif; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgb(0 0 0 / .45); }
 .pv-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .pv-facts { display: flex; align-items: center; gap: 8px; min-height: 18px; margin: 0; font-size: 13px; line-height: 18px; color: rgb(255 255 255 / .78); white-space: nowrap; overflow: hidden; }
 .pv-facts .pv-meta, .pv-facts .cb-sheet-meta { overflow: hidden; text-overflow: ellipsis; }
 .pv-facts .p-score[hidden] { display: none; }
-.pv-title .pv-cta .sbtn-play[hidden] { display: none; }
-.pv-title .pv-cta .pv-info-btn { flex: none; width: 36px; padding: 0; }
-.pv-title .pv-cta .sbtn-play:only-of-type { flex: 1; }
-.pv-title :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-html[data-cj-lite] .pv-title .sbtn-glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgb(255 255 255 / .16); }
-html[data-cj-lite] .pv-title, html[data-cj-lite] .pv-title.is-glide { transition: opacity .1s ease; transform: none; }
 
 /* Touch: the same choices as a sheet at the bottom, within reach of a thumb (cards.js, long press) */
 html.cb-sheet-open { overflow: hidden; }

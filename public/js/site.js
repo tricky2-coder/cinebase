@@ -1,5 +1,12 @@
 // Public site behaviour. Wrapped in a function: a global `const top` would clash with window.top.
 (() => {
+  // Google's font sheets come as print-only (_head.ejs), so a slow answer (2.1s once on the player page) held up
+  // neither the first paint nor the player. They count for the screen once they are in; text swaps to Inter then.
+  for (const link of document.querySelectorAll('link[data-font]')) {
+    const use = () => { link.media = 'all'; };
+    if (link.sheet) use(); else link.addEventListener('load', use, { once: true });
+  }
+
   // Row arrows. Delegated, so rows that load later work too; arrows hide at either end.
   // An arrow at its end is also disabled, so the keyboard does not stop on a button that is not there.
   // Only rows near the screen are measured (rows further down are not even laid out: content-visibility in cinejoy.css).
@@ -38,6 +45,9 @@
     syncBodies(nearWatch ? bodies.filter(b => near.has(b)) : bodies);
   };
   window.cbSyncRows = syncAll;
+  // A wider or narrower window changes which rows can scroll, so the arrows have to be checked again
+  let resyncT = 0;
+  addEventListener('resize', () => { clearTimeout(resyncT); resyncT = setTimeout(() => syncAll(), 150); }, { passive: true });
   document.addEventListener('scroll', e => { if (e.target.classList?.contains('track')) syncArrows(e.target); }, { passive: true, capture: true });
   document.addEventListener('click', e => {
     const b = e.target.closest?.('.row-body .arrow');
@@ -623,6 +633,7 @@
           settingsName.textContent = data.profile.name;
         }
 
+        queueHomeFireworks();
         setTimeout(() => {
           window.location.href = afterProfile();
         }, 500);
@@ -658,6 +669,10 @@
   // Home, except for somebody who signed in to follow an invitation to a watch party
   function afterProfile() {
     return /[?&]party=\w/.test(location.search) ? location.pathname + location.search.replace(/[?&]whosWatching=1/, '') : '/';
+  }
+
+  function queueHomeFireworks() {
+    try { sessionStorage.setItem('cb_ny_fireworks', '1'); } catch {}
   }
 
   function resetProfileSelectionAnimations() {
@@ -762,6 +777,7 @@
         }
 
         if (!isAlreadyActive || window.location.pathname !== '/') {
+          queueHomeFireworks();
           setTimeout(() => {
             window.location.href = afterProfile();
           }, 500);
@@ -775,6 +791,7 @@
               document.body.classList.remove('ww-active');
               isSwitchingProfile = false;
               resetProfileSelectionAnimations();
+              window.dispatchEvent(new Event('cb:fireworks'));
             }, 300);
           }, 350);
         }
@@ -1418,6 +1435,7 @@
 
             await switchPromise;
 
+            queueHomeFireworks();
             setTimeout(() => {
               window.location.href = afterProfile();
             }, 500);
@@ -1724,7 +1742,7 @@
         }
         const subParts = [
           item.release_year,
-          item.media === 'tv' ? 'Series' : null,
+          item.media === 'tv' ? 'Show' : null,
           item.episode_count ? `${item.episode_count} ${item.episode_count === 1 ? 'episode' : 'episodes'}` : null
         ].filter(Boolean);
         if (subParts.length) {

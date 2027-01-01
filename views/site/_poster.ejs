@@ -15,7 +15,7 @@
   <span class="p-hover" aria-hidden="true">
     <span class="p-play"></span>
     <b<% if (c.title_en && c.title_jp) { %> data-an-title data-en="<%= c.title_en %>" data-jp="<%= c.title_jp %>"<% } %>><%= c.title %></b>
-    <small><% if (c.release_year) { %><span><%= c.release_year %></span><% } %><% if (c.rating) { %><span class="p-score p-star"><%= c.rating %></span><% } %></small>
+    <small><% if (c.release_year) { %><span><%= c.release_year %></span><% } %><% if (c.rating) { %><span class="p-score p-star"><%= score(c.rating) %></span><% } %></small>
   </span>
   <% if (c.progress_seconds && c.duration_seconds > 0) { %><span class="card-progress"><span class="card-progress-bar" style="display:block;width:<%= Math.min(100, Math.max(5, Math.round((c.progress_seconds / c.duration_seconds) * 100))) %>%"></span></span><% } %>
 </div>

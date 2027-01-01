@@ -5,8 +5,31 @@
   const conn = navigator.connection;
   const saveData = Boolean(conn?.saveData || /2g/.test(conn?.effectiveType || ''));
   const scrolling = () => document.documentElement.classList.contains('cb-scrolling');
-  // TMDB pictures come in fixed widths: a pop-up about 380px wide needs w780 (w300 on Data Saver), never w1280
-  const sized = url => (url || '').replace(/\/t\/p\/(w1280|original)\//, `/t/p/${saveData ? 'w300' : 'w780'}/`);
+  // Settings → Display can turn the hover pop-up off on this device
+  const previewsOff = () => window.cbPrefs ? !window.cbPrefs.get('hoverPreviews') : false;
+  // A pop-up opens over the row, so it must never cover the row's scroll arrows: it stays 12px clear of each
+  // arrow that is showing, and narrows if it has to. Returns where it may go, in zoomed page pixels.
+  const ARROW_GAP = 12;
+  const roomBeside = (card, z, width, minWidth) => {
+    const body = card.closest('.row-body');
+    let lo = 12, hi = innerWidth / z - 12;
+    for (const a of body ? body.querySelectorAll(':scope > .arrow') : []) {
+      const r = a.getBoundingClientRect();
+      if (a.disabled || !r.width || getComputedStyle(a).display === 'none') continue;
+      if (a.classList.contains('l')) lo = Math.max(lo, r.right / z + ARROW_GAP);
+      else hi = Math.min(hi, r.left / z - ARROW_GAP);
+    }
+    return { body, lo, hi, width: Math.round(Math.max(Math.min(width, hi - lo), Math.min(minWidth, width))) };
+  };
+  const placeBeside = (center, width, lo, hi) => Math.round(Math.min(Math.max(center - width / 2, lo), Math.max(lo, hi - width)));
+  // While a pop-up is open its row keeps its arrows shown (the mouse is on the pop-up, not on the row)
+  let rowWithPop = null;
+  const markRow = body => {
+    if (rowWithPop === body) return;
+    rowWithPop?.classList.remove('has-pv');
+    rowWithPop = body || null;
+    rowWithPop?.classList.add('has-pv');
+  };
 
   // Only mark a resolution actually decoded in this browser session.
   function markPlayedQuality(root) {
@@ -283,6 +306,7 @@
       if (!isOpen) return;
       isOpen = false;
       activeCard = null;
+      markRow(null);
       clearTimeout(hideTimer);
       if (instant === true || calm()) {
         pv.classList.remove('in');
@@ -294,7 +318,7 @@
     }
 
     function openPreview(card) {
-      if (!card.matches(CARD) || !card.isConnected) return;
+      if (!card.matches(CARD) || !card.isConnected || previewsOff()) return;
       clearTimeout(hideTimer);
       const wasOpen = isOpen;
       if (current && current !== card) current.classList.remove('pv-open');
@@ -310,11 +334,12 @@
       const prLeft = box.left / z, prWidth = box.width / z;
       const cardCenterY = (itemBox.top + itemBox.height / 2) / z;
 
-      const width = Math.min(Math.max(prWidth * 1.12, 340), 388);
-      const left = Math.round(Math.min(Math.max(prLeft + prWidth / 2 - width / 2, 12), innerWidth / z - width - 12));
+      const room = roomBeside(card, z, Math.min(Math.max(prWidth * 1.12, 340), 388), 300);
+      const width = room.width;
+      const left = placeBeside(prLeft + prWidth / 2, width, room.lo, room.hi);
       const rowHead = card.closest('.row')?.querySelector('.row-head');
       const headBottom = rowHead ? rowHead.getBoundingClientRect().bottom / z : 0;
-      const minTop = Math.max(76, headBottom + 8);
+      const minTop = Math.max(76, headBottom + 12); // clear of the row's Edit button
 
       // Update artwork instantly from already-loaded card image (zero flash)
       const plain = cwMedia.querySelector('.poster-fb');
@@ -373,6 +398,9 @@
       const realH = pv.offsetHeight || Math.round(width * 9 / 16) + (hasProg ? 76 : 52);
       const top = Math.round(Math.min(Math.max(cardCenterY - realH / 2, minTop), innerHeight / z - realH - 12));
       pv.style.top = `${top}px`;
+      // Grow out of the card itself, even where the pop-up had to move aside for an edge or an arrow
+      pv.style.transformOrigin = `${Math.round(prLeft + prWidth / 2 - left)}px ${Math.round(cardCenterY - top)}px`;
+      markRow(room.body);
 
       isOpen = true;
       if (wasOpen) {
@@ -399,16 +427,15 @@
       if (card === current && !pv.contains(e.relatedTarget)) closeTimer = setTimeout(closePreview, CLOSE_DELAY);
     });
     addEventListener('scroll', () => closePreview(true), { passive: true, capture: true });
+    // Pressing a row arrow scrolls the cards away from under the pop-up: close it at once
+    document.addEventListener('pointerdown', e => { if (e.target.closest?.('.row-body > .arrow')) closePreview(true); }, true);
     addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(true); });
     addEventListener('pagehide', () => closePreview(true));
   }
 
-  // ---------- Title cards: a pop-up for a resting mouse, a sheet for a long press ----------
+  // ---------- Title cards: a sheet for a long press ----------
   // Rating, year, genre, runtime and kind, with Play, My List and More info, for every poster card (rows, Top 10, grids).
-  // The mouse has to rest on a card for a moment, and never while the page or a rail scrolls, so sweeping across a row
-  // opens nothing. Shift+F10 or the context-menu key opens it for the focused card and moves focus into it.
-  // One node, built once and reused; its picture loads only when it opens (w780, or w300 on Data Saver).
-  // On touch screens a long press opens the same choices as a sheet at the bottom; a tap still opens the title page.
+  // Touch screens only: a mouse gets no pop-up over posters, the owner wants that for Continue Watching alone (above).
   const CARD_SEL = 'a.card-p[href]';
   const SVG = {
     play: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>',
@@ -454,150 +481,6 @@
   });
   const isTitleCard = card => card && !card.closest('[data-cw], .is-editing, [data-no-pop]');
 
-  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
-    const OPEN_AFTER = 520, SWITCH_AFTER = 160, CLOSE_AFTER = 120;
-    const pop = document.createElement('div');
-    pop.className = 'pv pv-title';
-    pop.hidden = true;
-    pop.innerHTML =
-      '<div class="pv-inner">' +
-        '<a class="pv-media" tabindex="-1" aria-hidden="true"><img class="pv-bg-fill" alt="" hidden><img class="pv-bg" alt=""></a>' +
-        '<div class="pv-body">' +
-          '<a class="pv-name"></a>' +
-          '<p class="pv-facts"><span class="p-score p-star"></span><span class="pv-meta"></span></p>' +
-          '<div class="pv-cta">' +
-            `<a class="sbtn sbtn-play pv-play">${SVG.play}<span>Play</span></a>` +
-            '<button type="button" class="sbtn sbtn-glass pv-add-btn"></button>' +
-            `<a class="sbtn sbtn-glass pv-info-btn" aria-label="More info" title="More info">${SVG.info}</a>` +
-          '</div>' +
-        '</div>' +
-      '</div>';
-    const $ = s => pop.querySelector(s);
-    const media = $('.pv-media'), bg = $('.pv-bg'), bgFill = $('.pv-bg-fill'), nameA = $('.pv-name'), score = $('.p-score'), metaEl = $('.pv-meta');
-    const playA = $('.pv-play'), addBtn = $('.pv-add-btn'), infoA = $('.pv-info-btn');
-    let timer = 0, closeT = 0, hideT = 0, current = null, item = null, open = false, ver = 0, byKeys = false;
-    const zoom = () => Number(getComputedStyle(document.documentElement).getPropertyValue('--z')) || 1;
-    bindList(addBtn, false, () => item);
-
-    const fill = card => {
-      const it = item = infoOf(card);
-      const mine = ++ver;
-      nameA.textContent = it.name;
-      nameA.href = media.href = infoA.href = it.href;
-      score.hidden = !it.rating;
-      score.textContent = it.rating;
-      metaEl.textContent = it.meta;
-      playA.hidden = !it.watch;
-      if (it.watch) playA.href = it.watch;
-      playA.setAttribute('aria-label', `Play ${it.name}`);
-      askList(addBtn, it, false, () => mine === ver);
-      if (it.art) pop.style.setProperty('--pv-art', it.art); else pop.style.removeProperty('--pv-art');
-      // The poster that is already on screen fills in at once; the wide picture fades in over it
-      bgFill.hidden = !it.poster;
-      if (it.poster) bgFill.src = it.poster;
-      const url = sized(it.img) || it.poster;
-      bg.classList.remove('on', 'is-portrait');
-      const ready = () => {
-        if (mine !== ver || !bg.naturalWidth) return;
-        const upright = bg.naturalHeight > bg.naturalWidth * 1.05;
-        bg.classList.toggle('is-portrait', upright);
-        bgFill.hidden = !upright;
-        bg.classList.add('on');
-      };
-      bg.onload = ready;
-      bg.onerror = () => { if (mine === ver && it.poster && bg.getAttribute('src') !== it.poster) bg.src = it.poster; };
-      if (!url) bg.removeAttribute('src');
-      else if (bg.getAttribute('src') === url && bg.complete) ready();
-      else bg.src = url;
-    };
-    const place = card => {
-      const z = zoom();
-      const box = (card.querySelector('.poster') || card).getBoundingClientRect();
-      const bx = box.left / z, by = box.top / z, bw = box.width / z, bh = box.height / z, vw = innerWidth / z, vh = innerHeight / z;
-      const width = Math.round(Math.min(Math.max(bw * 1.65, 300), 360, vw - 24));
-      const left = Math.round(Math.min(Math.max(bx + bw / 2 - width / 2, 12), vw - width - 12)); // never past either edge
-      pop.style.zoom = z;
-      pop.style.width = `${width}px`;
-      pop.style.left = `${left}px`;
-      pop.hidden = false;
-      const h = pop.offsetHeight;
-      const top = Math.round(Math.min(Math.max(by + bh / 2 - h / 2, 76), vh - h - 12)); // below the header, above the bottom
-      pop.style.top = `${top}px`;
-      pop.style.transformOrigin = `${Math.round(bx + bw / 2 - left)}px ${Math.round(by + bh / 2 - top)}px`;
-    };
-    const show = (card, keys = false) => {
-      if (!card.isConnected || document.hidden || (!keys && scrolling())) return;
-      clearTimeout(hideT);
-      clearTimeout(closeT);
-      const wasOpen = open;
-      current?.classList.remove('pv-open');
-      current = card;
-      card.classList.add('pv-open');
-      byKeys = keys;
-      fill(card);
-      pop.classList.toggle('pv-calm', calm());
-      pop.classList.toggle('is-glide', wasOpen && !calm());
-      if (!pop.isConnected) document.body.append(pop);
-      place(card);
-      open = true;
-      if (!wasOpen) void pop.offsetWidth;
-      pop.classList.add('in');
-      if (keys) (playA.hidden ? infoA : playA).focus({ preventScroll: true });
-    };
-    const hide = (instant = false) => {
-      clearTimeout(timer);
-      clearTimeout(closeT);
-      const card = current;
-      current?.classList.remove('pv-open');
-      current = null;
-      if (!open) return;
-      open = false;
-      ver++;
-      pop.classList.remove('in');
-      if (byKeys && pop.contains(document.activeElement)) card?.focus({ preventScroll: true });
-      byKeys = false;
-      if (instant === true || calm()) pop.hidden = true;
-      else hideT = setTimeout(() => { if (!open) pop.hidden = true; }, 170);
-    };
-
-    document.addEventListener('mouseover', e => {
-      if (pop.contains(e.target)) { clearTimeout(closeT); return; }
-      const card = e.target.closest?.(CARD_SEL);
-      if (!card) return;
-      if (card === current) { clearTimeout(closeT); return; }
-      clearTimeout(timer);
-      if (!isTitleCard(card) || scrolling()) return; // a card passing under a still mouse is not a choice
-      if (open && !byKeys) clearTimeout(closeT); // moving to the next card: the pop-up glides over instead of closing
-      timer = setTimeout(() => show(card), open ? SWITCH_AFTER : OPEN_AFTER);
-    });
-    document.addEventListener('mouseout', e => {
-      const to = e.relatedTarget;
-      const card = e.target.closest?.(CARD_SEL);
-      if (card && card.contains(to)) return;
-      if (card && card !== current) clearTimeout(timer);
-      const leaving = card === current || pop.contains(e.target);
-      if (open && !byKeys && leaving && !pop.contains(to) && !current?.contains(to)) closeT = setTimeout(hide, CLOSE_AFTER);
-    });
-    // Keyboard: Shift+F10 or the context-menu key on a focused card; Escape or Tab past the last button closes
-    document.addEventListener('keydown', e => {
-      const card = e.target.closest?.(CARD_SEL);
-      if (card && isTitleCard(card) && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) { e.preventDefault(); show(card, true); return; }
-      if (!open) return;
-      if (e.key === 'Escape') { hide(true); return; }
-      if (e.key === 'Tab' && byKeys && pop.contains(e.target)) {
-        const stops = [...pop.querySelectorAll('.pv-cta > :not([hidden])')];
-        const i = stops.indexOf(e.target);
-        if ((e.shiftKey && i <= 0) || (!e.shiftKey && i === stops.length - 1)) { e.preventDefault(); hide(true); }
-      }
-    });
-    document.addEventListener('contextmenu', e => { if (byKeys && open && (pop.contains(e.target) || e.target === current)) e.preventDefault(); });
-    document.addEventListener('focusin', e => { if (open && byKeys && !pop.contains(e.target)) hide(true); });
-    addEventListener('scroll', () => { clearTimeout(timer); if (open && !byKeys) hide(true); }, { passive: true, capture: true });
-    addEventListener('resize', () => hide(true), { passive: true });
-    addEventListener('pagehide', () => hide(true));
-    document.addEventListener('visibilitychange', () => { if (document.hidden) hide(true); });
-  }
-
   // Touch: hold a card for half a second. Moving the finger (a scroll) cancels it; the release does not open the title.
   if (navigator.maxTouchPoints > 0 || matchMedia('(pointer: coarse)').matches) {
     const HOLD = 480, root = document.documentElement;
@@ -632,7 +515,7 @@
       const mine = ++ver;
       nameEl.textContent = it.name;
       score.hidden = !it.rating;
-      score.textContent = it.rating;
+      score.textContent = it.rating && Number(it.rating).toFixed(1);
       metaEl.textContent = it.meta;
       posterEl.hidden = !it.poster;
       if (it.poster) posterEl.src = it.poster; // already downloaded for the card

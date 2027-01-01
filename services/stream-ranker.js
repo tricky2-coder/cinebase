@@ -2,6 +2,10 @@
 // (inspired by Kari's MediaService.Resolve grace-window pattern and internal/filter/*).
 
 const health = require('./provider-health');
+const ranking = require('./server-ranking');
+
+// A provider's tier (services/server-ranking.js) on top of its live health score
+const TIER_BONUS = { reliable: 60, working: 0, unreliable: -150, 'not-working': -1000 };
 
 function parseQualityHeight(label) {
   const str = String(label || '').toLowerCase();
@@ -50,7 +54,7 @@ function scoreSource(source, { preferredQuality = '', audio = 'sub', isAnime = f
   const metaText = `${source?.audio || ''} ${source?.label || ''} ${source?.quality || ''}`;
   const a = audioMatchScore(metaText, audio, isAnime);
   const subBonus = (hasSubtitles || (Array.isArray(source?.subtitles) && source.subtitles.length > 0)) ? 180 : 0;
-  const h = providerId ? health.getScore(providerId) : 0;
+  const h = providerId ? health.getScore(providerId) + (TIER_BONUS[ranking.tierOf(providerId)] || 0) : 0;
   const m3u8Bonus = source?.isM3U8 ? 40 : 0;
   const directBonus = (source?.directUrl && !source?.hasReferer) ? 30 : 0;
   return q + a + subBonus + h + m3u8Bonus + directBonus;

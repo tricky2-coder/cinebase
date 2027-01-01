@@ -118,11 +118,8 @@
           </div>
           <div class="known-meta">
             <b><%= k.title %></b>
-            <small>
-              <% if (k.role) { %><%= k.role %> · <% } %>
-              <% if (k.rating != null) { %><span class="p-star">★</span> <%= k.rating %> · <% } %>
-              <%= k.release_year || k.type %>
-            </small>
+            <% if (k.role) { %><small><%= k.role %></small><% } %>
+            <small><% if (k.rating != null) { %><span class="p-star">★</span> <%= score(k.rating) %> · <% } %><%= k.release_year || kindLabel(k.type) %></small>
           </div>
         </a>
         <% }) %>

@@ -13,7 +13,11 @@ const kariClient = require('../services/kari-client');
 const kariData = require('../services/kari-data');
 const party = require('../services/party');
 const search = require('../services/search');
+const ranking = require('../services/server-ranking');
+const tiersCatalog = require('../public/js/server-tiers').BASELINE;
 const { createProxyHandler } = require('../services/hls-proxy');
+const { rateLimit } = require('express-rate-limit');
+const { accountOrIp } = require('../middleware/rate-limits');
 
 const router = express.Router();
 const CARD_COLS = 'id,title,type,genre,release_year,rating,poster_url,backdrop_url,trailer_key,tmdb_id,anilist_id,plex_rating_key';
@@ -61,7 +65,11 @@ const pageParam = (v, max = 500) => Math.min(Math.max(1, parseInt(v, 10) || 1), 
 
 // SETTINGS — Cinejoy-style Appearance & Themes page
 router.get('/settings', (req, res) => {
-  res.render('site/settings', { title: 'Settings' });
+  // Choices for Settings → Servers: the same servers the player offers, named as in public/js/server-tiers.js
+  const name = id => tiersCatalog[id]?.name || id;
+  const serverChoices = [['artplayer', 'Kari (Auto)'], ...vidsrc.domains().map(d => [d, name(d)])];
+  const animeServerChoices = [['auto', 'Kari (Auto)'], ['vidy', 'Vidy'], ['pstream', 'P-Stream'], ...(req.app.locals.animeServers || []).filter(s => s.id !== 'pstream').map(s => [s.id, s.label])];
+  res.render('site/settings', { title: 'Settings', serverChoices, animeServerChoices, spoilersKey: `cinebase.spoilers.${req.session.activeProfileId || 0}` });
 });
 
 // Christmas look for the whole site: admins only
@@ -258,7 +266,7 @@ async function localCategories() {
   const tiles = (list, href) => list.map((name, i) => ({ id: 11 * (i + 2), name, href: href(name) }));
   return [
     { name: 'Movies', all: '/movies', items: tiles(of('Movie', 'genre'), g => `/movies?${new URLSearchParams({ genre: g })}`) },
-    { name: 'Series', all: '/series', items: tiles(of('Series', 'genre'), g => `/series?${new URLSearchParams({ genre: g })}`) },
+    { name: 'Shows', all: '/series', items: tiles(of('Series', 'genre'), g => `/series?${new URLSearchParams({ genre: g })}`) },
     { name: 'Anime', all: '/anime', items: [
       { id: 7, name: 'Anime Movies', href: '/anime/browse?format=MOVIE' },
       ...anilist.GENRES.map((g, i) => ({ id: 13 * (i + 3), name: g, href: `/anime/browse?genre=${encodeURIComponent(g)}` }))
@@ -276,7 +284,7 @@ router.get('/categories', async (req, res) => {
     const keep = list => list.filter(g => !SKIP_GENRES.has(g.name));
     const sections = [
       { name: 'Movies', all: '/movies', items: keep(movie).map(g => ({ id: g.id, name: g.name, href: `/movies?genre=${g.id}` })) },
-      { name: 'Series', all: '/series', items: keep(tv).map(g => ({ id: g.id, name: g.name, href: `/series?genre=${g.id}` })) },
+      { name: 'Shows', all: '/series', items: keep(tv).map(g => ({ id: g.id, name: g.name, href: `/series?genre=${g.id}` })) },
       { name: 'Anime', all: '/anime', items: [
         { id: 7, name: 'Anime Movies', href: '/anime/browse?format=MOVIE' },
         ...anilist.GENRES.map((g, i) => ({ id: 13 * (i + 3), name: g, href: `/anime/browse?genre=${encodeURIComponent(g)}` }))
@@ -389,7 +397,7 @@ router.get('/search', async (req, res) => {
       items = type === 'all' ? found.all : found.all.filter(c => c.kind === type);
       next = found.result.page < found.result.pages ? link({ page: found.result.page + 1 }) : null;
       // Someone whose name matches what was typed leads the list
-      if (type === 'all' && page === 1) people = found.people.filter(p => search.matchTier(term, p.name) >= 3).slice(0, 8);
+      if (type === 'all' && page === 1) people = items.length ? search.leadingPeople(term, found.people) : found.people.slice(0, 8);
     }
     const count = k => (k === 'people' ? found.people.length : k === 'anime' ? found.anime.length : k === 'all' ? found.all.length : found.all.filter(c => c.kind === k).length);
     const more = k => (k === 'anime' ? found.anime.length >= 12 : k !== 'people' && found.result.pages > 1);
@@ -639,8 +647,9 @@ router.get('/api/providers/health', async (req, res) => {
   }
   try {
     const data = await providerResolver.getProviderHealth();
+    await ranking.load();
     res.set('Cache-Control', 'no-store');
-    res.json(data);
+    res.json({ ...data, tiers: ranking.catalog(['artplayer', ...vidsrc.domains()]) });
   } catch (e) {
     res.status(502).json({ error: e.message || 'Health check failed' });
   }
@@ -926,10 +935,67 @@ router.get(['/watch/:kind/:id', '/watch/:kind/:id/:x', '/watch/:kind/:id/:x/:y']
     const same = asked && progress && progress.e === asked.e && (isAnime || progress.s === asked.s);
     Object.assign(player.cfg, {
       href: path, watch: `/watch${path}`, poster: t.item.poster_url || '', watched: watchedKey(req, player.cfg.key),
+      synopsis: String(t.item.synopsis || '').slice(0, 600), // the Apple TV look's Info panel
+      runtime: Number(t.item.duration_min) || 0, // minutes (film, or the usual episode): short notice clips are refused
       start: asked ? { ...asked, ...(same && { t: progress.t, d: progress.d }) } : progress
     });
   }
-  res.render('site/watch', { title: `Watch ${t.item.title}`, item: t.item, player, back: path, kariVideo: await kariData.mode() });
+  // Each server's tier and counts, so the picker is grouped from the start and the player knows what to try next
+  let serverTiers = null, serverStats = null;
+  if (player) {
+    await ranking.load();
+    const ids = ['artplayer', ...(isAnime ? ['vidy', 'pstream', ...(req.app.locals.animeServers || []).map(s => s.id)] : player.options.map(o => o.domain))];
+    serverTiers = Object.fromEntries(ids.map(i => [i, ranking.tierOf(i)]));
+    serverStats = ranking.statsFor(ids);
+  }
+  res.render('site/watch', { title: `Watch ${t.item.title}`, item: t.item, player, back: path, kariVideo: await kariData.mode(), serverTiers, serverStats });
+});
+
+// ---------- Server tiers (public/js/server-tiers.js, services/server-ranking.js) ----------
+// Every server's tier, for Settings and the player
+router.get('/api/providers/tiers', async (req, res) => {
+  await ranking.load();
+  // Anime servers are "Server 2" to "Server 11" in the player: "Anime server N" here, so they aren't taken for the film ones
+  const anime = req.app.locals.animeServers || [];
+  const names = Object.fromEntries(anime.map(s => [s.id, String(s.label || s.id).replace(/^Server\b/, 'Anime server')]));
+  res.set('Cache-Control', 'private, no-store').json({
+    admin: req.session.user?.role === 'admin',
+    servers: ranking.catalog(['artplayer', ...vidsrc.domains(), ...anime.map(s => s.id)])
+      .map(srv => (names[srv.id] && srv.name === srv.id ? { ...srv, name: names[srv.id] } : srv))
+  });
+});
+
+// A viewer's player says whether a server played. 40 a quarter of an hour per account is plenty for real use.
+const reportLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 40, standardHeaders: 'draft-8', legacyHeaders: false, keyGenerator: accountOrIp,
+  handler: (req, res) => res.status(429).json({ error: 'Too many reports. Try again later.' })
+});
+router.post('/api/providers/report', reportLimiter, async (req, res) => {
+  const id = typeof req.body?.id === 'string' ? req.body.id : '';
+  const outcome = req.body?.outcome;
+  if (!/^[a-z0-9._:-]{1,64}$/i.test(id) || !['ok', 'fail', 'report'].includes(outcome)) return res.status(400).json({ error: 'id and outcome (ok, fail or report) are needed' });
+  try {
+    const now = await ranking.report(id, outcome, Number(req.body.ms) || 0, accountOrIp(req));
+    if (!now) return res.status(400).json({ error: 'Unknown server' });
+    res.set('Cache-Control', 'no-store').json({ tier: now.tier });
+  } catch (e) {
+    console.error('Server report failed:', e.message);
+    res.status(500).json({ error: 'Could not save the report' });
+  }
+});
+
+// Admins pin a tier ('auto' removes the pin) or forget all reports
+router.post('/api/admin/providers/tier', async (req, res) => {
+  if (req.session.user?.role !== 'admin') return res.status(403).json({ error: 'Admins only' });
+  try { res.json(await ranking.setOverride(req.body?.id, req.body?.tier)); }
+  catch (e) { res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save the tier' }); }
+});
+router.post('/api/admin/providers/reset', async (req, res) => {
+  if (req.session.user?.role !== 'admin') return res.status(403).json({ error: 'Admins only' });
+  try {
+    await ranking.reset({ overrides: req.body?.overrides === true });
+    res.json({ reset: true });
+  } catch (e) { res.status(500).json({ error: 'Could not reset' }); }
 });
 
 // Seasons of a series (JSON), for picking an episode in "Add title"

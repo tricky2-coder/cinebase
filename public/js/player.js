@@ -226,6 +226,12 @@
         syncAutoNext();
       });
     }
+    // The same switch in Settings (public/js/prefs.js), also from another tab
+    window.cbPrefs?.onChange(name => {
+      if (name !== 'autoNext' && name !== '*') return;
+      autoNext = window.cbPrefs.get('autoNext');
+      syncAutoNext();
+    });
 
     const state = { s: 1, e: 1 };
     let pendingNav = null; // { s, e, deadline } to guard against stale messages during episode change
@@ -274,6 +280,7 @@
     const resumeAt = () => {
       const together = partyPlayer.startAt?.();
       if (together != null) return together > 1 ? Math.floor(together) : null;
+      if (window.cbPrefs?.get('resumeEnabled') === false) return null; // Settings → Playback: always from the start
       try {
         const key = posKey();
         const p = JSON.parse(localStorage.getItem(key) || 'null');
@@ -308,6 +315,89 @@
     const backupPillBtn = document.getElementById('btn-backup-player');
     let mediaArtInstance = null;
     let mediaAbort = null;
+
+    // ---------- Which server plays: tiers (public/js/server-tiers.js) and this browser's results (server-picks.js) ----------
+    const serverPicks = window.cbServerPicks || null;
+    try { serverPicks?.setServerStats(JSON.parse(player.dataset.serverStats || '{}')); } catch {}
+    function readPref(key) { try { return localStorage.getItem(key) || ''; } catch { return ''; } }
+    let startVolumeSet = false; // Settings' volume applies to the first video of a page, not to every episode
+    // With no server chosen for this title: the default from Settings, else Kari (Auto), unless Kari is known not to
+    // work right now and Settings lets the player pick: then the best server there is.
+    function firstServer(sel, preferred, auto) {
+      const has = v => [...sel.options].some(o => o.value === v);
+      if (preferred && preferred !== auto && has(preferred)) return preferred;
+      if (serverPicks?.prefs.autoPick() && serverPicks.tierOf(auto) === 'not-working') {
+        return serverPicks.next(sel, new Set([auto]))?.value || auto;
+      }
+      return auto;
+    }
+    const serverSelect = () => (cfg.anime ? document.getElementById('anime-server') : mirror);
+    const triedServers = new Set();
+    let serverRun = { id: '', at: 0, timer: 0 };
+    // load() calls this. An embedded server that is still on after three minutes played; Kari reports its own picture.
+    function startedServer(id) {
+      clearTimeout(serverRun.timer);
+      serverRun = { id, at: Date.now(), timer: 0 };
+      if (!id) return;
+      triedServers.add(id);
+      if (serverPicks && id !== 'artplayer' && id !== 'auto') {
+        serverRun.timer = setTimeout(() => { if (serverRun.id === id) serverPicks.record(id, 'ok'); }, 180000);
+      }
+    }
+    // On to the best server not tried yet. why: 'fail' (Try another), 'report' (Report a broken stream) or 'auto'
+    // (Kari found nothing that plays). A viewer's own choice is remembered for the title, the player's is not.
+    function moveOn(why) {
+      const sel = serverSelect();
+      const from = serverRun.id || sel?.value || '';
+      clearTimeout(serverRun.timer);
+      if (serverPicks && from && why !== 'auto' && (why === 'report' || Date.now() - serverRun.at < 60000)) serverPicks.record(from, why);
+      const nextOpt = sel && (serverPicks ? serverPicks.next(sel, triedServers.add(from)) : [...sel.options][([...sel.options].findIndex(o => o.value === sel.value) + 1) % sel.options.length]);
+      if (!nextOpt) return null;
+      if (cfg.anime) {
+        animeProvider = nextOpt.value;
+        if (why !== 'auto') try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
+        sel.value = animeProvider;
+        syncAnimeAudioHint();
+      } else {
+        sel.value = nextOpt.value;
+        if (why !== 'auto') try { localStorage.setItem(MIRROR_KEY, sel.value); } catch {}
+      }
+      load(true);
+      return nextOpt;
+    }
+    // Kari couldn't play this: say so, and (unless Settings says not to, or a party is on) go on with the next server
+    let fellBack = false;
+    function kariFailed(started) {
+      serverPicks?.record('artplayer', 'fail', Date.now() - started);
+      if (fellBack || partyPlayer.inParty || !serverPicks?.prefs.autoFallback()) return;
+      fellBack = true;
+      const sel = serverSelect();
+      const nextOpt = sel && serverPicks.next(sel, new Set([...triedServers, sel.value]));
+      if (!nextOpt) return;
+      showPlayerToast(`Kari couldn't play this. Trying ${nextOpt.textContent.trim()}…`);
+      setTimeout(() => { if (serverRun.id === 'artplayer' || serverRun.id === 'auto') moveOn('auto'); }, 1500);
+    }
+    // Kari's first picture
+    function kariPlays(mount, started) {
+      mount?.addEventListener('playing', () => serverPicks?.record('artplayer', 'ok', Date.now() - started), { capture: true, once: true });
+    }
+    let activeFilm = null; // the film Kari (Auto) is playing (openFilm), for reporting the source itself
+    document.getElementById('w-report')?.addEventListener('click', async () => {
+      // On Kari (Auto) the source playing is what is broken, not all of Kari: report its provider and go on with
+      // Kari's next source. Only when Kari has no other does the player move to the next server.
+      if (serverRun.id === 'artplayer' && activeFilm?.reportNow) {
+        const r = activeFilm.reportNow();
+        if (r?.provider) serverPicks?.record(r.provider, 'report');
+        if (r?.next) {
+          showPlayerToast(`Thanks, ${r.name} was reported. Trying ${r.next}…`);
+          if (await r.switched) return;
+        }
+      }
+      const sel = serverSelect();
+      const name = [...(sel?.options || [])].find(o => o.value === (serverRun.id || sel?.value))?.textContent.trim() || 'This server';
+      const nextOpt = moveOn('report');
+      showPlayerToast(nextOpt ? `Thanks, ${name} was reported. Trying ${nextOpt.textContent.trim()}…` : `Thanks, ${name} was reported.`);
+    });
 
     // A wide film of 1920 x 800 is "1080p" like any other, and so is one of 2538 x 1080
     const levelHeight = level => window.cbStreams.usualHeight(Number(level?.width) || 0, Number(level?.height) || 0);
@@ -384,6 +474,52 @@
     // is no patience: the next stream is tried at once. Afterwards a short break in the connection must not end it.
     const hurry = ms => ({ default: { maxTimeToFirstByteMs: 3000, maxLoadTimeMs: ms, timeoutRetry: null, errorRetry: null } });
     const HURRY = { manifestLoadPolicy: hurry(10000), playlistLoadPolicy: hurry(10000), fragLoadPolicy: hurry(15000) };
+    // One stream can come under several addresses: a host's master and its sizes sit in the folder named after the
+    // stream (…/hls/<id>/master.m3u8, …/hls/<id>/1080p/playlist.jpg). The family is the host and the path up to that
+    // name; a proxy's address is read for the one inside. '' when the path names nothing (…/play/<token> is its own).
+    function streamFamily(url) {
+      try {
+        let u = new URL(String(url || ''), 'https://relative.invalid/');
+        const inner = u.searchParams.get('url') || '';
+        if (/^https?:\/\//i.test(inner)) u = new URL(inner);
+        const parts = u.pathname.split('/');
+        const named = parts.findIndex(p => p.length >= 16 && /\d/.test(p) && /^[\w-]+$/.test(p));
+        return named > 0 && named < parts.length - 1 ? `${u.host}${parts.slice(0, named + 1).join('/')}` : '';
+      } catch {
+        return '';
+      }
+    }
+
+    // ArtPlayer empties its notice on every resize, and it resizes once the video's size is known (video:loadedmetadata):
+    // a notice given before that was gone at once (the CAM notice, said when hls.js reads the sound tracks). It waits.
+    function noticeAfterSize(art, text) {
+      if (!art?.notice || art.isDestroy) return;
+      if (art.video?.readyState >= 1) {
+        art.notice.show = text;
+        return;
+      }
+      art.once('video:loadedmetadata', () => setTimeout(() => { if (!art.isDestroy) art.notice.show = text; }, 0));
+    }
+
+    // How long what is playing should be, in seconds: the episode's own runtime when known, else the title's
+    function expectedSeconds() {
+      const ep = cfg.isSeries ? window.cbEpisodes?.cached?.(state.s)?.find?.(x => x.n === state.e) : null;
+      return (Number(ep?.runtime) || Number(cfg.runtime) || 0) * 60;
+    }
+
+    // Sub or Dub, in a stream that holds both. A track picked by hand in the player's settings goes before it, until
+    // Sub or Dub is chosen again.
+    let animeTrackLang = '';
+    function pickAnimeTrack(hls, art) {
+      const list = hls.audioTracks || [];
+      const track = (animeTrackLang && animeTrack(list, animeTrackLang)) || animeTrack(list, animeAudio);
+      if (track) {
+        if (track.id !== hls.audioTrack) hls.audioTrack = track.id;
+      } else if (animeAudio === 'dub' && list.length > 1 && list.every(t => languageCode(t.lang) || languageCode(t.name))) {
+        noticeAfterSize(art, 'This stream has no English dub. Try another server.');
+      }
+    }
+
     function createHlsM3u8Handler(candidateUrls, onFatalError, film) {
       return function playM3u8(video, m3u8Url, art) {
         if (art.isDestroy) return; // one second after an error Artplayer loads again, even when it is gone
@@ -429,7 +565,9 @@
           });
           let attemptIdx = Math.max(0, candidateUrls.indexOf(m3u8Url));
           hls.on(window.Hls.Events.AUDIO_TRACKS_UPDATED, () => {
-            film?.pickTrack(hls);
+            // New releases often come only as a copy filmed in a cinema; its sound tracks say so ("DKS CAM", "1xbet CAM")
+            if (film && (hls.audioTracks || []).some(t => /\b(hd)?cam(rip)?\b/i.test(`${t.name || ''} ${t.lang || ''}`))) film.markCam?.();
+            if (cfg.anime) pickAnimeTrack(hls, art); else film?.pickTrack(hls);
             art.emit?.('cb:hls-audio-updated', hls);
           });
           if (window.Hls.Events.AUDIO_TRACK_SWITCHED) {
@@ -446,17 +584,31 @@
           // One stalled CDN must not consume the entire startup budget. Leave the
           // last alternative and already-buffered playback on normal HLS timeouts.
           let startupTimer;
+          // A first piece that is still coming in is slow, not stalled: resuming deep into a film, the host often needs
+          // a few seconds more for it. Cutting it there starts the next source from nothing (Cars at 63 min: 8.9s).
+          let firstPiece = null;
+          const arriving = () => (firstPiece?.loader?.stats?.loaded || 0) > 0;
           const cancelStartup = () => clearTimeout(startupTimer);
           hls.on(window.Hls.Events.DESTROYING, cancelStartup);
           hls.on(window.Hls.Events.FRAG_BUFFERED, cancelStartup);
+          hls.on(window.Hls.Events.FRAG_LOADING, (_, { frag }) => {
+            if (frag?.type === 'main' && !plays) firstPiece = frag;
+          });
           hls.on(window.Hls.Events.MANIFEST_LOADING, () => {
             cancelStartup();
+            firstPiece = null;
             if (!film || attemptIdx >= Math.min(2, candidateUrls.length - 1)) return;
-            startupTimer = setTimeout(() => {
-              if (art.hls === hls && !art.isDestroy && !plays && video.readyState < 2) {
-                goOn(new Error('Slow startup'));
+            let waited = false;
+            const check = () => {
+              if (art.hls !== hls || art.isDestroy || plays || video.readyState >= 2) return;
+              if (!waited && arriving()) {
+                waited = true;
+                startupTimer = setTimeout(check, 4000);
+                return;
               }
-            }, 4500);
+              goOn(new Error('Slow startup'));
+            };
+            startupTimer = setTimeout(check, 4500);
           });
           // Some hosts promise 1080p and send 720p. A size that was picked is reported at once, but only seen from the next
           // piece on: so the picture is judged when a second piece of the same size plays.
@@ -565,6 +717,42 @@
             }
           });
 
+          // A finished playlist much shorter than the title is not the title: a provider's notice video (Cno's 5-minute
+          // /assets/notice-…, 31 Dec 2026) or a warning clip. On with the next stream, as with one that doesn't play.
+          if (film || cfg.anime) hls.once(window.Hls.Events.LEVEL_LOADED, (_, data) => {
+            const total = Number(data?.details?.totalduration) || 0;
+            if (!data?.details?.endList || !total) return;
+            const expected = expectedSeconds();
+            if (expected >= 1200 ? total >= expected * 0.45 : total >= 150) return;
+            serverPicks?.record(film?.provider?.(), 'fail');
+            console.warn('Player: a', Math.round(total), 's clip instead of', Math.round(expected), 's - going on');
+            if (art.notice) art.notice.show = 'That stream is only a short clip. Trying another…';
+            goOn(new Error('Short clip'));
+          });
+          // A stream without sound: some providers hand over only the video part of a playlist (Bingr, 31 Dec 2026).
+          // With another source the film goes on there, as with one that doesn't play; without, it plays on and says so.
+          if (film || cfg.anime) hls.on(window.Hls.Events.BUFFER_CODECS, (_, tracks) => {
+            if (!tracks?.video || tracks.audio || tracks.audiovideo) return;
+            setTimeout(() => {
+              // Audio in its own rendition comes later; a level that names an audio codec has some too
+              if (art.hls !== hls || art.isDestroy || (hls.audioTracks || []).length || hls.levels?.some(l => l.audioCodec)) return;
+              if (!film) { // anime: its other addresses, in the order of the list
+                console.warn('Player: no sound in this stream');
+                if (attemptIdx + 1 < candidateUrls.length) {
+                  if (art.notice) art.notice.show = 'That stream has no sound. Trying another…';
+                  goOn(new Error('No sound'));
+                } else noticeAfterSize(art, 'This stream has no sound. Try another server.');
+                return;
+              }
+              serverPicks?.record(film.provider?.(), 'fail');
+              console.warn('Player: no sound in', film.provider?.() || 'this stream', film.hasOther?.() ? '- going on with another' : '- no other to go to');
+              if (film.hasOther?.()) {
+                if (art.notice) art.notice.show = 'That stream has no sound. Trying another…';
+                try { hls.destroy(); } catch {}
+                onFatalError(new Error('No sound'));
+              } else noticeAfterSize(art, 'This stream has no sound. Try another server.');
+            }, 300);
+          });
           hls.on(window.Hls.Events.ERROR, (_, errData) => {
             if (film && errData?.fatal && /^subtitle/.test(errData.details)) { // the film plays without them
               hls.subtitleTrack = -1;
@@ -795,16 +983,30 @@
       { code: 'ja', label: 'Japanese' }
     ];
 
-    function getSubFontSize(sizeId) {
-      const compact = window.innerWidth <= 560;
-      if (sizeId === 'small') return compact ? '13px' : '16px';
-      if (sizeId === 'large') return compact ? '20px' : '26px';
-      if (sizeId === 'xlarge') return compact ? '24px' : '32px';
-      return compact ? '16px' : '20px';
+    // Netflix sizes captions to the picture: its default text is about 5.7% of a 16:9 frame's height.
+    // Measure against the largest 16:9 frame that fits the player, so tall phones don't get huge text.
+    const SUB_FRAME_RATIO = 0.057;
+    const SUB_SIZE_SCALE = { small: 0.8, normal: 1, large: 1.25, xlarge: 1.5 };
+    const SUB_SIZE_MIN_PX = { small: 12, normal: 14, large: 16, xlarge: 18 };
+
+    function subtitleFrameHeight(box) {
+      const w = box?.clientWidth || window.innerWidth;
+      const h = box?.clientHeight || window.innerHeight;
+      return Math.min(h, w * 9 / 16);
+    }
+
+    function getSubFontSize(sizeId, box) {
+      const id = Object.hasOwn(SUB_SIZE_SCALE, sizeId) ? sizeId : 'normal';
+      const px = subtitleFrameHeight(box) * SUB_FRAME_RATIO * SUB_SIZE_SCALE[id];
+      return `${Math.round(Math.max(SUB_SIZE_MIN_PX[id], px))}px`;
     }
 
     function readSubPrefs() {
-      let enabled = null, lang = '', size = 'normal', color = '#ffffff', bg = 'shadow', delay = 0;
+      let enabled = null, lang = '', size = 'normal', color = '#ffffff', bg = 'shadow', delay = 0, bottomPct = 8;
+      try {
+        const rawBottom = Number(localStorage.getItem('cinebase.sub.bottomPct')); // Settings → Subtitles
+        if (rawBottom >= 4 && rawBottom <= 20) bottomPct = Math.round(rawBottom);
+      } catch {}
       try {
         const rawEnabled = localStorage.getItem(SUB_ENABLED_KEY);
         if (rawEnabled === '0' || rawEnabled === '1') enabled = rawEnabled;
@@ -818,7 +1020,7 @@
         const rawDelay = Number(localStorage.getItem(SUB_DELAY_KEY));
         if (Number.isFinite(rawDelay)) delay = Math.max(-5, Math.min(5, Math.round(rawDelay * 10) / 10));
       } catch {}
-      return { enabled, lang, size, color, bg, delay };
+      return { enabled, lang, size, color, bg, delay, bottomPct };
     }
 
     function saveSubPref(key, value) {
@@ -889,6 +1091,13 @@
           if (byPart) return byPart;
         }
       }
+      // No language chosen yet: the browser's own, then English, before what a provider marks default (Miruro marks
+      // Chinese for some anime, 31 Dec 2026)
+      const browserLang = typeof navigator !== 'undefined' ? String(navigator.language || '').slice(0, 2).toLowerCase() : '';
+      for (const want of [browserLang, 'en']) {
+        const hit = want && tracks.find(t => String(t.code || '').toLowerCase() === want || languageCode(t.label) === want);
+        if (hit) return hit;
+      }
       const preferred = tracks.find(t => t.default);
       const code = preferred && languageCode(preferred.code || preferred.lang || preferred.label);
       return (code && tracks.find(t => languageCode(t.code || t.lang || t.label) === code)) || preferred || tracks[0] || null;
@@ -900,7 +1109,10 @@
       if (!response.ok) throw Error('Caption request failed');
       const raw = await response.text();
       signal.throwIfAborted();
-      const vtt = track.type === 'ass' ? window.Artplayer.utils.assToVtt(raw) : srtToVtt(raw);
+      // What the file is, not only what its address says: some providers send ASS (Aegisub) under an address with
+      // no .ass and as application/octet-stream, and read as SRT it has no lines at all
+      const isAss = track.type === 'ass' || /^\uFEFF?\s*\[Script Info\]/i.test(raw) || /^\[Events\]\s*$/im.test(raw);
+      const vtt = isAss ? window.Artplayer.utils.assToVtt(raw) : srtToVtt(raw);
       const el = document.createElement('track');
       el.kind = 'metadata';
       el.label = track.label;
@@ -915,6 +1127,11 @@
         });
         signal.throwIfAborted();
         if (!el.track.cues?.length) throw Error('No caption cues');
+        // A trailer's lines under the title's name: Catflix's English for Avengers: Doomsday ends at 1:41 of 2h22m.
+        // A file the viewer loaded is theirs to judge.
+        const expected = expectedSeconds();
+        const lastLine = el.track.cues[el.track.cues.length - 1].endTime;
+        if (track.source !== 'local' && expected >= 1200 && lastLine < Math.min(expected * 0.25, 900)) throw Error('Captions of a trailer');
         return el;
       } catch (err) {
         el.remove();
@@ -935,7 +1152,7 @@
             languageCode(other.code || other.label) !== code) continue;
         seen.add(other.url);
         choices.push(other);
-        if (choices.length === 3) break;
+        if (choices.length === 5) break; // providers send junk under a language's name too (31 Dec 2026)
       }
       return choices;
     }
@@ -949,8 +1166,12 @@
       }
       const el = art.template?.$subtitle;
       if (!el) return;
+      const box = art.template?.$player;
       el.style.color = prefs?.color || '#ffffff';
-      el.style.fontSize = getSubFontSize(prefs?.size || 'normal');
+      el.style.fontSize = getSubFontSize(prefs?.size || 'normal', box);
+      // Sit captions about 8% up the frame, as Netflix does, instead of hugging the bottom edge (Settings can move it).
+      const lift = (Number(prefs?.bottomPct) || 8) / 100;
+      el.style.setProperty('--art-subtitle-bottom', `${Math.round(Math.max(15, subtitleFrameHeight(box) * lift))}px`);
       el.style.textShadow = '';
       el.style.background = '';
       el.style.padding = '';
@@ -995,8 +1216,7 @@
         playsInline: true,
         subtitleOffset: false, // Our controls set the numeric delay on the player instance.
         controls: [...createArtSeekControls(), createArtWrapperFullscreenControl()],
-        // Proxy-first for anime multi-quality entries too; cb-quality replaces the duplicate native bar button.
-        quality: !film && sources.length > 1 ? sources.map(s => ({ default: s === primary, html: String(s.quality || 'Auto'), url: preferredSourceUrl(s) })) : [],
+        // No `quality` here: Artplayer would put its own button in the bar, next to ours (cb-quality)
         customType: {
           m3u8: createHlsM3u8Handler(candidateUrls, onFatalError, film)
         },
@@ -1009,7 +1229,7 @@
           type: detectSubtitleType(defaultSub.url, defaultSub.format || defaultSub.type),
           encoding: 'utf-8',
           escape: true,
-          style: { color: subPrefs.color, fontSize: getSubFontSize(subPrefs.size) }
+          style: { color: subPrefs.color, fontSize: getSubFontSize(subPrefs.size, container) }
         };
       }
       return opts;
@@ -1043,8 +1263,27 @@
 
     function attachArtCommonEvents(art, resumeTime, { onError, onReadyExtra, initialSkipTimes = [], qualityLabel = '', film, sources = [], candidateUrls = null, currentSource = null, initialSubtitles = [], subtitleQuery = null, onSubtitleController = null } = {}) {
       guardCueLists(art.subtitle);
+      // Artplayer shows a line exactly as the file has it. Each line is cleaned once, just before it is first drawn.
+      const cleaned = new WeakSet();
+      art.on('subtitleBeforeUpdate', cues => {
+        for (const cue of cues || []) {
+          if (!cue || cleaned.has(cue)) continue;
+          cleaned.add(cue);
+          const text = window.cbStreams.plainCaption(cue.text);
+          if (text !== cue.text) try { cue.text = text; } catch {}
+        }
+      });
       art.on('video:seeked', () => {
         if (art.template.$track?.readyState === 2) art.subtitle.update();
+      });
+      // Settings → Player: the speed every video starts at, and the volume a page starts at when one was chosen
+      art.on('ready', () => {
+        const P = window.cbPrefs;
+        if (!P) return;
+        const rate = P.get('playbackRate');
+        if (rate !== 1) art.playbackRate = rate;
+        if (!startVolumeSet && readPref('cinebase.volume')) art.volume = P.get('volume') / 100;
+        startVolumeSet = true;
       });
       let activeAnimeSource = currentSource || sources[0] || null;
       for (const [name, event] of [['play', 'play'], ['pause', 'pause'], ['seeked', 'seeked'], ['timeupdate', 'time'], ['ended', 'ended']]) {
@@ -1090,14 +1329,15 @@
         lastSaved = 0;
         syncHistoryToServer(dur, dur);
         if (cfg.isSeries && autoNext && typeof window._cinebaseStepNext === 'function') {
-          window._cinebaseStepNext();
+          // Up Next counts down first when a skin offers it (player-skins.js, Settings → Playback)
+          (window.cbUpNext || (go => go()))(() => window._cinebaseStepNext());
         }
       });
 
       // Mobile fix: Artplayer v5 leaves controls.isHover=true and .art-hover stuck after
       // synthetic mouse events from touch taps, and video:resize / video:seeked re-show
       // controls/mask while playing — causing fullscreen controls to stay stuck on screen.
-      const CONTROL_HIDE_MS = 3000;
+      const CONTROL_HIDE_MS = window.cbPrefs?.get('controlsHideMs') || 3000; // Settings → Player
       const isTouchUI = () => Boolean(window.matchMedia?.('(hover: none), (pointer: coarse)').matches);
       let hideTimer = null;
       let hoverClearTimer = null;
@@ -1121,7 +1361,8 @@
           art.controls?.show &&
           !art.setting?.show &&
           !art.isInput &&
-          !art.isLock
+          !art.isLock &&
+          !art.template?.$player?.classList.contains('cb-pop-open') // a skin's menu is open (player-skins.js)
         );
       }
 
@@ -1205,6 +1446,7 @@
       const AUTO_SKIP_KEY = 'cinebase.autoSkip';
       let autoSkip = false;
       try { autoSkip = localStorage.getItem(AUTO_SKIP_KEY) === 'true'; } catch {}
+      window.cbPrefs?.onChange(name => { if (!art.isDestroy && (name === 'autoSkip' || name === '*')) autoSkip = window.cbPrefs.get('autoSkip'); });
       let skipMarkers = Array.isArray(initialSkipTimes)
         ? initialSkipTimes
           .filter(validMarker)
@@ -1429,7 +1671,7 @@
         let lastTapTime = 0;
         let lastTapSide = '';
         const onDoubleTapSeek = (ev) => {
-          if (!isTouchUI() || art.isLock || art.setting?.show) return;
+          if (!isTouchUI() || art.isLock || art.setting?.show || window.cbPrefs?.get('doubleTapSeek') === false) return;
           if (ev.target.closest?.('.art-bottom, .cb-skip-btn, .art-settings, .cb-art-back')) return;
           const touch = ev.changedTouches?.[0];
           if (!touch) return;
@@ -1766,6 +2008,23 @@
         };
 
         const applySubtitleStyle = () => applySubtitleStyleToEl(art, subPrefs);
+        // Settings → Subtitles changes the look of an open player at once, also from another tab
+        window.cbPrefs?.onChange(name => {
+          if (art.isDestroy || !(name === '*' || /^sub(Size|Color|Bg|Delay|BottomPct)$/.test(name))) return;
+          Object.assign(subPrefs, readSubPrefs(), { enabled: subPrefs.enabled, lang: subPrefs.lang });
+          applySubtitleStyle();
+        });
+
+        // Caption size follows the player, so refit it on resize, rotation and fullscreen.
+        if (typeof ResizeObserver === 'function' && art.template?.$player) {
+          let fitFrame = 0;
+          const subFit = new ResizeObserver(() => {
+            cancelAnimationFrame(fitFrame);
+            fitFrame = requestAnimationFrame(() => { if (!art.isDestroy) applySubtitleStyle(); });
+          });
+          subFit.observe(art.template.$player);
+          art.on('destroy', () => { cancelAnimationFrame(fitFrame); subFit.disconnect(); });
+        }
 
         const syncSubButton = () => {
           if (subBarBtn) subBarBtn.classList.toggle('cb-sub-active', Boolean(activeTrack));
@@ -1797,10 +2056,73 @@
           pendingCaption?.controller.abort();
           pendingCaption = null;
         };
+        // Subtitles that come inside an HLS stream are read from hls.js's own text track and drawn in the
+        // styled box like every other track, instead of by the browser's plain caption renderer.
+        let hlsCueTrack = null;
         // HLS can insert another track ahead of Artplayer's metadata track.
         Object.defineProperty(art.subtitle, 'textTrack', {
-          configurable: true, get: () => art.template.$track?.track
+          configurable: true, get: () => activeTrack?.source === 'hls' ? hlsCueTrack : art.template.$track?.track
         });
+        // hls.js marks its CEA-608 caption tracks with textTrack1..textTrack4.
+        const isCeaTrack = t => ['textTrack1', 'textTrack2', 'textTrack3', 'textTrack4'].some(k => t[k]);
+        const nativeTextTracks = () => [...(art.video?.textTracks || [])].filter(t => t.kind === 'subtitles' || t.kind === 'captions');
+        const findHlsTextTrack = id => {
+          const meta = art.hls?.subtitleTracks?.find(t => t.id === id);
+          if (!meta) return null;
+          const same = nativeTextTracks().filter(t => !isCeaTrack(t) && t.label === (meta.name || '') && t.language === (meta.lang || ''));
+          return same.find(t => t.mode !== 'disabled') || same[0] || null;
+        };
+        const onHlsCueChange = () => { if (!art.isDestroy) art.subtitle.update(); };
+        // hls.js gives its tracks a data: src, which our CSP (media-src) blocks, so each track is in the
+        // error state. Chrome then drops its cues from the timeline when it is turned off and doesn't
+        // restore them when it is turned on again: activeCues stay empty. Adding the same cues again does.
+        const refreshCueTimeline = track => {
+          for (const cue of [...(track.cues || [])]) {
+            track.removeCue(cue);
+            track.addCue(cue);
+          }
+        };
+        let bridgeQueued = false;
+        const bridgeHlsCues = () => {
+          bridgeQueued = false;
+          if (art.isDestroy) return;
+          const want = activeTrack?.source === 'hls' ? findHlsTextTrack(activeTrack.id) : null;
+          // iPhone's native video fullscreen hides the styled box, so let the browser draw it there.
+          const nativeFs = Boolean(art.video?.webkitDisplayingFullscreen);
+          if (want) want.mode = nativeFs ? 'showing' : 'hidden';
+          if (want !== hlsCueTrack) {
+            hlsCueTrack?.removeEventListener('cuechange', onHlsCueChange);
+            hlsCueTrack = want;
+            if (want) {
+              want.addEventListener('cuechange', onHlsCueChange);
+              refreshCueTimeline(want);
+            }
+          }
+          // One set of subtitles on screen: hide other native captions (such as CEA-608) once a track is picked or CC is off.
+          if (activeTrack || subPrefs.enabled === '0') {
+            for (const t of nativeTextTracks()) if (t !== want && t.mode === 'showing') t.mode = 'hidden';
+          }
+          if (activeTrack?.source === 'hls') art.subtitle.update();
+        };
+        const queueHlsBridge = () => {
+          if (bridgeQueued) return;
+          bridgeQueued = true;
+          queueMicrotask(bridgeHlsCues);
+        };
+        if (art.video?.textTracks) {
+          const video = art.video, list = video.textTracks;
+          list.addEventListener('addtrack', queueHlsBridge);
+          list.addEventListener('change', queueHlsBridge);
+          video.addEventListener('webkitbeginfullscreen', queueHlsBridge);
+          video.addEventListener('webkitendfullscreen', queueHlsBridge);
+          art.on('destroy', () => {
+            list.removeEventListener('addtrack', queueHlsBridge);
+            list.removeEventListener('change', queueHlsBridge);
+            video.removeEventListener('webkitbeginfullscreen', queueHlsBridge);
+            video.removeEventListener('webkitendfullscreen', queueHlsBridge);
+            hlsCueTrack?.removeEventListener('cuechange', onHlsCueChange);
+          });
+        }
 
         const disableSubtitles = ({ persist = true } = {}) => {
           cancelCaption();
@@ -1816,6 +2138,9 @@
             subPrefs.enabled = '0';
             saveSubPref(SUB_ENABLED_KEY, '0');
           }
+          bridgeHlsCues();
+          // Off means off, including captions the browser would draw by itself.
+          for (const t of nativeTextTracks()) if (t.mode === 'showing') t.mode = 'hidden';
           syncSubButton();
         };
 
@@ -1826,14 +2151,15 @@
           }
           cancelCaption();
           if (track.source === 'hls') {
-            if (art.subtitle) art.subtitle.show = false;
+            activeTrack = track;
             if (art.hls) {
               try {
-                art.hls.subtitleDisplay = true;
+                // hls.js keeps loading the track but leaves drawing it to us.
+                art.hls.subtitleDisplay = false;
                 art.hls.subtitleTrack = track.id;
               } catch {}
             }
-            activeTrack = track;
+            if (art.subtitle) art.subtitle.show = true;
           } else {
             if (!isSafeSubtitleUrl(track.url)) return false;
             let selected = null;
@@ -1887,6 +2213,7 @@
             art.subtitle.show = true;
             art.subtitle.update();
           }
+          bridgeHlsCues();
           if (persist) {
             subPrefs.enabled = '1';
             saveSubPref(SUB_ENABLED_KEY, '1');
@@ -1909,7 +2236,10 @@
             if (!t || seenIds.has(t.id)) continue;
             seenIds.add(t.id);
             const code = languageCode(t.lang || t.name || '') || String(t.lang || '').trim().toLowerCase();
-            const label = String(t.name || (code ? languageName(code) : '') || `Track ${t.id + 1}`).trim();
+            // Some streams name a track by its code only ("chi" on Cars): show the language instead
+            const name = String(t.name || '').trim();
+            const bare = /^[a-z]{2,3}(?:[-_][a-z]{2,4})?$/i.test(name) && languageCode(name) ? languageName(languageCode(name)) : '';
+            const label = String(bare || name || (code ? languageName(code) : '') || `Track ${t.id + 1}`).trim();
             hlsTracks.push({
               key: `hls:${t.id}`,
               id: t.id,
@@ -1923,15 +2253,19 @@
           }
           if (activeTrack?.source === 'hls' && !hlsTracks.some(t => t.id === activeTrack.id)) {
             activeTrack = null;
+            // The styled box was showing this stream track; don't fall back to an older file track.
+            if (art.subtitle) art.subtitle.show = false;
+            bridgeHlsCues();
           }
           if (!pendingCaption && !activeTrack && subPrefs.enabled !== '0' && hlsTracks.length) {
             const best = pickBestSubTrack(hlsTracks, subPrefs.lang);
             if (best) selectSubTrack(best, { persist: false, silent: true });
           } else if (activeTrack?.source === 'hls' && hls) {
             try {
-              hls.subtitleDisplay = true;
+              hls.subtitleDisplay = false;
               hls.subtitleTrack = activeTrack.id;
             } catch {}
+            bridgeHlsCues();
           }
           redrawIfOpen();
         };
@@ -2070,7 +2404,15 @@
         if (art.hls) syncHlsSubTracks(art.hls);
 
         const subController = {
-          mergeSubtitles: list => mergeExternalSubtitles(list, 'api'),
+          // Subtitles that arrive after the start (anime, a fuller search) are picked as the first ones would have been
+          mergeSubtitles: list => {
+            const added = mergeExternalSubtitles(list, 'api');
+            if (added.length && !activeTrack && !pendingCaption && subPrefs.enabled !== '0') {
+              const best = pickBestSubTrack(getAllSubTracks(), subPrefs.lang);
+              if (best) selectSubTrack(best, { persist: false, silent: true });
+            }
+            return added;
+          },
           open: () => { openPanel(); openSubtitles(); }
         };
         if (typeof onSubtitleController === 'function') onSubtitleController(subController);
@@ -2193,15 +2535,15 @@
           return b;
         };
 
-        const renderSubHead = title => {
+        const renderSubHead = (title, onBack = null) => {
           const head = document.createElement('div');
           head.className = 'cb-set-subhead';
           const back = document.createElement('button');
           back.type = 'button';
           back.className = 'cb-set-back';
-          back.setAttribute('aria-label', 'Back to playback settings');
+          back.setAttribute('aria-label', onBack ? 'Back' : 'Back to playback settings');
           back.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>';
-          back.addEventListener('click', ev => { ev.stopPropagation(); renderMain(); });
+          back.addEventListener('click', ev => { ev.stopPropagation(); (onBack || renderMain)(); });
           const ht = document.createElement('span');
           ht.textContent = title;
           head.append(back, ht);
@@ -2244,6 +2586,74 @@
           return b;
         };
 
+        const mkSecLabel = text => {
+          const el = document.createElement('div');
+          el.className = 'cb-set-section-label';
+          el.textContent = text;
+          return el;
+        };
+        const mkDivider = () => {
+          const el = document.createElement('div');
+          el.className = 'cb-set-divider';
+          return el;
+        };
+        // "English (Cinejoy)" reads better as the language, with where it came from beside it in grey
+        const splitSubLabel = (label, track) => {
+          // "English (Miruro) (2)": up to two bracketed parts at the end, the provider and a number
+          let name = String(label || '').trim();
+          const parts = [];
+          for (let i = 0; i < 2; i++) {
+            const m = name.match(/^(.*\S)\s*\(([^()]+)\)$/);
+            if (!m) break;
+            name = m[1];
+            parts.unshift(m[2]);
+          }
+          let from = parts.join(' · ');
+          if (/^\d+$/.test(from)) from = `Track ${from}`;
+          if (/^(und|unk|unknown|undefined|undetermined)$/i.test(name)) name = 'Unknown language';
+          return { name, from: from || track?.providerName || '' };
+        };
+        const mkSubRow = (track, label, isAct, onClick) => {
+          const { name, from } = track ? splitSubLabel(label, track) : { name: label, from: '' };
+          const row = mkRow(name, isAct ? '✓' : track && pendingCaption?.track === track ? 'Loading…' : '', onClick, '', isAct);
+          if (from) {
+            const small = document.createElement('small');
+            small.className = 'cb-sub-from';
+            small.textContent = from;
+            row.firstChild.append(small);
+          }
+          return row;
+        };
+        const subStyleSummary = () => [
+          subSizeLabel(subPrefs.size),
+          SUB_COLOR_OPTIONS.find(o => o.id === subPrefs.color)?.label || 'White',
+          SUB_BG_OPTIONS.find(o => o.id === subPrefs.bg)?.label || 'Shadow'
+        ].join(' · ');
+        const setSubDelay = next => {
+          subPrefs.delay = Math.max(-5, Math.min(5, Math.round(next * 10) / 10));
+          saveSubPref(SUB_DELAY_KEY, subPrefs.delay);
+          applySubtitleStyle();
+        };
+        // Timing is what people change while watching, so it sits on the first page as a stepper
+        const mkTimingRow = redraw => {
+          const row = document.createElement('div');
+          row.className = 'cb-set-row cb-sub-timing';
+          const left = document.createElement('span');
+          left.className = 'cb-set-row-left';
+          left.textContent = 'Timing';
+          const steps = document.createElement('span');
+          steps.className = 'cb-set-chips cb-set-timing';
+          steps.append(
+            mkChip('−0.5s', false, () => { setSubDelay(subPrefs.delay - 0.5); redraw(); }),
+            mkChip(formatDelay(subPrefs.delay), subPrefs.delay === 0, () => { setSubDelay(0); redraw(); }),
+            mkChip('+0.5s', false, () => { setSubDelay(subPrefs.delay + 0.5); redraw(); })
+          );
+          row.append(left, steps);
+          return row;
+        };
+
+        // Subtitles: choose a track, add one, fix the timing. How they look is one tap further, in Style.
+        let showAllSubs = false; // the long list of other languages, opened from the Subtitles page
         const openSubtitles = () => {
           const draw = () => {
             activeSubView = 'subtitles';
@@ -2252,124 +2662,127 @@
             panel.replaceChildren(renderSubHead('Subtitles'));
 
             const trackList = document.createElement('div');
-            trackList.className = 'cb-set-scroll';
-            trackList.append(mkRow('Off', !activeTrack ? '✓' : '', () => {
+            trackList.className = 'cb-set-scroll cb-sub-tracks';
+            trackList.append(mkSubRow(null, 'Off', !activeTrack, () => {
               disableSubtitles({ persist: true });
               draw();
-            }, '', !activeTrack));
+            }));
             const decorated = decorateSubLabels(getAllSubTracks());
-            for (const { track, displayLabel } of decorated) {
+            // Some films bring 100 to 200 tracks: first the ones in this viewer's languages, the rest one tap further
+            const mine = new Set([languageCode(subPrefs.lang), typeof navigator !== 'undefined' ? String(navigator.language || '').slice(0, 2) : '', 'en'].filter(Boolean));
+            const isMine = ({ track }) => (activeTrack && activeTrack.key === track.key) || track.source !== 'api' || mine.has(languageCode(track.code || track.label));
+            const folded = !showAllSubs && decorated.length > 12 && decorated.some(d => !isMine(d));
+            for (const item of folded ? decorated.filter(isMine) : decorated) {
+              const { track, displayLabel } = item;
               const isAct = Boolean(activeTrack && activeTrack.key === track.key);
-              trackList.append(mkRow(displayLabel, isAct ? '✓' : pendingCaption?.track === track ? 'Loading...' : '', () => {
+              trackList.append(mkSubRow(track, displayLabel, isAct, () => {
                 selectSubTrack(track, { persist: true, persistLang: track.source !== 'local' });
                 draw();
-              }, '', isAct));
+              }));
+            }
+            if (folded) {
+              const others = decorated.filter(d => !isMine(d));
+              const langs = new Set(others.map(({ track }) => languageCode(track.code || track.label) || track.label)).size;
+              trackList.append(mkRow(`All languages (${langs})`, '›', () => { showAllSubs = true; draw(); }));
             }
             if (!decorated.length) {
               const emptyHint = document.createElement('div');
               emptyHint.className = 'cb-set-status';
-              emptyHint.textContent = 'No subtitles loaded yet';
+              emptyHint.textContent = 'None in this stream. Find some online or load a file.';
               trackList.append(emptyHint);
             }
-            panel.append(trackList);
+            panel.append(trackList, mkDivider());
 
-            const div1 = document.createElement('div');
-            div1.className = 'cb-set-divider';
-            panel.append(div1);
-
-            const searchRow = mkRow(
-              searchingOnline ? 'Looking for subtitles...' : 'Find online subtitles',
-              'Search',
-              () => { findOnlineSubtitles(onlineLang); }
-            );
-            if (searchingOnline) searchRow.disabled = true;
-            panel.append(searchRow);
-
+            panel.append(mkSecLabel(searchingOnline ? 'Looking for subtitles…' : 'Find online'));
             const langChips = document.createElement('div');
             langChips.className = 'cb-set-chips';
             for (const l of ONLINE_SUB_LANGS) {
-              langChips.append(mkChip(l.label, onlineLang === l.code, () => {
-                findOnlineSubtitles(l.code);
-              }));
+              const chip = mkChip(l.label, onlineLang === l.code, () => { findOnlineSubtitles(l.code); });
+              chip.disabled = searchingOnline;
+              langChips.append(chip);
             }
             panel.append(langChips);
-
             if (onlineStatus) {
               const st = document.createElement('div');
               st.className = 'cb-set-status';
               st.textContent = onlineStatus;
               panel.append(st);
             }
+            panel.append(mkRow('Load a .vtt or .srt file', 'File', () => { subFileInput.click(); }));
 
-            panel.append(mkRow('Load .vtt / .srt', 'File', () => {
-              subFileInput.click();
-            }));
+            panel.append(mkDivider(), mkTimingRow(draw), mkRow('Style', `${subStyleSummary()} ›`, openSubStyle));
+          };
+          draw();
+        };
 
-            const div2 = document.createElement('div');
-            div2.className = 'cb-set-divider';
-            panel.append(div2);
+        // Servers by tier, each with its dot and how often it played (public/js/server-picks.js)
+        const tierDot = tier => `<svg class="cb-ico-fill cb-tier-dot" data-tier="${tier}" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4"/></svg>`;
+        const openServers = () => {
+          const sel = cfg.anime ? document.getElementById('anime-server') : document.getElementById('p-mirror');
+          if (!sel) return;
+          activeSubView = 'server';
+          panelRefresh = null;
+          if (film) film.refresh = null;
+          panel.replaceChildren(renderSubHead('Server'));
+          const picks = window.cbServerPicks;
+          const list = document.createElement('div');
+          list.className = 'cb-set-scroll cb-sub-tracks';
+          const hide = picks?.prefs.hideNotWorking();
+          let lastTier = '';
+          for (const o of sel.options) {
+            const info = picks?.classify(o.value);
+            const tier = info?.tier || o.dataset.tier || 'working';
+            if (hide && tier === 'not-working' && sel.value !== o.value) continue;
+            if (o.index > 0 && tier !== lastTier) list.append(mkSecLabel(picks?.GROUPS.find(g => g.key === tier)?.label || tier));
+            lastTier = o.index > 0 ? tier : '';
+            const active = sel.value === o.value;
+            const rate = info?.successRate != null && info.samples ? `${info.successRate}%` : '';
+            const row = mkRow(o.textContent.replace(' ★', ''), active ? '✓' : rate, () => {
+              closePanel();
+              sel.value = o.value;
+              sel.dispatchEvent(new Event('change'));
+            }, tierDot(tier), active);
+            row.title = [info?.name !== o.value ? info?.name : '', info?.reason].filter(Boolean).join(': ');
+            list.append(row);
+          }
+          panel.append(list, mkDivider(), mkRow('Report a broken stream', '›', () => {
+            closePanel();
+            document.getElementById('w-report')?.click();
+          }));
+        };
 
-            const mkSecLabel = text => {
-              const el = document.createElement('div');
-              el.className = 'cb-set-section-label';
-              el.textContent = text;
-              return el;
+        // Size, colour and background, with a sample drawn the way the player draws subtitles
+        const openSubStyle = () => {
+          const draw = () => {
+            activeSubView = 'subtitle-style';
+            panelRefresh = draw;
+            if (film) film.refresh = null;
+            panel.replaceChildren(renderSubHead('Subtitle style', openSubtitles));
+
+            const preview = document.createElement('div');
+            preview.className = `cb-sub-preview cb-sub-bg-${subPrefs.bg}`;
+            preview.style.setProperty('--cb-sub-scale', String(SUB_SIZE_SCALE[subPrefs.size] || 1));
+            preview.style.color = subPrefs.color;
+            preview.setAttribute('aria-hidden', 'true');
+            for (const text of ['Subtitles will', 'look like this']) {
+              const line = document.createElement('span');
+              line.className = 'cb-sub-preview-line';
+              line.textContent = text;
+              preview.append(line);
+            }
+            panel.append(preview);
+
+            const chips = (label, options, current, pick, swatch = false) => {
+              panel.append(mkSecLabel(label));
+              const row = document.createElement('div');
+              row.className = 'cb-set-chips';
+              for (const o of options) row.append(mkChip(o.label, current === o.id, () => { pick(o.id); applySubtitleStyle(); draw(); }, swatch ? o.id : ''));
+              panel.append(row);
             };
-
-            panel.append(mkSecLabel('Size'));
-            const sizeChips = document.createElement('div');
-            sizeChips.className = 'cb-set-chips';
-            for (const o of SUB_SIZE_OPTIONS) {
-              sizeChips.append(mkChip(o.label, subPrefs.size === o.id, () => {
-                subPrefs.size = o.id;
-                saveSubPref(SUB_SIZE_KEY, o.id);
-                applySubtitleStyle();
-                draw();
-              }));
-            }
-            panel.append(sizeChips);
-
-            panel.append(mkSecLabel('Color'));
-            const colorChips = document.createElement('div');
-            colorChips.className = 'cb-set-chips';
-            for (const o of SUB_COLOR_OPTIONS) {
-              colorChips.append(mkChip(o.label, subPrefs.color === o.id, () => {
-                subPrefs.color = o.id;
-                saveSubPref(SUB_COLOR_KEY, o.id);
-                applySubtitleStyle();
-                draw();
-              }, o.id));
-            }
-            panel.append(colorChips);
-
-            panel.append(mkSecLabel('Background'));
-            const bgChips = document.createElement('div');
-            bgChips.className = 'cb-set-chips';
-            for (const o of SUB_BG_OPTIONS) {
-              bgChips.append(mkChip(o.label, subPrefs.bg === o.id, () => {
-                subPrefs.bg = o.id;
-                saveSubPref(SUB_BG_KEY, o.id);
-                applySubtitleStyle();
-                draw();
-              }));
-            }
-            panel.append(bgChips);
-
-            panel.append(mkSecLabel('Timing'));
-            const timingRow = document.createElement('div');
-            timingRow.className = 'cb-set-chips cb-set-timing';
-            const setDelay = next => {
-              subPrefs.delay = Math.max(-5, Math.min(5, Math.round(next * 10) / 10));
-              saveSubPref(SUB_DELAY_KEY, subPrefs.delay);
-              applySubtitleStyle();
-              draw();
-            };
-            timingRow.append(
-              mkChip('-0.5s', false, () => setDelay(subPrefs.delay - 0.5)),
-              mkChip(formatDelay(subPrefs.delay), subPrefs.delay === 0, () => setDelay(0)),
-              mkChip('+0.5s', false, () => setDelay(subPrefs.delay + 0.5))
-            );
-            panel.append(timingRow);
+            chips('Size', SUB_SIZE_OPTIONS, subPrefs.size, id => { subPrefs.size = id; saveSubPref(SUB_SIZE_KEY, id); });
+            chips('Color', SUB_COLOR_OPTIONS, subPrefs.color, id => { subPrefs.color = id; saveSubPref(SUB_COLOR_KEY, id); }, true);
+            chips('Background', SUB_BG_OPTIONS, subPrefs.bg, id => { subPrefs.bg = id; saveSubPref(SUB_BG_KEY, id); });
+            panel.append(mkTimingRow(draw));
           };
           draw();
         };
@@ -2389,13 +2802,18 @@
             }
           }
           const isSingleHls = Boolean(art.hls?.levels?.length === 1);
+          // The menu has its own Auto for a stream with several sizes: that one is not listed twice, and another
+          // stream without a size gets a name of its own
+          const ownAuto = (art.hls?.levels?.length || 0) > 1;
+          const sizeless = s => ownAuto && !heightOf(s) && /^auto$/i.test(String(s.quality || 'Auto'));
           return [...byKey.values()]
+            .filter(s => !(sizeless(s) && s === liveActive))
             .sort((a, b) => (heightOf(b) - heightOf(a)) || (sizeScore(b.quality) - sizeScore(a.quality)))
             .map(s => {
               const h = heightOf(s);
               const label = h ? `${h}p` : String(s.quality || 'Auto');
               return {
-                label,
+                label: sizeless(s) ? 'Other stream' : label,
                 active: s === liveActive && (!art.hls || art.hls.currentLevel === -1 || isSingleHls),
                 pick: () => {
                   let targetUrl = preferredSourceUrl(s);
@@ -2507,27 +2925,14 @@
             return c;
           };
 
-          const ICO_HD = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4v6h1.6v-2.4h2.2V15h1.6V9h-1.6v2.2H8.6V9H7zm6.8 0v6h2.2a2.6 2.6 0 0 0 2.6-2.6v-.8A2.6 2.6 0 0 0 16 9h-2.2zm1.6 1.4h.6a1.2 1.2 0 0 1 1.2 1.2v.8a1.2 1.2 0 0 1-1.2 1.2h-.6v-3.2z" fill-rule="evenodd"/></svg>';
-          const ICO_SRV = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6zM4 13h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6z" fill-rule="evenodd"/></svg>';
+          const ICO_HD = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4v6h1.6v-2.4h2.2V15h1.6V9h-1.6v2.2H8.6V9H7zm6.8 0v6h2.2a2.6 2.6 0 0 0 2.6-2.6v-.8A2.6 2.6 0 0 0 16 9h-2.2zm1.6 1.4h.6a1.2 1.2 0 0 1 1.2 1.2v.8a1.2 1.2 0 0 1-1.2 1.2h-.6v-3.2z" fill-rule="evenodd"/></svg>';
+          const ICO_SRV = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6zM4 13h16a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zm2 2.5v2h2v-2H6z" fill-rule="evenodd"/></svg>';
           const ICO_CC_MINI = '<svg viewBox="0 0 24 24"><path d="M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm2.5 9.5h3v-1.2h-1.8v-2.6h1.8V9.5h-3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1zm6 0h3v-1.2h-1.8v-2.6h1.8V9.5h-3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1z" fill-rule="evenodd"/></svg>';
           const ICO_AUDIO = '<svg viewBox="0 0 24 24"><path d="M14 4v10.2a3.5 3.5 0 1 1-1.8-3.06V6h5.8V4H14z"/></svg>';
 
           grid.append(
             mkCard('Quality', getCurrentQualityLabel(), openQuality, ICO_HD),
-            mkCard('Server', getCurrentServerLabel(), () => {
-              const sel = cfg.anime ? document.getElementById('anime-server') : document.getElementById('p-mirror');
-              if (!sel) return;
-              const items = [...sel.options].map(o => ({
-                label: o.textContent.replace(' ★', ''),
-                active: sel.value === o.value,
-                pick: () => {
-                  closePanel();
-                  sel.value = o.value;
-                  sel.dispatchEvent(new Event('change'));
-                }
-              }));
-              renderSubMenu('Server', items);
-            }, ICO_SRV),
+            mkCard('Server', getCurrentServerLabel(), openServers, ICO_SRV),
             mkCard('Subtitles', getCurrentSubLabel(), openSubtitles, ICO_CC_MINI),
             mkCard('Audio', getCurrentAudioLabel(), () => {
               if (film) {
@@ -2549,7 +2954,7 @@
                       label,
                       note: 'Track',
                       active: art.hls.audioTrack === t.id,
-                      pick: () => { art.hls.audioTrack = t.id; }
+                      pick: () => { animeTrackLang = code; art.hls.audioTrack = t.id; }
                     });
                   }
                 }
@@ -2559,6 +2964,11 @@
           );
           panel.append(grid);
           if (film) panel.append(mkRow('Stream source', '›', () => openMenu('Stream source', () => film.sourceItems()), ICO_SRV));
+          // Original, Netflix or Apple TV (player-skins.js); the video goes on playing
+          const STYLE_NAMES = { original: 'Original', netflix: 'Netflix', apple: 'Apple TV' };
+          if (window.cbPrefs) panel.append(mkRow('Player style', `${STYLE_NAMES[window.cbPrefs.get('playerStyle')]} ›`, () => renderSubMenu('Player style', Object.entries(STYLE_NAMES).map(([value, label]) => ({
+            label, active: window.cbPrefs.get('playerStyle') === value, pick: () => { window.cbPrefs.set('playerStyle', value); closePanel(); return false; }
+          }))), ICO_HD));
 
           const MOON_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>';
           const PARTY_SVG = '<svg class="cb-ico-fill" viewBox="0 0 24 24"><path d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.67 0-8 1.34-8 4v2h10v-2c0-1.15.48-2.16 1.28-2.97A12.3 12.3 0 0 0 8 13zm8 0c-.6 0-1.26.08-1.92.22A4.4 4.4 0 0 1 16 17v2h8v-2c0-2.66-5.33-4-8-4z"/></svg>';
@@ -2641,12 +3051,8 @@
           );
         };
 
-        // The size in the bar opens the same menu for films and anime.
-        if (artPlayerEl.querySelector('.art-control-quality')) {
-          try { art.controls.remove?.('quality'); } catch {}
-          artPlayerEl.querySelector('.art-control-quality')?.remove();
-        }
-        const CC_BAR_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6zm3.2 4.6A2.1 2.1 0 0 1 8.3 8.5h1.5a.8.8 0 0 1 0 1.6H8.3a.5.5 0 0 0-.5.5v2.8a.5.5 0 0 0 .5.5h1.5a.8.8 0 0 1 0 1.6H8.3a2.1 2.1 0 0 1-2.1-2.1v-2.8zm6.4 0a2.1 2.1 0 0 1 2.1-2.1h1.5a.8.8 0 0 1 0 1.6h-1.5a.5.5 0 0 0-.5.5v2.8a.5.5 0 0 0 .5.5h1.5a.8.8 0 0 1 0 1.6h-1.5a2.1 2.1 0 0 1-2.1-2.1v-2.8z"/></svg>';
+        // An outlined CC: the filled one read as a solid blob at bar size, above all in gold
+        const CC_BAR_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.75" y="4.75" width="18.5" height="14.5" rx="3.25"/><path d="M10.4 10.05a2.3 2.3 0 1 0 0 3.9M17.2 10.05a2.3 2.3 0 1 0 0 3.9"/></svg>';
         art.controls.add({
           name: 'cb-sub', position: 'right', index: 9, html: CC_BAR_SVG, tooltip: 'Subtitles',
           click: () => { if (panelOpen && activeSubView === 'subtitles') closePanel(); else { openPanel(); openSubtitles(); } }
@@ -2698,6 +3104,71 @@
         art.on('cb:hls-audio-updated', redrawIfOpen);
         art.on('destroy', () => art.video.removeEventListener('resize', show));
         show();
+
+        // ---------- For the Netflix and Apple TV looks (public/js/player-skins.js) ----------
+        // What this player offers and how to choose it; the skins draw their own menus with it.
+        const audioChoices = () => {
+          if (film) return film.audioItems();
+          if (!cfg.anime) return [];
+          const items = [
+            { label: 'Japanese (Sub)', active: animeAudio !== 'dub', pick: () => document.querySelector('#anime-audio [data-audio="sub"]')?.click() },
+            { label: 'English (Dub)', active: animeAudio === 'dub', pick: () => document.querySelector('#anime-audio [data-audio="dub"]')?.click() }
+          ];
+          const tracks = art.hls?.audioTracks || [];
+          if (tracks.length > 1) for (const t of tracks) {
+            const code = languageCode(t.lang) || languageCode(t.name);
+            items.push({ label: t.name || (code ? languageName(code) : `Track ${t.id + 1}`), note: 'Track', active: art.hls.audioTrack === t.id, pick: () => { animeTrackLang = code; art.hls.audioTrack = t.id; } });
+          }
+          return items;
+        };
+        const toggleSubtitles = () => {
+          if (activeTrack) return disableSubtitles({ persist: true }), false;
+          const list = getAllSubTracks();
+          const best = pickBestSubTrack(list, subPrefs.lang) || list[0];
+          if (!best) {
+            if (art.notice) art.notice.show = 'No subtitles yet. Find some in the Subtitles menu.';
+            return false;
+          }
+          selectSubTrack(best, { persist: true });
+          return true;
+        };
+        art.cbUI = {
+          subtitles: () => [
+            { key: '', label: 'Off', from: '', active: !activeTrack },
+            ...decorateSubLabels(getAllSubTracks()).map(({ track, displayLabel }) => {
+              const { name, from } = splitSubLabel(displayLabel, track);
+              return {
+                key: track.key, code: track.code || '', label: name, from,
+                active: Boolean(activeTrack && activeTrack.key === track.key), loading: pendingCaption?.track === track
+              };
+            })
+          ],
+          pickSubtitle: key => {
+            if (!key) return disableSubtitles({ persist: true });
+            const track = getAllSubTracks().find(t => t.key === key);
+            if (track) selectSubTrack(track, { persist: true, persistLang: track.source !== 'local' });
+          },
+          toggleSubtitles,
+          audio: audioChoices,
+          onlineLangs: ONLINE_SUB_LANGS,
+          onlineLang: () => onlineLang,
+          onlineStatus: () => (searchingOnline ? 'Looking for subtitles…' : onlineStatus),
+          findOnline: code => findOnlineSubtitles(code || onlineLang),
+          loadFile: () => subFileInput.click(),
+          openPanel: view => {
+            openPanel();
+            ({ subtitles: openSubtitles, style: openSubStyle, quality: openQuality, server: openServers })[view]?.();
+          },
+          closePanel: () => { if (panelOpen) closePanel(); },
+          panelOpen: () => panelOpen,
+          qualityLabel: getCurrentQualityLabel,
+          serverLabel: getCurrentServerLabel,
+          audioLabel: getCurrentAudioLabel
+        };
+        // The skins redraw an open menu when tracks or languages change
+        const tracksChanged = () => document.dispatchEvent(new CustomEvent('cb:art-tracks', { detail: art }));
+        ['subtitleSwitch', 'cb:hls-audio-updated', 'cb:hls-sub-updated', 'ready'].forEach(event => art.on(event, tracksChanged));
+        document.dispatchEvent(new CustomEvent('cb:art', { detail: art }));
 
         const onGearClick = ev => {
           if (!ev.target.closest?.('.art-control-setting')) return;
@@ -2842,9 +3313,10 @@
       const best = rated.filter(x => x.s > 0);
       return (best.length ? best : rated.slice(0, 1)).map(x => x.r);
     }
-    const { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
+    const { animeTrack, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, look } = window.cbStreams;
     const AUDIO_KEY = `cinebase.audio.${cfg.key}`; // the language chosen for this title, if any
-    const chosenLanguage = () => { try { return localStorage.getItem(AUDIO_KEY) || ''; } catch { return ''; } };
+    // The language chosen for this title, else the one chosen in Settings → Playback for all of them
+    const chosenLanguage = () => { try { return localStorage.getItem(AUDIO_KEY) || localStorage.getItem('cinebase.preferredAudioLang') || ''; } catch { return ''; } };
     // Can a stream be played in this language? With several, only if they are tracks: then Kari says which one it starts in.
     const reaches = (s, code) => {
       const list = languagesOf(s.marks);
@@ -2917,7 +3389,8 @@
       const rawSources = Array.isArray(streamData?.sources) ? streamData.sources : [];
       const sources = rawSources
         .filter(s => s && (s.proxyUrl || s.url) && s.type !== 'dash' && !String(s.url || '').toLowerCase().includes('.mpd'))
-        .map(s => {
+        .map(raw => {
+          const s = window.cbStreams.withMaster(raw); // a video-only variant would play without sound
           const hasHeaders = Boolean(s.headers && Object.keys(s.headers).length > 0);
           // Without a proxy of Kari's own, a stream that wants headers has to go through the website's
           const proxied = absolutizeKariProxy(s.proxyUrl, KARI_API_URL)
@@ -2929,7 +3402,7 @@
             hasReferer: hasHeaders,
             straight: hasHeaders && /^https:/i.test(s.url || '') ? s.url : '', // see straighten
             // Only the first transport in a Kari startup snapshot has passed verification.
-            plays: Boolean(streamData.startupSnapshot && rawSources[0] === s && s.proxyUrl && kariVideo !== 'none'),
+            plays: Boolean(streamData.startupSnapshot && rawSources[0] === raw && s.proxyUrl && kariVideo !== 'none'),
             isMP4: s.type === 'mp4' || /\.mp4(?:[?#]|$)/i.test(s.url || ''),
             isM3U8: Boolean(s.type === 'hls' || String(s.url || '').includes('.m3u8')),
             quality: s.quality || (s.height ? `${s.height}p` : 'Auto'),
@@ -2938,7 +3411,8 @@
             // anime has its own choice: sub or dub
             marks: isAnime ? null : { preferredAudio: s.preferredAudio, language: s.language, audioLabel: s.audioLabel, audio: s.audio }
           };
-        });
+        })
+        .filter((src, i, all) => all.findIndex(o => o.url === src.url) === i); // variants of one master are one stream
       subtitles.sort(providerOrder);
       let defaultIdx = subtitles.findIndex(s => s.default);
       if (defaultIdx === -1) defaultIdx = subtitles.findIndex(s => s.code === 'en' || /\beng(lish)?\b/i.test(s.label));
@@ -3272,6 +3746,7 @@
         for (const s of list) {
           if (!s?.url || seenSubUrls.has(s.url)) continue;
           seenSubUrls.add(s.url);
+          if (window.cbStreams?.foreignSubtitle?.(s, { title: cfg.title, year: cfg.year })) continue;
           allSubtitles.push(s);
           fresh.push(s);
         }
@@ -3279,6 +3754,11 @@
       };
 
       const streamKey = s => s.url || s.directUrl || s.straight || '';
+      // A stream that never showed a picture goes last for this title under all its addresses: Cinejoy's Cars hung at
+      // 64 min as its 1080p playlist and then again as its master, 6.5s each, because the first piece passed the check.
+      const stalledStreams = new Set();
+      let pictured = false;
+      const stalled = s => { const f = streamFamily(streamKey(s)); return f !== '' && stalledStreams.has(f); };
       const playableInBrowser = s => Boolean((s.directUrl && !s.hasReferer) || s.url || s.straight || s.directUrl);
       const alive = s => (s.isM3U8 || s.isMP4) && playableInBrowser(s) && !dead.has(streamKey(s)) && !isBlocked(s);
       function add(sources) {
@@ -3290,9 +3770,13 @@
           links.push(source);
         }
       }
-      const say = text => { if (art && !signal.aborted) art.notice.show = text; };
+      const say = text => { if (art && !signal.aborted) noticeAfterSize(art, text); };
+      // Sources of an unreliable or not working provider go after the others (server-picks.js: the server's
+      // counts and this browser's, e.g. a reported fake). Among good ones language and quality decide, as before.
+      const sourceBadness = s => { const t = serverPicks?.tierOf(s?.resolver); return t === 'not-working' ? 2 : t === 'unreliable' ? 1 : 0; };
       const byPref = (a, b) => {
         if (providerOrder(a, b)) return providerOrder(a, b);
+        if (sourceBadness(a) !== sourceBadness(b)) return sourceBadness(a) - sourceBadness(b);
         const savedH = parseQualityHeight(savedQuality());
         if (savedH > 0) {
           const ea = heightOf(a) === savedH ? 1 : 0;
@@ -3369,7 +3853,7 @@
       // But when the viewer has chosen a language, nothing else will.
       async function others(data) {
         const list = await inspect(links.filter(s => alive(s) && rankOf(s) < 3)
-          .sort((a, b) => providerOrder(a, b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
+          .sort((a, b) => stalled(a) - stalled(b) || providerOrder(a, b) || (kariVideo === 'none' ? isFree(b) - isFree(a) : throughKari(b.url) - throughKari(a.url)) || byPref(a, b))
           .slice(0, 6));
         const good = list.filter(s => rankOf(s) < (chosenLanguage() ? 1 : 3));
         const best = Math.min(...good.map(rankOf));
@@ -3475,8 +3959,11 @@
         hideMediaMsg();
 
         const preferred = data.verifiedStart || data.preferredStart;
-        const primary = sources.includes(preferred) && !sources.some(s => providerOrder(s, preferred) < 0) ? preferred : pickPreferredSource(sources);
-        candidateUrls.splice(0, Infinity, ...buildCandidateUrls(sources, primary));
+        const fresh = sources.filter(s => !stalled(s));
+        const pool = fresh.length ? fresh : sources;
+        const primary = pool.includes(preferred) && !pool.some(s => providerOrder(s, preferred) < 0) ? preferred : pickPreferredSource(pool);
+        const later = sources.filter(s => !pool.includes(s));
+        candidateUrls.splice(0, Infinity, ...new Set([...buildCandidateUrls(pool, primary), ...(later.length ? buildCandidateUrls(later, later[0]) : [])]));
         if (!candidateUrls.length) throw new Error(USED_UP); // or the player would take primary.url, through Kari
         recordSubtitles(data.subtitles);
         const subtitles = allSubtitles;
@@ -3540,6 +4027,8 @@
           film
         }));
         const instance = art;
+        pictured = false;
+        art.once('video:playing', () => { if (art === instance) pictured = true; });
         clearGuard = guardFirstFrame(instance, signal, () => {
           if (art === instance && mediaArtInstance === instance) gaveUp();
         }, cfg.isSeries && candidateUrls.length > 1 && /^(?:720|1080)p?$/i.test(primary.quality) ? 3800 : 6500);
@@ -3663,7 +4152,7 @@
         });
       }
 
-      async function switchWhenReady(list, height, language) {
+      async function switchWhenReady(list, height, language, quiet = false) { // true once it switched
         pendingSwitch?.abort();
         const task = pendingSwitch = new AbortController();
         const stop = AbortSignal.any([task.signal, signal]);
@@ -3683,8 +4172,10 @@
           if (height) remember(QUALITY_KEY, height + 'p');
           if (language) remember(AUDIO_KEY, language);
           change([ready], () => remember(language ? AUDIO_KEY : QUALITY_KEY, before));
+          return true;
         } catch {
-          if (!stop.aborted) say('That stream is unavailable. Keeping your current stream.');
+          if (!stop.aborted && !quiet) say('That stream is unavailable. Keeping your current stream.');
+          return false;
         } finally {
           task.abort();
         }
@@ -3734,7 +4225,32 @@
         },
         failed(url) {
           dead.add(url);
+          if (!pictured && streamFamily(url)) stalledStreams.add(streamFamily(url));
           forgetQuickAnswer(query);
+        },
+        provider: () => now?.resolver || '',
+        markCam() {
+          if (!now || now.cam) return;
+          now.cam = true;
+          say('This copy was filmed in a cinema (CAM). Try Stream source for another.');
+          film.refresh?.();
+        },
+        hasOther: () => links.some(s => s !== now && alive(s)),
+        // Report a broken stream: the source playing now (a fake, the wrong film) is put aside and counts against its
+        // provider, and Kari's best other source goes on, from another provider if there is one
+        reportNow() {
+          const bad = now;
+          if (!bad) return null;
+          dead.add(streamKey(bad));
+          forgetQuickAnswer(query);
+          const rest = links.filter(alive).sort(byPref);
+          const others = [...rest.filter(s => s.resolver !== bad.resolver), ...rest.filter(s => s.resolver === bad.resolver)];
+          const next = others[0] || null;
+          return {
+            provider: bad.resolver || '', name: bad.label || bad.resolver || 'this source',
+            next: next ? next.label || next.resolver || 'the next source' : '',
+            switched: next ? switchWhenReady(others, undefined, undefined, true) : Promise.resolve(false)
+          };
         },
         isSmaller(height) { // than its playlist says
           now.quality = `${height}p`;
@@ -3783,7 +4299,7 @@
         sourceItems() {
           return [...links.filter(alive).sort(providerOrder).map((source, index) => ({
             label: (index + 1) + '. ' + (source.label || 'Kari'),
-            note: [source.quality, languagesOf(source.marks).join('/')].filter(Boolean).join(' · '),
+            note: [source.cam && 'CAM', source.quality, languagesOf(source.marks).join('/')].filter(Boolean).join(' · '),
             active: source === now,
             pick() {
               if (source === now) return;
@@ -3830,7 +4346,8 @@
       if (pBtn) pBtn.hidden = true;
       showMediaMsg('Finding server...', false);
 
-      const film = openFilm(signal);
+      const started = Date.now();
+      const film = activeFilm = openFilm(signal);
       try {
         const data = await film.first().catch(err => {
           if (!KARI_API_URL || signal.aborted) throw err;
@@ -3840,37 +4357,29 @@
         if (!Array.isArray(data?.sources) || !data.sources.length) {
           throw new Error(data?.error || 'No direct stream available');
         }
+        kariPlays(mediaMount, started);
         film.start(data);
       } catch (err) {
         if (signal.aborted) return;
         destroyMediaArtplayer();
         showMediaMsg(notPlaying(err), true);
+        kariFailed(started);
       }
     }
 
     if (mirror) {
-      try {
-        const savedMirror = localStorage.getItem(MIRROR_KEY);
-        if (savedMirror && [...mirror.options].some(o => o.value === savedMirror)) mirror.value = savedMirror;
-      } catch {}
+      serverPicks?.regroup(mirror);
+      let savedMirror = '';
+      try { savedMirror = localStorage.getItem(MIRROR_KEY) || ''; } catch {}
+      if (savedMirror && [...mirror.options].some(o => o.value === savedMirror)) mirror.value = savedMirror;
+      else mirror.value = firstServer(mirror, readPref('cinebase.defaultServer'), 'artplayer');
       mirror.addEventListener('change', () => {
         try { localStorage.setItem(MIRROR_KEY, mirror.value); } catch {}
         load(true);
       });
     }
 
-    if (backupPillBtn && mirror) {
-      backupPillBtn.addEventListener('click', () => {
-        const opts = [...mirror.options];
-        const idx = opts.findIndex(o => o.value === mirror.value);
-        const nextOpt = opts[(idx + 1) % opts.length];
-        if (nextOpt) {
-          mirror.value = nextOpt.value;
-          try { localStorage.setItem(MIRROR_KEY, mirror.value); } catch {}
-          load(true);
-        }
-      });
-    }
+    if (backupPillBtn && mirror) backupPillBtn.addEventListener('click', () => moveOn('fail'));
 
     function buildPStreamEmbedUrl(path, resumeSeconds, audioLang) {
       const u = new URL(`https://embed.pstream.cfd${path}`);
@@ -3932,19 +4441,18 @@
 
     const ANIME_SERVER_KEY = `cinebase.animeServer.${cfg.key}`;
     let animeAudio = localStorage.getItem('cinebase.animeAudio') === 'dub' ? 'dub' : 'sub';
-    let animeProvider = localStorage.getItem(ANIME_SERVER_KEY) || 'auto';
+    if (animeServerSel) serverPicks?.regroup(animeServerSel);
+    let animeProvider = localStorage.getItem(ANIME_SERVER_KEY)
+      || (animeServerSel ? firstServer(animeServerSel, readPref('cinebase.defaultAnimeServer'), 'auto') : 'auto');
     const animeBackupPill = document.getElementById('btn-anime-backup');
     if (animeBackupPill) {
       animeBackupPill.addEventListener('click', () => {
         if (animeServerSel && animeServerSel.options.length) {
-          const opts = [...animeServerSel.options];
-          const idx = opts.findIndex(o => o.value === animeProvider);
-          animeProvider = opts[(idx + 1) % opts.length].value;
-        } else {
-          animeProvider = animeProvider === 'vidy' ? 'pstream' : (animeProvider === 'pstream' ? 'auto' : 'vidy');
+          moveOn('fail');
+          return;
         }
+        animeProvider = animeProvider === 'vidy' ? 'pstream' : (animeProvider === 'pstream' ? 'auto' : 'vidy');
         try { localStorage.setItem(ANIME_SERVER_KEY, animeProvider); } catch {}
-        if (animeServerSel) animeServerSel.value = animeProvider;
         syncAnimeAudioHint();
         load(true);
       });
@@ -4009,6 +4517,7 @@
             return;
           }
           const nextAudio = btn.dataset.audio === 'dub' ? 'dub' : 'sub';
+          animeTrackLang = '';
           if (nextAudio === animeAudio) return;
           animeAudio = nextAudio;
           try { localStorage.setItem('cinebase.animeAudio', animeAudio); } catch {}
@@ -4039,9 +4548,11 @@
       if (animeMount) animeMount.replaceChildren();
     }
 
+    let animeStarted = 0;
     function fallbackToVidy(err) {
       destroyArtplayer();
       showAnimeMsg(notPlaying(err), true);
+      if (animeProvider === 'auto') kariFailed(animeStarted);
     }
 
     async function loadAnimeEpisode(epNum) {
@@ -4058,6 +4569,8 @@
       const pBtn = document.getElementById('p-popout');
       if (pBtn) pBtn.hidden = true;
       showAnimeMsg('Finding server...', false);
+      animeStarted = Date.now();
+      if (animeProvider === 'auto') kariPlays(animeMount, animeStarted);
 
       try {
         let data = null;
@@ -4195,6 +4708,7 @@
     const load = (force = false) => {
       loaded = true;
       tellParty('load');
+      startedServer(isAnimePlayer ? animeProvider : mirror?.value || '');
       const isAnimeIframe = isAnimePlayer && (animeProvider === 'vidy' || animeProvider === 'pstream');
       if (isAnimePlayer && !isAnimeIframe) {
         loadAnimeEpisode(state.e);
@@ -4607,6 +5121,7 @@
         if (jump) jump.value = state.e;
         prev.disabled = !step(-1);
         next.disabled = !step(1);
+        document.dispatchEvent(new CustomEvent('cb:episode', { detail: { s: state.s, e: state.e } })); // player-skins.js
       }
 
       function renderCards(s, eps) {
@@ -4721,6 +5236,17 @@
       window._cinebaseSyncEpisodeUI = (s, e) => commitEpisode(s, e, { reload: false });
       play = (s, e) => commitEpisode(s, e, { reload: true });
       partyPlayer.play = play;
+      // For the Netflix and Apple TV looks (player-skins.js): seasons, episodes, the one playing and the next one
+      window.cbEpisodes = {
+        anime: Boolean(cfg.anime),
+        seasons: () => seasons,
+        state: () => ({ s: state.s, e: state.e }),
+        cached: s => (s in cache ? cache[s] : undefined), // undefined: not asked yet; null: there is no list
+        list: s => episodes(s),
+        next: () => step(1),
+        play: (s, e) => play(s, e),
+        first: s => first(s)
+      };
 
       tabs.forEach(t => t.addEventListener('click', () => showSeason(+t.dataset.season)));
       // Anime: jump straight to any episode number (long shows / unknown counts)

@@ -69,6 +69,8 @@ async function search(query, year) {
 
 const LANGS = { en: 'English', hi: 'Hindi', mr: 'Marathi', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', bn: 'Bengali', ko: 'Korean', ja: 'Japanese', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', zh: 'Chinese' };
 const GENRE_MAP = { 'Science Fiction': 'Sci-Fi', 'Sci-Fi & Fantasy': 'Sci-Fi', 'Action & Adventure': 'Action', 'War & Politics': 'Drama' };
+// On cards: TMDB has one genre for both, and calling a fantasy show just Sci-Fi is wrong. The library keeps the short names.
+const cardGenre = g => (g === 'Sci-Fi & Fantasy' ? g : GENRE_MAP[g] || g || '');
 
 // Streaming services, each with its official app icon. `id` is TMDB's US watch-provider id.
 // Services without an icon don't belong here: the UI has no text fallback.
@@ -175,7 +177,7 @@ function toCard(r, media, names) {
     href: `/${isTv ? 'tv' : 'm'}/${r.id}`,
     title: r.title || r.name,
     type: isTv ? 'Series' : 'Movie',
-    genre: GENRE_MAP[g] || g || '',
+    genre: cardGenre(g),
     release_year: (r.release_date || r.first_air_date || '').slice(0, 4),
     rating: r.vote_count ? Math.round(r.vote_average * 10) / 10 : null,
     language: LANGS[r.original_language] || r.original_language || '',
@@ -431,6 +433,7 @@ const searchPeople = query => cached(`people:${query}`, 3 * HOUR, async () => {
     role: p.known_for_department === 'Acting' ? 'Actor' : p.known_for_department === 'Directing' ? 'Director' : p.known_for_department || '',
     known: (p.known_for || []).map(k => k.title || k.name).filter(Boolean).slice(0, 2),
     photo: p.profile_path ? `${IMG}/w185${p.profile_path}` : null,
+    votes: (p.known_for || []).reduce((n, k) => n + (k.vote_count || 0), 0), // how known their best titles are
     source: 'TMDB'
   }));
 });
@@ -582,7 +585,7 @@ async function personPage(id) {
       title: c.title || c.name || 'Untitled',
       role,
       department: isCrew ? (c.department || 'Crew') : 'Acting',
-      genre: GENRE_MAP[g] || g || '',
+      genre: cardGenre(g),
       genre_ids: c.genre_ids || [],
       release_date: releaseDate,
       release_year: year,

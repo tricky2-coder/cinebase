@@ -139,13 +139,86 @@
     return no;
   }
 
+  // Kari splits some HLS masters into their video variants (Bingr does, for Kari's own player, which adds the sound
+  // from manifestUrl). Played alone such a variant has no sound at all, so a source that names its master is played
+  // from the master, through the same proxy (Kari's /api/proxy takes the address in ?url=). Found 31 Dec 2026.
+  function withMaster(s) {
+    const master = String(s?.manifestUrl || '').trim();
+    if (!master || master === s.url || !/^https?:\/\//i.test(master) || /[\r\n\0]/.test(master) || s.type === 'mp4' || s.type === 'dash') return s;
+    // Kari names the master's own proxy link (manifestProxyUrl); older Kari only the master, so its link is made from the
+    // variant's, which holds the address in plain sight. A sealed ticket (url=<token>) can't be rewritten: keep the variant.
+    let proxyUrl = typeof s.manifestProxyUrl === 'string' ? s.manifestProxyUrl.trim() : '';
+    if (!proxyUrl && s.proxyUrl) {
+      try {
+        const absolute = /^https?:\/\//i.test(s.proxyUrl);
+        const u = new URL(s.proxyUrl, 'http://relative.invalid');
+        if (/^https?:\/\//i.test(u.searchParams.get('url') || '')) {
+          u.searchParams.set('url', master);
+          proxyUrl = absolute ? u.href : u.pathname + u.search;
+        }
+      } catch {}
+      if (!proxyUrl) return s;
+    }
+    return { ...s, url: master, proxyUrl, variantUrl: s.url };
+  }
+
   // Stable tie-break across browser-direct and server-side Kari responses.
   function providerTier(s) {
     return /\bvidora\b/i.test([s?.resolver, s?.resolverDisplayName, s?.providerName, s?.label].join(' ')) ? 1 : 0;
   }
   const providerOrder = (a, b) => providerTier(a) - providerTier(b);
 
-  const api = { providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
+  // A subtitle that can't be this title's: a video playlist under a subtitle's name, or a file named for another film
+  // and another year (Movy.sx gave "Good.Boys.2019.srt" as English for Avengers: Doomsday, 2026, and it didn't load).
+  // Without a title and year only the first is known.
+  function foreignSubtitle(sub, { title = '', year = 0 } = {}) {
+    let file = '';
+    try {
+      // A proxy's address holds the file's, sometimes twice over (Kari's proxy, then the provider's /sub?url=)
+      let u = new URL(String(sub?.url || ''));
+      for (let i = 0; i < 3 && /^https?:\/\//i.test(u.searchParams.get('url') || ''); i++) u = new URL(u.searchParams.get('url'));
+      file = decodeURIComponent(u.pathname.split('/').pop() || '');
+    } catch {
+      return false;
+    }
+    if (/\.(?:m3u8|mpd|mp4|mkv|ts)$/i.test(file)) return true;
+    const born = Number(year) || 0;
+    const named = file.replace(/\.[a-z0-9]{2,4}$/i, '').match(/(?<!\d)(19[2-9]\d|20[0-4]\d)(?!\d)/);
+    if (!born || !named || Math.abs(Number(named[1]) - born) <= 1) return false;
+    const words = String(title).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]+/g) || [];
+    const telling = words.filter(w => w.length >= 4);
+    const keys = telling.length ? telling : words;
+    const plain = file.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    return keys.length > 0 && !keys.some(w => plain.includes(w));
+  }
+
+  // An anime stream often holds the Japanese and the English sound, with Japanese first. `want`: a language code, 'dub'
+  // (English) or 'sub' (the original: Japanese, else what is no English). Of one language the default track leads, as
+  // another can be the description for the blind. null: nothing to choose, or that language isn't there.
+  function animeTrack(tracks, want) {
+    const list = (tracks || []).map(t => ({ t, code: languageCode(t.lang) || languageCode(t.name) }));
+    if (list.length < 2) return null;
+    const best = test => { const all = list.filter(x => test(x.code)); return (all.find(x => x.t.default) || all[0])?.t || null; };
+    if (want === 'dub') return best(c => c === 'en');
+    if (want === 'sub') return best(c => c === 'ja') || best(c => c && c !== 'en');
+    return best(c => c === want);
+  }
+
+  // A subtitle line without its markup: <b>, <i>, <font …>, <c.yellow>, <v Name>, karaoke times and {\an8} are
+  // instructions, not words. Anything else in angle brackets ("I <3 you") stays. The player escapes what it draws.
+  const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lrm: '', rlm: '' };
+  const plainCaption = text => String(text ?? '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?(?:b|i|u|s|c|v|em|strong|font|span|lang|ruby|rt)(?=[\s.>/])[^<>]*>/gi, '')
+    .replace(/<\d{1,3}:\d{2}(?::\d{2})?\.\d{3}>/g, '')
+    .replace(/\{\\[^{}]*\}/g, '')
+    .replace(/&(?:#(\d{1,6})|#x([\da-f]{1,5})|([a-z]+));/gi, (all, dec, hex, name) => {
+      if (name) return ENTITIES[name.toLowerCase()] ?? all;
+      const code = dec ? Number(dec) : parseInt(hex, 16);
+      return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+    });
+
+  const api = { plainCaption, animeTrack, foreignSubtitle, withMaster, providerTier, providerOrder, languageCode, languageName, languagesOf, isOriginal, languageRank, quickQuery, soundLanguage, isVideo, usualHeight, isClip, look };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.cbStreams = api;
 })(this);

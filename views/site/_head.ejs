@@ -7,6 +7,7 @@
   <meta name="description" content="CineBase – browse and stream movies, series, and anime.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#050506">
+  <script src="/js/prefs.js?v=<%= v %>"></script>
   <script src="/js/boot.js?v=<%= v %>"></script>
   <link rel="expect" href="#cj-menu-end" blocking="render"><%# first paint waits for the menus, or their pill cannot glide over from the last page %>
   <link rel="preconnect" href="https://image.tmdb.org">
@@ -26,9 +27,10 @@
   <link rel="preconnect" href="https://www.vidy.st" crossorigin>
   <link rel="preconnect" href="https://embed.pstream.cfd" crossorigin>
   <% } %>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" rel="stylesheet">
+  <%# Print-only until it is in (site.js): a slow or blocked Google holds up neither the first paint nor the scripts %>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" rel="stylesheet" media="print" data-font>
   <% if (path === '/' || path === '/anime') { %>
-  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@700&text=0123456789&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@700&text=0123456789&display=swap" rel="stylesheet" media="print" data-font>
   <% } %>
   <link rel="stylesheet" href="/css/site.css?v=<%= v %>">
   <link rel="stylesheet" href="/css/anime-loader.css?v=<%= v %>">
@@ -37,7 +39,9 @@
   <% } %>
   <link rel="stylesheet" href="/css/cinejoy.css?v=<%= v %>">
   <link rel="stylesheet" href="/css/pages.css?v=<%= v %>">
+  <% if (typeof bodyClass !== 'undefined' && bodyClass === 'is-watch') { %><link rel="stylesheet" href="/css/player-skins.css?v=<%= v %>"><% } %>
   <% if (christmas) { %><link rel="stylesheet" href="/css/christmas.css?v=<%= v %>"><% } %>
+  <% if (path === '/') { %><link rel="stylesheet" href="/css/fireworks.css?v=<%= v %>"><% } %>
 </head>
 <body class="site <%= typeof bodyClass !== 'undefined' ? bodyClass : '' %> <%= (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'ww-active' : '' %>" <%- (typeof showWhosWatching !== 'undefined' && showWhosWatching) ? 'data-show-whos-watching="true"' : '' %>>
 <div class="cj-ambient" id="cj-ambient" aria-hidden="true"></div>
@@ -101,12 +105,12 @@
 
       <a href="/lists" class="s-settings-item">
         <span class="s-settings-icon"><%- icon('list', 17) %></span>
-        <span>Lists</span>
+        <span>Discover</span>
       </a>
 
       <a href="/history" class="s-settings-item">
         <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-        <span>Watch History</span>
+        <span>Continue Watching</span>
       </a>
 
       <% if (tmdbEnabled) { %>
@@ -125,7 +129,7 @@
 
       <button type="button" class="s-settings-item" id="btn-watch-party">
         <svg class="s-settings-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 14l6-6 4 4 6-6"/><path d="M12 2l3 3-3 3"/><path d="M2 18l3-3"/><circle cx="18" cy="8" r="1"/></svg>
-        <span>Watch Party</span>
+        <span>Watch party</span>
       </button>
 
       <div class="s-settings-divider"></div>

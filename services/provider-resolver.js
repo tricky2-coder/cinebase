@@ -4,6 +4,7 @@
 // 3. Otherwise (or on timeout/error) the built-in Node services: STREAM_API_URL, Jellyfin, ANIVEXA_URL, ANIME_API_URL.
 
 const health = require('./provider-health');
+const ranking = require('./server-ranking');
 const kariClient = require('./kari-client');
 const kariData = require('./kari-data');
 const mediaStreams = require('./media-streams');
@@ -65,6 +66,7 @@ async function languageOf(isSeries, tmdbId) {
 }
 
 async function getMediaStreams(params) {
+  await ranking.load(); // admins' pins and viewers' reports order the sources (services/server-ranking.js)
   if (kariClient.enabled()) {
     const isSeries = params.type === 'Series' || params.type === 'tv';
     const explicitAudioLang = kariClient.cleanLangCode(params.audioLang);
@@ -110,6 +112,7 @@ async function getMediaStreams(params) {
 }
 
 async function getAnimeSources(anilistId, ep, audio = 'sub', preferredProvider = null, meta = {}) {
+  await ranking.load();
   // One of the servers 2-11 was picked (by an app, or on a page that is still open), but they are not set up
   if (preferredProvider && !anivexa.enabled()) preferredProvider = 'auto';
   if (kariClient.enabled() && (!preferredProvider || preferredProvider === 'auto')) {

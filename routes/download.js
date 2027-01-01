@@ -4,7 +4,7 @@ const express = require('express');
 const router = express.Router();
 
 const TV_APK = 'https://github.com/tricky2-coder/cinebase/releases/latest/download/cinebase-tv.apk';
-const DOWNLOADER_CODE = ''; // short number from go.aftvnews.com for TV_APK; shown once it is filled in
+const DOWNLOADER_CODE = '8913513'; // short number from go.aftvnews.com for TV_APK
 
 router.get('/download', (req, res) => {
   res.render('download', { host: req.get('host'), apk: TV_APK, code: DOWNLOADER_CODE });

@@ -51,8 +51,9 @@
         <details><summary>Android TV and Google TV</summary><p>Settings → Apps → Security &amp; restrictions → Unknown sources → Downloader. On some TVs it is under Apps → Special app access → Install unknown apps.</p></details>
         <details><summary>Fire TV</summary><p>Settings → My Fire TV → About, then click the device name 7 times. Go back to Developer Options → Install unknown apps → Downloader → On.</p></details>
       </li>
-      <li>Open Downloader and type this:
-        <span class="type"><%= code || `${host}/download/tv` %></span>
+      <li>Open Downloader and type this number:
+        <span class="type"><%= code %></span>
+        If the number doesn't work, type <b><%= host %>/download/tv</b> instead.
       </li>
       <li>Choose <b>Install</b>. If the TV warns about an unrecognised app, choose <b>More details</b>, then <b>Install anyway</b>.</li>
       <li>Open CineBase and scan the code on the screen with your phone to sign in.</li>

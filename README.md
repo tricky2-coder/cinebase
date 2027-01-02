@@ -6,6 +6,19 @@ A web application that replaces Excel-sheet record keeping for a movie & series 
 
 ---
 
+## 📺 Get the apps
+
+Download page: **https://cinebase-tau.vercel.app/download** (no sign-in needed to download)
+
+| App | Works on | How to install |
+|---|---|---|
+| **TV app** | Android TV, Google TV, Nvidia Shield and Fire TV (Android 8 or newer). Not Samsung or LG TVs. | Open the **Downloader** app on the TV and type **8913513** |
+| **Phone app** | Android phones and tablets (Android 8 or newer) | Open the download page on the phone and tap **Download phone app** |
+
+You need a CineBase account to use the apps. From TV 0.3.2 and phone 0.2.1 on, they tell you about new versions and can download them for you. All versions and their notes are on the [Releases page](https://github.com/tricky2-coder/cinebase/releases).
+
+---
+
 ## ✨ Features
 
 ### Authentication (roles: admin, user)

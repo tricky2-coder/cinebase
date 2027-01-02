@@ -20,7 +20,7 @@ or run on an emulator / TV (see "What has and hasn't been verified" below).
 | `:core:presentation` | ViewModels shared by both apps: title detail (seasons, resume point, My List) and the hybrid player (stage machine, server hand-over, progress sync, auto-next). |
 | `:feature:auth` | QR / 6-character pairing, username/password fallback, Who's Watching + PIN. |
 | `:feature:home` | Home (debounced hero + rows, Continue Watching / My Watchlist first), Movies / Series / Anime browse grids with genre chips, My List. |
-| `:feature:search` | Search-as-you-type + Android TV voice search. |
+| `:feature:search` | Letters beside the results, searching as you type (`/api/v1/find`: ranked, typos fixed). The TV's own keyboard opens only when asked for: on Fire TV it covers the results, but it can listen and be used from a phone. |
 | `:feature:detail` | Title page: Play/Resume, My List toggle, season tabs + episodes, cast, related, more like this. |
 | `:feature:settings` | Switch profile, default server, auto-next, sign out. |
 | `:feature:player` | Player screen in the style of the Apple TV (tvOS) player: thin progress bar, round glass buttons (Subtitles, Audio, Server, Playback, Next), frosted popover menus, Info / Episodes tabs, skip and scrub, "Up Next" card; glass menu for the WebView player. See "TV player controls". |

@@ -358,7 +358,7 @@ async function findAll(q, page, opts = {}) {
   return out;
 }
 // Names a misspelling could be meant as: the library and what is trending (both usually cached), and with `deep`
-// titles that share a word with it ("breking bad" -> results for "breking" and "bad")
+// titles that share a word with it ("breking bad" -> results for "breking" and "bad") or match it without one slip
 async function spellings(q, have, deep) {
   const nq = search.norm(q);
   const longest = deep ? nq.split(' ').filter(w => w.length >= 3 && w !== nq).sort((a, b) => b.length - a.length).slice(0, 2) : [];
@@ -366,7 +366,7 @@ async function spellings(q, have, deep) {
     search.libraryNames(),
     within(800, anilist.hub()).then(h => (h ? [...h.hero, ...h.latest, ...(h.trending?.week || []), ...(h.trending?.month || [])] : [])),
     tmdb.enabled() ? within(800, tmdb.trendingToday()).then(r => r?.items || []) : [],
-    ...longest.map(w => (tmdb.enabled() ? within(1200, tmdb.searchAll(w, 1)).then(r => r?.items || []) : [])),
+    ...[...longest, ...(deep ? search.nearMisses(q) : [])].map(w => (tmdb.enabled() ? within(1200, tmdb.searchAll(w, 1)).then(r => r?.items || []) : [])),
     longest[0] ? within(1500, anilist.find(longest[0], { perPage: 12 })).then(r => [...(r?.items || []), ...(r?.people || [])]) : []
   ]);
   return [...lists.flat(), ...have].flatMap(x => (typeof x === 'string' ? [x] : [x.title, x.title_en, x.title_jp, x.name])).filter(Boolean);

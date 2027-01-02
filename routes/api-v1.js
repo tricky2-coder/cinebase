@@ -14,6 +14,7 @@ const people = require('../services/people');
 const tokens = require('../services/tokens');
 const anilist = require('../services/anilist');
 const tmdb = require('../services/tmdb');
+const { leadingPeople } = require('../services/search');
 const appSettings = require('../services/app-settings');
 const providers = require('../services/provider-resolver');
 // The website's own page data, so the apps show exactly what the pages show
@@ -395,9 +396,16 @@ router.get('/art/:source/:id', ...forViewer, h(async (req, res) => {
 }));
 
 // Search as the website does it: ?q&page. Without words: what is trending today.
+// `all` is every title in one list, best match first. First page: `people` worth showing above them, and a spelling fix
+// (`corrected` { from, to } when these are results for another spelling, `didYouMean` when it is only a guess).
 router.get('/find', ...forViewer, h(async (req, res) => {
-  const { result, anime, local } = await from('tmdb', pages.findAll(String(req.query.q || '').trim().slice(0, 100), pages.pageParam(req.query.page)));
-  res.json({ items: result.items, page: result.page, pages: result.pages, anime, local: local.map(c => ({ ...c, href: `/t/${c.id}` })) });
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  const { result, anime, local, all, people: found, corrected, didYouMean } = await from('tmdb', pages.findAll(q, pages.pageParam(req.query.page)));
+  res.json({
+    items: result.items, page: result.page, pages: result.pages, anime, local: local.map(c => ({ ...c, href: `/t/${c.id}` })),
+    all: all.map(c => (c.href ? c : { ...c, href: `/t/${c.id}` })),
+    people: leadingPeople(corrected?.to || q, found || []), corrected: corrected || null, didYouMean: didYouMean || null
+  });
 }));
 
 // Something to watch, picked at random: ?type=movie|tv|anime

@@ -150,17 +150,6 @@ fun List<CatalogItem>.plusNew(more: List<CatalogItem>): List<CatalogItem> {
     return this + more.filter { seen.add(it.key) }
 }
 
-// ---------------------------------------------------------------- SEARCHES
-
-const val MIN_LETTERS = 2
-
-/** The newest first, each once. */
-fun recentWith(list: List<String>, words: String, max: Int = 6): List<String> {
-    val w = words.trim()
-    if (w.length < MIN_LETTERS) return list
-    return (listOf(w) + list.filterNot { it.equals(w, ignoreCase = true) }).take(max)
-}
-
 // ---------------------------------------------------------------- SCHEDULE
 
 data class AirDay(val date: LocalDate, val episodes: List<CatalogItem>)

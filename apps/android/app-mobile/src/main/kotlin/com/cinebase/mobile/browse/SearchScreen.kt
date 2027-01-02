@@ -1,6 +1,5 @@
 package com.cinebase.mobile.browse
 
-import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -76,14 +75,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.cinebase.core.model.CineJson
+import com.cinebase.core.data.MIN_LETTERS
+import com.cinebase.core.data.RecentSearches
 import com.cinebase.core.network.CineApi
 import com.cinebase.mobile.Catalogue
 import com.cinebase.mobile.LocalApp
@@ -102,29 +101,6 @@ import com.cinebase.mobile.ui.SideButton
 import com.cinebase.mobile.ui.Tones
 import com.cinebase.mobile.ui.friendly
 import com.cinebase.mobile.ui.rememberTouch
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.builtins.serializer
-
-/** What this profile looked for on this phone. */
-class RecentSearches(context: Context, profileId: Int) {
-    private val prefs = context.applicationContext.getSharedPreferences("cinebase_searches", Context.MODE_PRIVATE)
-    private val key = "profile_$profileId"
-    private val json = ListSerializer(String.serializer())
-    private val _list = MutableStateFlow(prefs.getString(key, null)?.let { runCatching { CineJson.decodeFromString(json, it) }.getOrNull() }.orEmpty())
-    val list: StateFlow<List<String>> = _list.asStateFlow()
-
-    fun add(words: String) = save(recentWith(_list.value, words))
-    fun remove(words: String) = save(_list.value - words)
-    fun clear() = save(emptyList())
-    private fun save(l: List<String>) {
-        if (l == _list.value) return
-        _list.value = l
-        prefs.edit { putString(key, CineJson.encodeToString(json, l)) }
-    }
-}
 
 class SearchModel(api: CineApi, val recent: RecentSearches, private val saved: SavedStateHandle) : ViewModel() {
     var text by mutableStateOf(saved.get<String>(TEXT).orEmpty())

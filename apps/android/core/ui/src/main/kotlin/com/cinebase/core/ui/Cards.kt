@@ -200,6 +200,7 @@ fun CatalogGrid(
     onOpen: (CatalogItem) -> Unit,
     modifier: Modifier = Modifier,
     gridState: LazyGridState = rememberLazyGridState(),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 48.dp, vertical = 22.dp),
     footer: (@Composable () -> Unit)? = null,
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
@@ -207,7 +208,7 @@ fun CatalogGrid(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(122.dp),
         state = gridState,
-        contentPadding = PaddingValues(horizontal = 48.dp, vertical = 22.dp),
+        contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(22.dp),
         modifier = modifier.fillMaxSize().focusRestorer(),

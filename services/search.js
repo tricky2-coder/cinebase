@@ -161,13 +161,22 @@ function correction(q, names) {
     // The whole name, or as many of its first words as were typed
     const cut = n.split(' ').slice(0, nq.split(' ').length).join(' ');
     const d = Math.min(distance(nq, n, 3), distance(nq, cut, 3));
-    if (d > 0 && d <= allowed(nq.length) && d < bestD) { best = name; bestD = d; }
+    // As close: the shorter name ("Batman", not "Batman: The Animated Series")
+    if (d > 0 && d <= allowed(nq.length) && (d < bestD || (d === bestD && n.length < norm(best).length))) { best = name; bestD = d; }
   }
   return best;
+}
+// What was typed without one likely slip: a stray letter at either end ("sthe night of", "batmanx", easy with a TV
+// remote) or a letter pressed twice ("battman"). Worth asking the catalogues for when nothing matched.
+function nearMisses(q) {
+  const nq = norm(q);
+  if (nq.length < 4) return [];
+  const twice = [...nq.matchAll(/(\p{L})\1/gu)].slice(0, 2).map(m => nq.slice(0, m.index) + nq.slice(m.index + 1));
+  return [...new Set([nq.slice(1), nq.slice(0, -1), ...twice].map(s => s.trim()))].filter(s => s.length >= 3 && s !== nq);
 }
 async function libraryNames() {
   const { rows, people } = await libraryNow();
   return [...rows.map(r => r.title), ...people.map(p => p.name)];
 }
 
-module.exports = { norm, words, distance, matchTier, libraryTitles, libraryPeople, leadingPeople, rank, correction, libraryNames, kindOf };
+module.exports = { norm, words, distance, matchTier, libraryTitles, libraryPeople, leadingPeople, rank, correction, nearMisses, libraryNames, kindOf };

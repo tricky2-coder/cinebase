@@ -120,8 +120,9 @@ class CineApi(val client: ApiClient) {
     suspend fun discover(type: String, genre: String? = null, sort: String? = null, page: Int = 1): DiscoverResponse =
         client.get("discover", mapOf("type" to type, "genre" to genre, "sort" to sort, "page" to page.toString()))
 
+    /** The website's own search (ranked, typos fixed). Without words: what is trending today. */
     suspend fun search(q: String, page: Int = 1): SearchResponse =
-        client.get("search", mapOf("q" to q, "page" to page.toString()))
+        client.get("find", mapOf("q" to q, "page" to page.toString()))
 
     suspend fun title(ref: TitleRef): TitleDetail = client.get("title/${ref.source.path}/${ref.id}")
 

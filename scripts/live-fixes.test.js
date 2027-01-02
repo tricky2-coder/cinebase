@@ -122,6 +122,16 @@ test('search puts people above the titles only when they are known or named in f
   assert.deepEqual(names('nair', [who('Mira Nair', undefined, null, 'Library')]), ['Mira Nair']);
 });
 
+test('search finds the title behind one stray letter', () => {
+  const { nearMisses, correction } = require('../services/search');
+  assert.ok(nearMisses('sthe night of').includes('the night of'));
+  assert.ok(nearMisses('batmanx').includes('batman'));
+  assert.ok(nearMisses('battman').includes('batman'));
+  assert.deepEqual(nearMisses('up'), []);
+  assert.equal(correction('sthe night of', ['Night of the Living Dead', 'The Night Of']), 'The Night Of');
+  assert.equal(correction('batmanx', ['Batman: The Animated Series', 'Batman']), 'Batman', 'the shorter of two equally close names');
+});
+
 test('Dub plays the English sound of an anime stream that holds both, Sub the original', () => {
   const { animeTrack } = require('../public/js/stream-language');
   const both = [{ id: 0, name: 'Japanese', lang: 'jpn', default: true }, { id: 1, name: 'English', lang: 'eng' }];

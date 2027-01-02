@@ -175,14 +175,15 @@ fun MainShell(container: AppContainer, state: SessionState.Ready) {
                         LaunchedEffect(tab) { entered = true }
                         val opacity by animateFloatAsState(if (entered) 1f else 0f, tween(duration))
                         // Right from the rail returns to the card used last (not the first chip/row).
-                        // Home tracks that itself through `last`, so it keeps a plain group.
+                        // Home and Search track that themselves through `last`, so they keep a plain group: two
+                        // restorers inside each other cancel, and then nothing has the focus.
                         Box(Modifier.fillMaxSize().padding(start = if (tab == Tab.HOME) 0.dp else 40.dp)
                             .graphicsLayer { alpha = opacity; translationX = (1f - opacity) * 22.dp.toPx() }
                             .focusRequester(page)
-                            .then(if (tab == Tab.HOME) Modifier else Modifier.focusRestorer())
+                            .then(if (tab == Tab.HOME || tab == Tab.SEARCH) Modifier else Modifier.focusRestorer())
                             .focusGroup()) {
                             when (tab) {
-                                Tab.SEARCH -> SearchScreen(container.catalog, openTitle)
+                                Tab.SEARCH -> SearchScreen(container.catalog, state.profile.id, openTitle, { p -> openRoute("person/${p.source.path}/${p.id}") }) { last = it }
                                 Tab.HOME -> TvHome(container, openTitle, play, expanded, openMenu, { openRoute("provider/$it") }) { last = it }
                                 Tab.MOVIES -> BrowseScreen(container.catalog, BrowseKind.MOVIES, openTitle)
                                 Tab.SERIES -> BrowseScreen(container.catalog, BrowseKind.SERIES, openTitle)

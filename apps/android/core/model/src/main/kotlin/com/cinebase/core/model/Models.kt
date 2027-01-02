@@ -239,9 +239,30 @@ data class SearchResponse(
     val anime: List<CatalogItem> = emptyList(),
     @Serializable(LenientInt::class) val page: Int? = 1,
     @Serializable(LenientInt::class) val pages: Int? = 1,
+    /** Every title in one list, best match first. A server from before January 2027 doesn't send it. */
+    @SerialName("all") val ranked: List<CatalogItem> = emptyList(),
+    val people: List<FoundPerson> = emptyList(),
+    val corrected: Correction? = null,
+    @Serializable(LenientString::class) val didYouMean: String? = null,
 ) {
-    /** Local titles first, then TMDB, then anime — the same order as the web page. Duplicates removed. */
-    val all: List<CatalogItem> get() = (local + items + anime).distinctBy { it.key }
+    /** In the server's order, or else local titles first, then TMDB, then anime. Duplicates removed. */
+    val all: List<CatalogItem> get() = ranked.ifEmpty { local + items + anime }.distinctBy { it.key }
+}
+
+/** Nothing matched [from]; these are the results for [to]. */
+@Serializable
+data class Correction(val from: String = "", val to: String = "")
+
+@Serializable
+data class FoundPerson(
+    val name: String = "",
+    @Serializable(LenientString::class) val href: String? = null,
+    @Serializable(LenientString::class) val photo: String? = null,
+) {
+    /** Null for somebody who is only named in the library: they have no page. */
+    val ref: PersonRef? get() = Regex("^/person/(anime/)?(\\d+)$").find(href.orEmpty())?.let {
+        PersonRef(if (it.groupValues[1].isEmpty()) PersonSource.TMDB else PersonSource.ANIME, it.groupValues[2])
+    }
 }
 
 // ---------------------------------------------------------------- TITLE DETAIL

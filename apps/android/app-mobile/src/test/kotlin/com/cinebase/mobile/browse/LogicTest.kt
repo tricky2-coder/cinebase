@@ -1,5 +1,6 @@
 package com.cinebase.mobile.browse
 
+import com.cinebase.core.data.recentWith
 import com.cinebase.core.model.CatalogItem
 import com.cinebase.core.model.Choice
 import com.cinebase.mobile.Catalogue

@@ -35,4 +35,18 @@ class PagesParsingTest {
         assertEquals("Xian Ni", i.name)
         assertEquals(1797818400.0, i.airingAt!!, 0.0)
     }
+
+    @Test fun searchKeepsTheServersOrderAndKnowsPeople() {
+        val r = CineJson.decodeFromString(SearchResponse.serializer(), """{"items":[{"id":1,"href":"/m/1","title":"B"}],"local":[],"anime":[],"page":1,"pages":3,
+            "all":[{"id":2,"href":"/a/2","title":"A"},{"id":1,"href":"/m/1","title":"B"}],"corrected":{"from":"sa","to":"A"},"didYouMean":null,
+            "people":[{"id":5,"name":"P","href":"/person/5","known":["B"]},{"id":6,"name":"V","href":"/person/anime/6"},{"id":null,"name":"L","href":"/search?q=L"}]}""")
+        assertEquals(listOf("A", "B"), r.all.map { it.title })
+        assertEquals("A", r.corrected?.to)
+        assertEquals(listOf("tmdb:5", "anime:6", null), r.people.map { it.ref?.key })
+    }
+
+    @Test fun searchFromAnOlderServer() {
+        val r = CineJson.decodeFromString(SearchResponse.serializer(), """{"items":[{"id":1,"href":"/m/1","title":"B"}],"local":[{"id":9,"title":"L"}],"anime":[{"id":2,"href":"/a/2","title":"A"}]}""")
+        assertEquals(listOf("L", "B", "A"), r.all.map { it.title })
+    }
 }

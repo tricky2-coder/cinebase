@@ -233,4 +233,6 @@ are not in git. Every update has to be signed with the same key, or TVs refuse i
    - TV: `tv-v<version>` with **`cinebase-tv.apk`**, marked as the latest release (`/download` and the Downloader number
      go to the latest one).
    - Phone: `phone-v<version>` with **`cinebase-phone.apk`**, made with `--latest=false` so that it doesn't take the TV
-     app's place. Then put the new address in `PHONE_APK` in `routes/download.js`.
+     app's place.
+5. In `routes/download.js`, put in the new address, version code, name, SHA-256 and notes of each app. The apps read
+   these from `/api/v1/app-version` to offer the update, so publish the release first and push this after it.

@@ -5,9 +5,9 @@
 const express = require('express');
 const router = express.Router();
 
-const DEFAULT_TV_APK = 'https://github.com/tricky2-coder/cinebase/releases/download/tv-v0.3.2/cinebase-tv.apk';
+const DEFAULT_TV_APK = 'https://github.com/tricky2-coder/cinebase/releases/download/tv-v0.3.3/cinebase-tv.apk';
 const DEFAULT_MOBILE_APK = 'https://github.com/tricky2-coder/cinebase/releases/download/phone-v0.2.1/cinebase-phone.apk';
-const DEFAULT_TV_SHA256 = '114037bdc261135940103f3ed395e5d44977f0b0e0783b75fc65c04286167ed0';
+const DEFAULT_TV_SHA256 = 'ce7a3db237b9693cad51e8fb20c071454334b61fcb61b9824a52dc7ddf8b9dbe';
 const DEFAULT_MOBILE_SHA256 = '83af8bb09e121e6901e4c16108534c12af9a9745b00f62e97d047690c70e588a';
 const DEFAULT_DOWNLOADER_CODE = '8913513'; // short number from go.aftvnews.com for /releases/latest/download/cinebase-tv.apk
 
@@ -42,13 +42,13 @@ function getAppVersions() {
   const downloaderCode = str(process.env.TV_DOWNLOADER_CODE, DEFAULT_DOWNLOADER_CODE);
   return {
     tv: {
-      latestCode: positiveInt(process.env.TV_LATEST_CODE, 4),
-      latestName: str(process.env.TV_LATEST_NAME, '0.3.2'),
+      latestCode: positiveInt(process.env.TV_LATEST_CODE, 5),
+      latestName: str(process.env.TV_LATEST_NAME, '0.3.3'),
       minSupportedCode: positiveInt(process.env.TV_MIN_CODE, 1),
       url: safeHttpUrl(process.env.TV_APK_URL, DEFAULT_TV_APK),
       sha256: cleanSha256(str(process.env.TV_APK_SHA256, DEFAULT_TV_SHA256)),
       downloaderCode,
-      notes: str(process.env.TV_RELEASE_NOTES, 'The app can now update itself: it tells you when a new version is out and downloads it for you. You can also check in Settings. New Year fireworks from 31 December to 7 January.')
+      notes: str(process.env.TV_RELEASE_NOTES, 'Search is rebuilt for the remote: letters and results side by side, typing mistakes fixed for you, your recent searches, and people.')
     },
     mobile: {
       latestCode: positiveInt(process.env.MOBILE_LATEST_CODE, 3),

@@ -38,8 +38,6 @@
     details p { margin: .4rem 0 0; }
     .app-meta { margin-top: auto; padding-top: .15rem; }
     .app-meta details { margin-top: 0; }
-    .sha-label { margin: .65rem 0 .2rem; font-size: .74rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #8c8c9c; }
-    .sha { display: block; padding: .45rem .65rem; border-radius: 8px; background: #121218; border: 1px solid rgb(255 255 255 / .08); color: #d6d6de; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .74rem; line-height: 1.4; overflow-wrap: anywhere; user-select: all; }
     .phone { display: grid; grid-template-columns: 1fr 150px; gap: 2rem; align-items: start; }
     .phone img { width: 150px; height: auto; padding: 8px; background: #fff; border-radius: 12px; }
     @media (max-width: 620px) { .top, .apps, .phone { grid-template-columns: 1fr; gap: 1.25rem; } .phone img { display: none; } }
@@ -65,12 +63,11 @@
       <div class="btns">
         <a class="btn" href="/download/tv">Download TV app</a>
       </div>
-      <% if (tv.notes || tv.sha256) { %>
+      <% if (tv.notes) { %>
       <div class="app-meta">
         <details>
-          <summary>Release notes<% if (tv.sha256) { %> &amp; SHA-256<% } %></summary>
-          <% if (tv.notes) { %><p><%= tv.notes %></p><% } %>
-          <% if (tv.sha256) { %><p class="sha-label">SHA-256</p><code class="sha"><%= tv.sha256 %></code><% } %>
+          <summary>What's new</summary>
+          <p><%= tv.notes %></p>
         </details>
       </div>
       <% } %>
@@ -85,12 +82,11 @@
       <div class="btns">
         <a class="btn second" href="/download/mobile">Download phone app</a>
       </div>
-      <% if (mobile.notes || mobile.sha256) { %>
+      <% if (mobile.notes) { %>
       <div class="app-meta">
         <details>
-          <summary>Release notes<% if (mobile.sha256) { %> &amp; SHA-256<% } %></summary>
-          <% if (mobile.notes) { %><p><%= mobile.notes %></p><% } %>
-          <% if (mobile.sha256) { %><p class="sha-label">SHA-256</p><code class="sha"><%= mobile.sha256 %></code><% } %>
+          <summary>What's new</summary>
+          <p><%= mobile.notes %></p>
         </details>
       </div>
       <% } %>
